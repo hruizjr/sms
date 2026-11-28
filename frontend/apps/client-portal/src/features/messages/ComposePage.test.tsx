@@ -202,8 +202,8 @@ describe('compose page', () => {
   it('explains rate limits, quotas and contention, keeping the request key for a safe retry', async () => {
     const responses = [
       problem(429, 'rate-limited', {}, { 'Retry-After': '3' }),
-      problem(429, 'quota-exceeded', {}, { 'Retry-After': '3600' }),
-      problem(429, 'quota-exceeded'),
+      problem(429, 'quota-exceeded', { reason: 'quota_exhausted' }, { 'Retry-After': '3600' }),
+      problem(429, 'quota-exceeded', { reason: 'message_exceeds_quota' }),
       problem(503, 'service-unavailable', {}, { 'Retry-After': '1' }),
     ];
     const { transport } = renderApp(
@@ -236,6 +236,7 @@ describe('compose page', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('larger than a usage quota');
     });
+    expect(screen.getByRole('alert')).not.toHaveTextContent('send again from');
 
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await waitFor(() => {

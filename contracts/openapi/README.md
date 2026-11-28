@@ -148,7 +148,7 @@ decided (D-145).
 | `message-too-long` | 422 | Body needs more segments than product/provider policy allows (D-144) |
 | `recipient-opted-out` | 422 | Recipient is on a suppression list |
 | `rate-limited` | 429 | The request-rate limit of the API key or the account was exceeded (which one is not said); `Retry-After` is the whole seconds until both would allow the request (Phase 4 Group 7, G7-4) |
-| `quota-exceeded` | 429 | `POST /v1/messages` only: accepting the message would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored; `Retry-After` until every exceeded quota's period has reset, absent when the message alone exceeds a quota (G7-10, G7-20). Not `402`, which remains reserved for insufficient credit |
+| `quota-exceeded` | 429 | `POST /v1/messages` only: accepting the message would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored. The `reason` member says why: `quota_exhausted` (`Retry-After` until every exceeded quota's period has reset) or `message_exceeds_quota` (the message alone exceeds a quota; no `Retry-After`) (G7-10, G7-20). Not `402`, which remains reserved for insufficient credit |
 
 `404`, `405`, `500`, and `503` use `about:blank` (a `503` from rate-limit or usage contention carries
 `Retry-After: 1`). A message of another account always returns `404`.

@@ -500,7 +500,7 @@ func (a *portalAPI) CreateMessage(w http.ResponseWriter, r *http.Request, params
 		if a.metrics != nil {
 			a.metrics.ObserveQuotaRefusal(string(usage.ChannelPortal))
 		}
-		quotaExceeded(w, r, portalProblem, err, "organization")
+		quotaExceeded(w, r, writePortalQuotaProblem, err, "organization")
 	case errors.Is(err, usage.ErrBusy):
 		limitsBusy(w, r, portalProblem)
 	case errors.Is(err, messaging.ErrIdempotencyKeyReused):

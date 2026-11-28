@@ -54,14 +54,19 @@ func TestCheckQuota(t *testing.T) {
 		quota      Quota
 		totals     map[PeriodKind]Totals
 		exceeded   int
+		reason     QuotaReason
 		retryAfter time.Duration
 	}{
-		{"no quota", Quota{}, totals(1e6, 3e6, 1e6, 3e6), 0, 0},
-		{"exactly at the quota", Quota{DailyMessages: ptr(10), DailySegments: ptr(30)}, totals(10, 30, 10, 30), 0, 0},
-		{"one message over", Quota{DailyMessages: ptr(10)}, totals(11, 33, 11, 33), 1, 12 * time.Hour},
-		{"segments over, messages not", Quota{DailyMessages: ptr(100), DailySegments: ptr(31)}, totals(11, 33, 11, 33), 1, 12 * time.Hour},
-		{"monthly over", Quota{MonthlySegments: ptr(32)}, totals(1, 3, 11, 33), 1, 12 * time.Hour},
-		{"message larger than the quota", Quota{DailySegments: ptr(2)}, totals(1, 3, 1, 3), 1, 0},
+		{"no quota", Quota{}, totals(1e6, 3e6, 1e6, 3e6), 0, "", 0},
+		{"exactly at the quota", Quota{DailyMessages: ptr(10), DailySegments: ptr(30)}, totals(10, 30, 10, 30), 0, "", 0},
+		{"one message over", Quota{DailyMessages: ptr(10)}, totals(11, 33, 11, 33), 1, ReasonQuotaExhausted, 12 * time.Hour},
+		{"segments over, messages not", Quota{DailyMessages: ptr(100), DailySegments: ptr(31)}, totals(11, 33, 11, 33), 1, ReasonQuotaExhausted, 12 * time.Hour},
+		{"monthly over", Quota{MonthlySegments: ptr(32)}, totals(1, 3, 11, 33), 1, ReasonQuotaExhausted, 12 * time.Hour},
+		{"message exactly the quota's size", Quota{DailySegments: ptr(3)}, totals(1, 3, 1, 3), 0, "", 0},
+		{"message larger than the quota", Quota{DailySegments: ptr(2)}, totals(1, 3, 1, 3), 1, ReasonMessageExceedsQuota, 0},
+		{"message larger than the quota, on an empty period", Quota{MonthlySegments: ptr(2)}, totals(1, 3, 1, 3), 1, ReasonMessageExceedsQuota, 0},
+		// One quota exhausted by earlier usage, another the message alone exceeds: waiting cannot help.
+		{"exhausted and larger at once", Quota{DailyMessages: ptr(5), MonthlySegments: ptr(2)}, totals(6, 18, 6, 18), 2, ReasonMessageExceedsQuota, 0},
 	} {
 		err := checkQuota(tc.quota, tc.totals, msg)
 		var qe *QuotaExceededError
@@ -70,8 +75,8 @@ func TestCheckQuota(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 		case tc.exceeded > 0 && (!errors.As(err, &qe) || !errors.Is(err, ErrQuotaExceeded)):
 			t.Errorf("%s: err = %v, want a quota error", tc.name, err)
-		case tc.exceeded > 0 && (len(qe.Exceeded) != tc.exceeded || qe.RetryAfter != tc.retryAfter):
-			t.Errorf("%s: %+v, want %d exceeded and Retry-After %s", tc.name, qe, tc.exceeded, tc.retryAfter)
+		case tc.exceeded > 0 && (len(qe.Exceeded) != tc.exceeded || qe.Reason != tc.reason || qe.RetryAfter != tc.retryAfter):
+			t.Errorf("%s: %+v, want %d exceeded, reason %s and Retry-After %s", tc.name, qe, tc.exceeded, tc.reason, tc.retryAfter)
 		}
 	}
 
@@ -79,7 +84,7 @@ func TestCheckQuota(t *testing.T) {
 	mid := time.Date(2026, 11, 15, 4, 0, 0, 0, time.UTC)
 	err := checkQuota(Quota{DailyMessages: ptr(1), MonthlyMessages: ptr(1)}, totals(2, 2, 2, 2), Acceptance{AcceptedAt: mid, Segments: 1})
 	var qe *QuotaExceededError
-	if !errors.As(err, &qe) || qe.RetryAfter != PeriodEnd(PeriodMonth, mid).Sub(mid) {
+	if !errors.As(err, &qe) || qe.Reason != ReasonQuotaExhausted || qe.RetryAfter != PeriodEnd(PeriodMonth, mid).Sub(mid) {
 		t.Errorf("both exceeded: %+v", qe)
 	}
 }

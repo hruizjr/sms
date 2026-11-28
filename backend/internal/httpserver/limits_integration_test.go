@@ -216,7 +216,7 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 	code, hdr, b = submit(instances[1], tokenC)
 	retry, _ := strconv.Atoi(hdr.Get("Retry-After"))
 	untilMidnight := time.Until(usage.PeriodEnd(usage.PeriodDay, time.Now()))
-	if code != http.StatusTooManyRequests || problemType(t, b) != "quota-exceeded" || retry < 1 ||
+	if code != http.StatusTooManyRequests || problemType(t, b) != "quota-exceeded" || problemReason(t, b) != "quota_exhausted" || retry < 1 ||
 		time.Duration(retry)*time.Second > untilMidnight+2*time.Second {
 		t.Errorf("over the quota: %d Retry-After %q (until Manila midnight %s) %s", code, hdr.Get("Retry-After"), untilMidnight, b)
 	}
@@ -229,8 +229,42 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 	}
 	code, hdr, b = senderC.send(http.MethodPost, "/portal/v1/messages", `{"to":"+639000000001","sender_id":"EXAMPLECO","body":"Over quota."}`,
 		map[string]string{"Idempotency-Key": "portal-quota"})
-	if code != http.StatusTooManyRequests || problemType(t, b) != "quota-exceeded" || hdr.Get("Retry-After") == "" {
+	if code != http.StatusTooManyRequests || problemType(t, b) != "quota-exceeded" || problemReason(t, b) != "quota_exhausted" ||
+		hdr.Get("Retry-After") == "" {
 		t.Errorf("portal over the quota: %d %q %s", code, hdr.Get("Retry-After"), b)
+	}
+
+	// 3b. A message larger than a quota by itself (G7-20): message_exceeds_quota without Retry-After, in
+	// both APIs, on an empty period; nothing is stored, and a message that fits is still accepted.
+	tidD := newTenant("Limits D")
+	_, tokenD := newKey(tidD)
+	two := int64(2)
+	if _, _, err := meter.UpdateQuota(ctx, tidD, usage.QuotaChange{DailySegments: usage.Change{Set: true, Value: &two}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	threeSegments := strings.Repeat("a", 307) // GSM-7: 3 segments of 153 characters
+	req := newRequest(t, http.MethodPost, "/v1/messages", `{"to":"+639000000001","sender_id":"EXAMPLECO","body":"`+threeSegments+`"}`)
+	req.Header.Set("Authorization", "Bearer "+tokenD)
+	req.Header.Set("Idempotency-Key", "limits-oversized")
+	rec, b := serve(instances[0], req)
+	if rec.Code != http.StatusTooManyRequests || problemType(t, b) != "quota-exceeded" || problemReason(t, b) != "message_exceeds_quota" ||
+		rec.Header().Get("Retry-After") != "" {
+		t.Errorf("oversized message: %d Retry-After %q %s", rec.Code, rec.Header().Get("Retry-After"), b)
+	}
+	if _, err := accounts.CreateUser(ctx, tidD, "sender@oversized.example.invalid", portal.RoleSender, portalTestPassword); err != nil {
+		t.Fatal(err)
+	}
+	senderD := &portalClient{t: t, h: instances[1]}
+	if code, b := senderD.signIn("sender@oversized.example.invalid", portalTestPassword); code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", code, b)
+	}
+	code, hdr, b = senderD.send(http.MethodPost, "/portal/v1/messages", `{"to":"+639000000001","sender_id":"EXAMPLECO","body":"`+threeSegments+`"}`,
+		map[string]string{"Idempotency-Key": "portal-oversized"})
+	if code != http.StatusTooManyRequests || problemReason(t, b) != "message_exceeds_quota" || hdr.Get("Retry-After") != "" {
+		t.Errorf("portal oversized message: %d %q %s", code, hdr.Get("Retry-After"), b)
+	}
+	if code, _, b := submit(instances[1], tokenD); code != http.StatusAccepted {
+		t.Errorf("a one-segment message within the quota: %d %s", code, b)
 	}
 
 	// 4. The usage page: every role, only its own organization.
@@ -259,4 +293,16 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 	if code, _, _ := (&portalClient{t: t, h: instances[0]}).do(http.MethodGet, "/portal/v1/usage", "", nil); code != http.StatusUnauthorized {
 		t.Errorf("usage without a session: %d", code)
 	}
+}
+
+func problemReason(t *testing.T, b []byte) string {
+	t.Helper()
+	var p portalapi.Problem
+	if err := json.Unmarshal(b, &p); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	if p.Reason == nil {
+		return ""
+	}
+	return *p.Reason
 }

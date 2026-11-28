@@ -255,12 +255,15 @@ function ComposeForm({ newIdempotencyKey }: { newIdempotencyKey: () => string })
           });
           return;
         case 'quota-exceeded':
+          // reason message_exceeds_quota: waiting cannot help (no Retry-After); quota_exhausted: it can.
           setFailure({
             title: 'Usage quota reached',
             detail:
-              error.retryAfterSeconds === undefined
-                ? 'This message is larger than a usage quota of your organization allows, so it cannot be sent. Nothing was sent. See Usage for your quotas.'
-                : `Sending this message would exceed a usage quota of your organization. Nothing was sent. You can send again from ${resumeText(error.retryAfterSeconds)}. See Usage for your quotas.`,
+              error.problem?.reason === 'message_exceeds_quota'
+                ? 'This message is larger than a usage quota of your organization allows, so it cannot be sent. Nothing was sent. Shorten the message, or see Usage for your quotas.'
+                : error.retryAfterSeconds === undefined
+                  ? 'Sending this message would exceed a usage quota of your organization. Nothing was sent. See Usage for your quotas.'
+                  : `Sending this message would exceed a usage quota of your organization. Nothing was sent. You can send again from ${resumeText(error.retryAfterSeconds)}. See Usage for your quotas.`,
           });
           return;
         case 'service-unavailable':

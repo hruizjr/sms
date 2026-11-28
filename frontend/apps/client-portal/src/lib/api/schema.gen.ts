@@ -505,6 +505,16 @@ export interface components {
             detail?: string;
             /** @description Field-level validation errors (`validation-error` only). */
             errors?: components["schemas"]["FieldError"][];
+            /**
+             * @description Machine-readable reason (`quota-exceeded` only; ignore unknown values):
+             *
+             *     - `quota_exhausted` — the usage already counted in the current period leaves no room for this
+             *       message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
+             *     - `message_exceeds_quota` — the message alone is larger than a quota (for example more
+             *       segments than a daily segment quota), so it can never be accepted under the current quotas;
+             *       there is no `Retry-After`.
+             */
+            reason?: string;
             /** @description The request identifier. */
             request_id?: string;
             /** @description HTTP status code. */
@@ -748,8 +758,10 @@ export interface components {
          *     - `rate-limited` — the organization's submission rate limit (shared with its API keys) was
          *       exceeded. `Retry-After` (always present) is the whole seconds until it would accept the request.
          *     - `quota-exceeded` — accepting the message would exceed one of the organization's usage quotas.
-         *       `Retry-After` is the whole seconds until every exceeded quota's period has reset; it is
-         *       **absent** when the message alone is larger than a quota.
+         *       The `reason` member says why: `quota_exhausted` (the usage already counted leaves no room;
+         *       `Retry-After` is the whole seconds until every exceeded quota's period has reset) or
+         *       `message_exceeds_quota` (the message alone is larger than a quota; `Retry-After` is **absent**,
+         *       because waiting cannot help).
          *
          *     The `Idempotency-Key` is not recorded: a later retry with the same key and body is processed anew.
          */

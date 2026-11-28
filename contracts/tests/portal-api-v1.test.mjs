@@ -233,3 +233,16 @@ test('API keys report when they were last used, nullable', () => {
     ['string', 'null'],
   );
 });
+
+test('quota-exceeded distinguishes an exhausted quota from a message larger than a quota (G7-20)', () => {
+  const reason = spec.components.schemas.Problem.properties.reason;
+  assert.equal(reason.type, 'string');
+  assert.match(reason.description, /`quota_exhausted`/);
+  assert.match(reason.description, /`message_exceeds_quota`/);
+  const tooMany = resolve(spec.paths['/portal/v1/messages'].post.responses['429']);
+  const examples = tooMany.content['application/problem+json'].examples;
+  assert.equal(examples.quotaExhausted.value.reason, 'quota_exhausted');
+  assert.equal(examples.messageExceedsQuota.value.reason, 'message_exceeds_quota');
+  assert.equal(examples.rateLimited.value.reason, undefined);
+  assert.match(tooMany.description, /`message_exceeds_quota`[^]*`Retry-After` is \*\*absent\*\*/);
+});

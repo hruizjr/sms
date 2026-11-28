@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/hruizjr/sms/backend/internal/middleware"
+	"github.com/hruizjr/sms/backend/internal/portalapi"
+	"github.com/hruizjr/sms/backend/internal/publicapi"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
@@ -67,14 +70,53 @@ func limitsBusy(w http.ResponseWriter, r *http.Request, write problemWriter) {
 		"The service is temporarily unavailable. Retry after the indicated delay.")
 }
 
-// quotaExceeded answers 429 quota-exceeded (G7-10), with Retry-After unless waiting cannot help (G7-20).
-func quotaExceeded(w http.ResponseWriter, r *http.Request, write problemWriter, err error, subject string) {
-	var qe *usage.QuotaExceededError
-	if errors.As(err, &qe) && qe.RetryAfter > 0 {
-		setRetryAfter(w, qe.RetryAfter)
+// quotaProblemWriter writes the 429 quota-exceeded problem of one API with its reason member
+// (writePublicQuotaProblem or writePortalQuotaProblem).
+type quotaProblemWriter func(w http.ResponseWriter, r *http.Request, detail string, reason usage.QuotaReason)
+
+func writePublicQuotaProblem(w http.ResponseWriter, r *http.Request, detail string, reason usage.QuotaReason) {
+	why := string(reason)
+	body := publicapi.Problem{Type: problemTypeBase + "quota-exceeded", Title: "Usage quota exceeded",
+		Status: http.StatusTooManyRequests, Detail: &detail, Reason: &why}
+	if requestID := middleware.RequestIDFromContext(r.Context()); requestID != "" {
+		body.RequestId = &requestID
 	}
-	write(w, r, http.StatusTooManyRequests, "quota-exceeded", "Usage quota exceeded",
-		"Accepting this message would exceed a usage quota of the "+subject+".")
+	writeJSONProblem(w, http.StatusTooManyRequests, body)
+}
+
+func writePortalQuotaProblem(w http.ResponseWriter, r *http.Request, detail string, reason usage.QuotaReason) {
+	why := string(reason)
+	body := portalapi.Problem{Type: problemTypeBase + "quota-exceeded", Title: "Usage quota exceeded",
+		Status: http.StatusTooManyRequests, Detail: &detail, Reason: &why}
+	if requestID := middleware.RequestIDFromContext(r.Context()); requestID != "" {
+		body.RequestId = &requestID
+	}
+	writeJSONProblem(w, http.StatusTooManyRequests, body)
+}
+
+func writeJSONProblem(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body) // see writeProblem for why the error is not actionable
+}
+
+// quotaExceeded answers 429 quota-exceeded (G7-10, G7-20) with a machine-readable reason:
+// quota_exhausted with Retry-After (the usage already counted leaves no room until the exceeded periods
+// reset), or message_exceeds_quota without Retry-After (the message alone is larger than a quota, so
+// waiting cannot help). subject is "account" (public API) or "organization" (portal).
+func quotaExceeded(w http.ResponseWriter, r *http.Request, write quotaProblemWriter, err error, subject string) {
+	reason, retryAfter := usage.ReasonMessageExceedsQuota, time.Duration(0)
+	var qe *usage.QuotaExceededError
+	if errors.As(err, &qe) {
+		reason, retryAfter = qe.Reason, qe.RetryAfter
+	}
+	if reason == usage.ReasonQuotaExhausted && retryAfter > 0 {
+		setRetryAfter(w, retryAfter)
+		write(w, r, "Accepting this message would exceed a usage quota of the "+subject+". Retry after the indicated delay.", reason)
+		return
+	}
+	write(w, r, "This message alone is larger than a usage quota of the "+subject+
+		", so it cannot be accepted under the current quotas.", usage.ReasonMessageExceedsQuota)
 }
 
 // limitPublicAPI enforces the request-rate limits of the public API (G7-1, G7-2): it runs after

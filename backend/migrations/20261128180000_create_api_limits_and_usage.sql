@@ -226,6 +226,7 @@ CREATE FUNCTION take_rate_tokens(
     OUT allowed boolean, OUT key_available double precision, OUT key_rate integer,
     OUT org_available double precision, OUT org_rate integer)
     LANGUAGE plpgsql
+    SECURITY INVOKER
     SET search_path = pg_catalog, public
 AS $$
 DECLARE
@@ -297,6 +298,7 @@ CREATE FUNCTION record_message_usage(
     OUT day_messages bigint, OUT day_segments bigint, OUT month_messages bigint, OUT month_segments bigint,
     OUT daily_messages bigint, OUT monthly_messages bigint, OUT daily_segments bigint, OUT monthly_segments bigint)
     LANGUAGE plpgsql
+    SECURITY INVOKER
     SET search_path = pg_catalog, public
 AS $$
 BEGIN
@@ -322,6 +324,8 @@ END;
 $$;
 -- +goose StatementEnd
 
+-- Both are SECURITY INVOKER (owner decision G7-25): they run with the caller's privileges, under its
+-- transaction-local tenant context and the forced row-level security policies; nothing bypasses RLS.
 -- Only the application role may call them (they act with its privileges and under its tenant context).
 REVOKE ALL ON FUNCTION take_rate_tokens(uuid, uuid, text, timestamptz, text, integer, integer, integer, integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION record_message_usage(uuid, uuid, text, uuid, uuid, timestamptz, date, date, text, integer, bytea, text) FROM PUBLIC;

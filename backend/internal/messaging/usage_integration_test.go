@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
@@ -72,6 +73,25 @@ func (e *env) counts(tenantID tenancy.ID) (messages, records, keys, jobs int, da
 		e.t.Fatal(err)
 	}
 	return
+}
+
+// assertStored checks that the tenant has exactly messages accepted messages with segments segments, and
+// that every table agrees: one usage record, idempotency record and dispatch job per message, and the day
+// and month counters equal to the sums of the usage records (no counter kept from a rolled-back acceptance).
+func (e *env) assertStored(tenantID tenancy.ID, messages, segments int64, when string) {
+	e.t.Helper()
+	m, records, keys, jobs, dayMsgs, daySegs, monthMsgs, monthSegs := e.counts(tenantID)
+	var recordSegs int64
+	if err := e.admin.Pool().QueryRow(e.ctx, `SELECT coalesce(sum(segment_count), 0) FROM message_usage WHERE tenant_id = $1`, tenantID).
+		Scan(&recordSegs); err != nil {
+		e.t.Fatal(err)
+	}
+	if int64(m) != messages || int64(records) != messages || int64(keys) != messages || int64(jobs) != messages ||
+		dayMsgs != messages || monthMsgs != messages || recordSegs != segments || daySegs != segments || monthSegs != segments {
+		e.t.Errorf("%s: messages %d, usage records %d (%d segments), idempotency records %d, dispatch jobs %d, "+
+			"day counter %d/%d, month counter %d/%d; want %d messages and %d segments everywhere",
+			when, m, records, recordSegs, keys, jobs, dayMsgs, daySegs, monthMsgs, monthSegs, messages, segments)
+	}
 }
 
 func (e *env) setQuota(tenantID tenancy.ID, change usage.QuotaChange) {
@@ -268,8 +288,8 @@ func TestIntegrationQuotaEnforcement(t *testing.T) {
 	e.accept(tid, "+639000000001", "q-4") // exactly the quota
 	_, err := e.svc.Accept(e.ctx, tid, e.request(tid, "+639000000001", "q-5"))
 	var qe *usage.QuotaExceededError
-	if !errors.As(err, &qe) || !errors.Is(err, usage.ErrQuotaExceeded) {
-		t.Fatalf("over the daily quota: %v", err)
+	if !errors.As(err, &qe) || !errors.Is(err, usage.ErrQuotaExceeded) || qe.Reason != usage.ReasonQuotaExhausted {
+		t.Fatalf("over the daily quota: %+v %v", qe, err)
 	}
 	end := usage.PeriodEnd(usage.PeriodDay, time.Now())
 	if qe.RetryAfter <= 0 || qe.RetryAfter > time.Until(end)+2*time.Second {
@@ -313,14 +333,36 @@ func TestIntegrationQuotaEnforcement(t *testing.T) {
 	e.setQuota(tid, usage.QuotaChange{DailySegments: limit(1)})
 	huge := e.request(tid, "+639000000001", "q-huge")
 	huge.Body = strings.Repeat("a", 400)
-	if _, err := e.svc.Accept(e.ctx, tid, huge); !errors.As(err, &qe) || qe.RetryAfter != 0 {
-		t.Errorf("a message larger than the daily quota: %+v %v, want no Retry-After", qe, err)
+	if _, err := e.svc.Accept(e.ctx, tid, huge); !errors.As(err, &qe) || qe.RetryAfter != 0 || qe.Reason != usage.ReasonMessageExceedsQuota {
+		t.Errorf("a message larger than the daily quota: %+v %v, want message_exceeds_quota without Retry-After", qe, err)
 	}
+	e.assertStored(tid, 7, 8, "after the oversized refusal") // 7 messages, 8 segments: nothing kept
+	// The same oversized message while another quota is merely exhausted: still message_exceeds_quota.
+	e.setQuota(tid, usage.QuotaChange{DailyMessages: limit(7)})
+	if _, err := e.svc.Accept(e.ctx, tid, huge); !errors.As(err, &qe) || qe.RetryAfter != 0 || qe.Reason != usage.ReasonMessageExceedsQuota ||
+		len(qe.Exceeded) != 2 {
+		t.Errorf("oversized and exhausted at once: %+v %v, want message_exceeds_quota without Retry-After", qe, err)
+	}
+	e.setQuota(tid, usage.QuotaChange{DailyMessages: usage.Change{Set: true}, DailySegments: usage.Change{Set: true}})
+	// Monthly exhaustion alone: Retry-After until the Manila month ends.
+	e.setQuota(tid, usage.QuotaChange{MonthlySegments: usage.Change{Set: true}, MonthlyMessages: limit(7)})
+	if _, err := e.svc.Accept(e.ctx, tid, e.request(tid, "+639000000001", "q-month")); !errors.As(err, &qe) ||
+		qe.Reason != usage.ReasonQuotaExhausted || len(qe.Exceeded) != 1 || qe.Exceeded[0].Period != usage.PeriodMonth {
+		t.Fatalf("over the monthly quota: %+v %v", qe, err)
+	}
+	if monthEnd := usage.PeriodEnd(usage.PeriodMonth, time.Now()); qe.RetryAfter < time.Until(monthEnd)-2*time.Second ||
+		qe.RetryAfter > time.Until(monthEnd)+2*time.Second {
+		t.Errorf("monthly Retry-After %s, want until the month ends (%s)", qe.RetryAfter, time.Until(monthEnd))
+	}
+	e.assertStored(tid, 7, 8, "after the monthly refusal")
+	e.setQuota(tid, usage.QuotaChange{MonthlyMessages: usage.Change{Set: true}})
 	// Daily and monthly both exceeded: Retry-After is the later reset (the month's end).
 	e.setQuota(tid, usage.QuotaChange{DailySegments: limit(8), MonthlySegments: limit(8)}) // 8 used
-	if _, err := e.svc.Accept(e.ctx, tid, e.request(tid, "+639000000001", "q-both")); !errors.As(err, &qe) || len(qe.Exceeded) != 2 {
+	if _, err := e.svc.Accept(e.ctx, tid, e.request(tid, "+639000000001", "q-both")); !errors.As(err, &qe) || len(qe.Exceeded) != 2 ||
+		qe.Reason != usage.ReasonQuotaExhausted {
 		t.Fatalf("both quotas: %+v %v", qe, err)
 	}
+	e.assertStored(tid, 7, 8, "after the daily and monthly refusal")
 	if monthEnd := usage.PeriodEnd(usage.PeriodMonth, time.Now()); qe.RetryAfter < time.Until(monthEnd)-2*time.Second {
 		t.Errorf("Retry-After %s, want until the month ends (%s)", qe.RetryAfter, time.Until(monthEnd))
 	}
@@ -367,6 +409,9 @@ func TestIntegrationQuotaUnderConcurrency(t *testing.T) {
 	if _, records, _, _, _, _, monthMsgs, _ := e.counts(other); records != 20 || monthMsgs != 20 {
 		t.Errorf("the other tenant: %d records, counter %d; want its 20 distinct requests (quotas do not interfere)", records, monthMsgs)
 	}
+	// Every refused or contended acceptance rolled back completely: the counters equal the usage records.
+	e.assertStored(tid, 10, 10, "the limited tenant after the race")
+	e.assertStored(other, 20, 20, "the other tenant after the race")
 }
 
 func TestIntegrationUsageTenantIsolation(t *testing.T) {
@@ -385,11 +430,33 @@ func TestIntegrationUsageTenantIsolation(t *testing.T) {
 	if n != 0 {
 		t.Errorf("tenant B sees %d usage rows of tenant A", n)
 	}
+	// Writes for another tenant are refused by row-level security, also inside the invoker functions;
+	// A's counters cannot be changed from B's context.
+	msg := e.accept(a, "+639000000001", "iso-2")
+	err := e.app.InTenantTx(e.ctx, b, func(tx pgx.Tx) error {
+		_, err := tx.Exec(e.ctx, `SELECT * FROM record_message_usage($1, $2, 'api', uuidv7(), NULL, now(), current_date,
+			date_trunc('month', current_date)::date, 'gsm7', 1, '\x00'::bytea, NULL)`, a, msg.ID)
+		return err
+	})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Errorf("record_message_usage for tenant A in B's context: %v, want a row-level security refusal", err)
+	}
+	if err := e.app.InTenantTx(e.ctx, b, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(e.ctx, `UPDATE usage_counters SET message_count = 0 WHERE tenant_id = $1`, a)
+		if err == nil && tag.RowsAffected() != 0 {
+			t.Errorf("B reset %d of A's counters", tag.RowsAffected())
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.assertStored(a, 2, 2, "tenant A after B's attempts")
 	sum, err := usage.NewService(e.app).Summary(e.ctx, b)
 	if err != nil || sum.Today.Messages != 0 || len(sum.Quotas) != 0 {
 		t.Errorf("B's summary %+v %v", sum, err)
 	}
-	if sum, err := usage.NewService(e.app).Summary(e.ctx, a); err != nil || sum.Today.Messages != 1 || len(sum.Quotas) != 1 || sum.Quotas[0].Used != 1 {
+	if sum, err := usage.NewService(e.app).Summary(e.ctx, a); err != nil || sum.Today.Messages != 2 || len(sum.Quotas) != 1 || sum.Quotas[0].Used != 2 {
 		t.Errorf("A's summary %+v %v", sum, err)
 	}
 }

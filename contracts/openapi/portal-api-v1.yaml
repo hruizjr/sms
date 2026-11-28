@@ -50,7 +50,7 @@ info:
     A portal submission counts against the organization's **submit** request-rate limit, the same one its
     public API keys share (but against no API key's limit), and against the organization's usage
     quotas, if any. Beyond them it answers `429` with the problem type `rate-limited` or
-    `quota-exceeded`, with the same `Retry-After` semantics as the public API. Portal reads are not
+    `quota-exceeded`, with the same `Retry-After` and `reason` semantics as the public API. Portal reads are not
     rate-limited by the public API limits.
 
     ## Usage
@@ -888,8 +888,10 @@ components:
         - `rate-limited` — the organization's submission rate limit (shared with its API keys) was
           exceeded. `Retry-After` (always present) is the whole seconds until it would accept the request.
         - `quota-exceeded` — accepting the message would exceed one of the organization's usage quotas.
-          `Retry-After` is the whole seconds until every exceeded quota's period has reset; it is
-          **absent** when the message alone is larger than a quota.
+          The `reason` member says why: `quota_exhausted` (the usage already counted leaves no room;
+          `Retry-After` is the whole seconds until every exceeded quota's period has reset) or
+          `message_exceeds_quota` (the message alone is larger than a quota; `Retry-After` is **absent**,
+          because waiting cannot help).
 
         The `Idempotency-Key` is not recorded: a later retry with the same key and body is processed anew.
       headers:
@@ -910,14 +912,24 @@ components:
                 status: 429
                 detail: The request rate limit was exceeded. Retry after the indicated delay.
                 request_id: 9b2f4c1e7d3a5b6c
-            quotaExceeded:
-              summary: Usage quota exceeded
+            quotaExhausted:
+              summary: Usage quota exhausted for the current period (with Retry-After)
               value:
                 type: https://api.example.invalid/problems/quota-exceeded
                 title: Usage quota exceeded
                 status: 429
-                detail: Accepting this message would exceed a usage quota of the organization.
+                detail: Accepting this message would exceed a usage quota of the organization. Retry after the indicated delay.
+                reason: quota_exhausted
                 request_id: 9b2f4c1e7d3a5b6d
+            messageExceedsQuota:
+              summary: The message alone is larger than a quota (no Retry-After)
+              value:
+                type: https://api.example.invalid/problems/quota-exceeded
+                title: Usage quota exceeded
+                status: 429
+                detail: This message alone is larger than a usage quota of the organization, so it cannot be accepted under the current quotas.
+                reason: message_exceeds_quota
+                request_id: 9b2f4c1e7d3a5b71
     ServiceUnavailable:
       description: |
         The organization's rate-limit or usage state is under heavy concurrent use (`service-unavailable`).
@@ -1614,6 +1626,18 @@ components:
           type: string
           maxLength: 128
           description: The request identifier.
+        reason:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          maxLength: 64
+          description: |
+            Machine-readable reason (`quota-exceeded` only; ignore unknown values):
+
+            - `quota_exhausted` — the usage already counted in the current period leaves no room for this
+              message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
+            - `message_exceeds_quota` — the message alone is larger than a quota (for example more
+              segments than a daily segment quota), so it can never be accepted under the current quotas;
+              there is no `Retry-After`.
         errors:
           type: array
           description: Field-level validation errors (`validation-error` only).

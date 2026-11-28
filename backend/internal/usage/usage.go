@@ -184,12 +184,27 @@ var ErrQuotaExceeded = errors.New("usage quota exceeded")
 // lock timeout (database contention; the HTTP layer answers 503).
 var ErrBusy = errors.New("usage counters busy")
 
+// QuotaReason says why a quota refused a message (the problem's machine-readable reason, G7-20).
+type QuotaReason string
+
+const (
+	// ReasonQuotaExhausted: the usage already counted in the current period leaves no room for the
+	// message; it fits once every exceeded quota's period has reset (RetryAfter > 0).
+	ReasonQuotaExhausted QuotaReason = "quota_exhausted"
+	// ReasonMessageExceedsQuota: the message alone is larger than a quota (for example more segments than
+	// a daily segment quota), so no period reset helps (RetryAfter == 0).
+	ReasonMessageExceedsQuota QuotaReason = "message_exceeds_quota"
+)
+
 // QuotaExceededError reports that accepting the message would exceed one or more configured quotas.
 type QuotaExceededError struct {
 	// Exceeded are the quotas that would be exceeded.
 	Exceeded []Limit
+	// Reason is ReasonMessageExceedsQuota if the message alone is larger than any exceeded quota (even
+	// when another exceeded quota would reset), otherwise ReasonQuotaExhausted.
+	Reason QuotaReason
 	// RetryAfter is the time until every exceeded quota's period has reset (the latest of them), in whole
-	// seconds. It is zero when the message alone exceeds a quota, so waiting cannot help (G7-20).
+	// seconds and at least one second. It is zero for ReasonMessageExceedsQuota: waiting cannot help.
 	RetryAfter time.Duration
 }
 
@@ -288,8 +303,9 @@ func checkQuota(quota Quota, totals map[PeriodKind]Totals, a Acceptance) error {
 	if len(exceeded) == 0 {
 		return nil
 	}
-	e := &QuotaExceededError{Exceeded: exceeded}
+	e := &QuotaExceededError{Exceeded: exceeded, Reason: ReasonMessageExceedsQuota}
 	if !impossible {
+		e.Reason = ReasonQuotaExhausted
 		e.RetryAfter = time.Duration(max(int64(math.Ceil(latestReset.Sub(a.AcceptedAt).Seconds())), 1)) * time.Second
 	}
 	return e

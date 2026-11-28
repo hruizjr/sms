@@ -491,11 +491,14 @@ func TestQuotaExceeded(t *testing.T) {
 		err        error
 		status     int
 		slug       string
+		reason     string
 		retryAfter string
 	}{
-		{"a quota with a period reset", &usage.QuotaExceededError{RetryAfter: 7200 * time.Second}, http.StatusTooManyRequests, "quota-exceeded", "7200"},
-		{"a message larger than a quota", &usage.QuotaExceededError{}, http.StatusTooManyRequests, "quota-exceeded", ""},
-		{"counter contention", usage.ErrBusy, http.StatusServiceUnavailable, "", "1"},
+		{"a quota exhausted until its period resets", &usage.QuotaExceededError{Reason: usage.ReasonQuotaExhausted, RetryAfter: 7200 * time.Second},
+			http.StatusTooManyRequests, "quota-exceeded", "quota_exhausted", "7200"},
+		{"a message larger than a quota", &usage.QuotaExceededError{Reason: usage.ReasonMessageExceedsQuota},
+			http.StatusTooManyRequests, "quota-exceeded", "message_exceeds_quota", ""},
+		{"counter contention", usage.ErrBusy, http.StatusServiceUnavailable, "", "", "1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -511,6 +514,15 @@ func TestQuotaExceeded(t *testing.T) {
 			if p := decodeProblem(t, rec, body); p.Type != want {
 				t.Errorf("problem %+v", p)
 			}
+			var reason struct {
+				Reason *string `json:"reason"`
+			}
+			if err := json.Unmarshal(body, &reason); err != nil {
+				t.Fatal(err)
+			}
+			if got := ptrValue(reason.Reason); got != tc.reason {
+				t.Errorf("reason %q, want %q (%s)", got, tc.reason, body)
+			}
 		})
 	}
 	t.Run("the submission names its API key and request as the usage origin", func(t *testing.T) {
@@ -521,4 +533,11 @@ func TestQuotaExceeded(t *testing.T) {
 			t.Errorf("origin %+v", svc.accepted)
 		}
 	})
+}
+
+func ptrValue(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }

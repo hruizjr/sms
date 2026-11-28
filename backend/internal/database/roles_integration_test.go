@@ -526,3 +526,70 @@ func runMigrations(t *testing.T, ctx context.Context, db *database.DB, fsys fs.F
 		t.Fatalf("migrate: %v", err)
 	}
 }
+
+// TestIntegrationLimitFunctionsAreInvoker checks the two Group 7 hot-path functions (owner decision G7-25,
+// decision log §24): SECURITY INVOKER, no function-level setting but a fixed search_path (no row_security
+// or role change), owned
+// by the migration role, EXECUTE for sms_app only (not PUBLIC), and row-level security still applied to
+// what they write: without a tenant context, or for another tenant, the write is refused.
+func TestIntegrationLimitFunctionsAreInvoker(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	roles := dbtest.NewMigratedDatabase(t)
+	admin := open(t, roles.Admin)
+	app := open(t, roles.App)
+
+	rows, err := admin.Pool().Query(ctx, `
+		SELECT p.proname, p.prosecdef, coalesce(array_to_string(p.proconfig, ','), ''), pg_get_userbyid(p.proowner),
+		       coalesce((SELECT string_agg(g.name, ',' ORDER BY g.name COLLATE "C")
+		                 FROM (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END AS name
+		                       FROM aclexplode(p.proacl) AS a WHERE a.privilege_type = 'EXECUTE') AS g), '')
+		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+		WHERE n.nspname = 'public' AND p.proname IN ('take_rate_tokens', 'record_message_usage')
+		ORDER BY p.proname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type fn struct {
+		name, config, owner, execute string
+		definer                      bool
+	}
+	var got []fn
+	for rows.Next() {
+		var f fn
+		if err := rows.Scan(&f.name, &f.definer, &f.config, &f.owner, &f.execute); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, f)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("functions %+v, want record_message_usage and take_rate_tokens", got)
+	}
+	for _, f := range got {
+		if f.definer || f.config != "search_path=pg_catalog, public" || f.owner != "sms_migrator" || f.execute != "sms_app,sms_migrator" {
+			t.Errorf("%s: SECURITY DEFINER %t, settings %q, owner %s, EXECUTE %q; want invoker, the search_path only, sms_migrator, sms_app and the owner",
+				f.name, f.definer, f.config, f.owner, f.execute)
+		}
+	}
+	if n := value[int64](t, ctx, admin, `SELECT count(*) FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+		WHERE n.nspname = 'public' AND p.prosecdef`); n != 0 {
+		t.Errorf("%d SECURITY DEFINER functions in public, want none", n)
+	}
+
+	// Row-level security applies inside the functions: they write as sms_app, so without a tenant context
+	// (and so for any tenant other than the context's) the insert is refused by the policies.
+	tenant := value[string](t, ctx, admin, `INSERT INTO tenants (display_name) VALUES ('Invoker check') RETURNING id::text`)
+	_, err = app.Pool().Exec(ctx, `SELECT * FROM take_rate_tokens($1::uuid, NULL, 'submit', now(), NULL, 0, 0, 20, 100)`, tenant)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Errorf("take_rate_tokens without a tenant context: %v, want a row-level security refusal (42501)", err)
+	}
+	_, err = app.Pool().Exec(ctx, `SELECT * FROM record_message_usage($1::uuid, uuidv7(), 'api', uuidv7(), NULL, now(),
+		current_date, date_trunc('month', current_date)::date, 'gsm7', 1, '\x00'::bytea, NULL)`, tenant)
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Errorf("record_message_usage without a tenant context: %v, want a row-level security refusal (42501)", err)
+	}
+}

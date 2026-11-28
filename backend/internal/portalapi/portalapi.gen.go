@@ -747,6 +747,15 @@ type Problem struct {
 	// Errors Field-level validation errors (`validation-error` only).
 	Errors *[]FieldError `json:"errors,omitempty"`
 
+	// Reason Machine-readable reason (`quota-exceeded` only; ignore unknown values):
+	//
+	// - `quota_exhausted` — the usage already counted in the current period leaves no room for this
+	//   message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
+	// - `message_exceeds_quota` — the message alone is larger than a quota (for example more
+	//   segments than a daily segment quota), so it can never be accepted under the current quotas;
+	//   there is no `Retry-After`.
+	Reason *string `json:"reason,omitempty"`
+
 	// RequestId The request identifier.
 	RequestId *string `json:"request_id,omitempty"`
 

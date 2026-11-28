@@ -346,10 +346,13 @@ operational metering, not billing, and nothing is refunded or reversed.
 calendar day and/or month. The counters are kept whether or not a quota is set, so a quota introduced during a
 period counts everything accepted since it began. The counter update locks the organization's day and month rows
 until the commit; if a total exceeds a quota the whole acceptance is rolled back (no message, idempotency record,
-usage record, dispatch job or counter change) and the API answers `429 quota-exceeded` with `Retry-After` until every
-exceeded quota's period has reset, or without `Retry-After` when the message alone is larger than a quota. Concurrent
-acceptances never exceed a quota; the cost is that one organization's acceptances are serialized on its two counter
-rows (measured in the Group 7 pull request; production measurement is gate S-15). A counter lock wait over 2 s
+usage record, dispatch job or counter change) and the API answers `429 quota-exceeded` with a `reason`:
+`quota_exhausted` with `Retry-After` until every exceeded quota's period has reset, or `message_exceeds_quota` without
+`Retry-After` when the message alone is larger than a quota (G7-20). The counter rows stay locked until the
+transaction ends, so the Go quota decision is made while they are held. Concurrent acceptances never exceed a quota;
+the cost is that one organization's acceptances are serialized on its two counter rows (and its bucket rows):
+development measurements and their exact rate-limit configuration are in decision log G7-27; production capacity is
+unverified (gate S-15). A counter lock wait over 2 s
 answers `503 service-unavailable`.
 
 **Storage and cleanup.** Buckets: one row per organization or key and operation in use; deleted every 5 minutes, per
