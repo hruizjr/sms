@@ -12,7 +12,7 @@ import {
 import { PageHeader } from '../../components/layout/PageHeader';
 import { navigate } from '../../lib/router';
 import { hasPermission, useSession, useSignedInSession } from '../auth/session';
-import { encodingLabel } from './status';
+import { encodingLabel, formatDateTime } from './status';
 
 /** Philippine mobile numbers only (destination policy D-043), in E.164 form. */
 const PH_MOBILE = /^\+639\d{9}$/;
@@ -246,6 +246,28 @@ function ComposeForm({ newIdempotencyKey }: { newIdempotencyKey: () => string })
         case 'forbidden':
           setReviewing(false);
           setFailure({ title: 'You cannot send messages', detail });
+          return;
+        case 'rate-limited':
+          // Nothing was stored; the same request key is kept, so sending again is safe.
+          setFailure({
+            title: 'Too many messages at once',
+            detail: `Your organization is sending faster than its limit allows. Nothing was sent. Wait ${waitText(error.retryAfterSeconds)}, then select Send message again.`,
+          });
+          return;
+        case 'quota-exceeded':
+          setFailure({
+            title: 'Usage quota reached',
+            detail:
+              error.retryAfterSeconds === undefined
+                ? 'This message is larger than a usage quota of your organization allows, so it cannot be sent. Nothing was sent. See Usage for your quotas.'
+                : `Sending this message would exceed a usage quota of your organization. Nothing was sent. You can send again from ${resumeText(error.retryAfterSeconds)}. See Usage for your quotas.`,
+          });
+          return;
+        case 'service-unavailable':
+          setFailure({
+            title: 'The service is busy',
+            detail: 'Nothing was sent. Wait a moment, then select Send message again.',
+          });
           return;
       }
       if (error.status === 401) return; // the session ended; the sign-in page is shown centrally
@@ -513,4 +535,15 @@ function Guideline({ children }: { children: ReactNode }) {
       <span>{children}</span>
     </li>
   );
+}
+
+/** "1 second" or "N seconds" for a short wait. */
+function waitText(seconds: number | undefined): string {
+  const n = seconds ?? 1;
+  return n === 1 ? '1 second' : `${String(n)} seconds`;
+}
+
+/** When a quota allows sending again, in Philippine Time (from a Retry-After in seconds). */
+function resumeText(seconds: number): string {
+  return formatDateTime(new Date(Date.now() + seconds * 1000).toISOString(), 'short');
 }

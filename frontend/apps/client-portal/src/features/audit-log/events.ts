@@ -19,6 +19,9 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'portal_user.unlock': 'Account unlock',
   'portal_user.sessions_revoke': 'Session revocation',
   'sender_id.approve': 'Sender ID approval',
+  'rate_limit.update': 'Rate limit change',
+  'rate_limit.reset': 'Rate limit reset',
+  'quota.update': 'Quota change',
 };
 
 export const ACTIONS = Object.keys(ACTION_LABELS) as AuditAction[];
@@ -79,6 +82,12 @@ export function eventTitle(event: AuditEvent): string {
       return 'Sessions ended';
     case 'sender_id.approve':
       return 'Sender ID approved';
+    case 'rate_limit.update':
+      return 'Rate limit changed';
+    case 'rate_limit.reset':
+      return 'Rate limit reset to the default';
+    case 'quota.update':
+      return 'Usage quotas changed';
   }
 }
 
@@ -97,8 +106,44 @@ export function reasonText(event: AuditEvent): string {
   return REASONS[reason] ?? reason;
 }
 
+type RatePolicy = NonNullable<AuditEvent['details']['rate_limit']>;
+type QuotaValues = NonNullable<AuditEvent['details']['quota']>;
+
+/** "5 requests per second, capacity 25" (and "(default)" for the platform's default policy). */
+export function ratePolicyText(p: RatePolicy): string {
+  const text = `${String(p.requests_per_second)} per second, capacity ${String(p.capacity)}`;
+  return p.default ? `${text} (default)` : text;
+}
+
+/** "Submit requests of the organization" or "Read requests of the API key". */
+export function rateLimitSubject(event: AuditEvent): string {
+  const op = event.details.rate_limit_operation === 'read' ? 'Read' : 'Submit';
+  const whose = event.details.rate_limit_scope === 'api_key' ? 'the API key' : 'the organization';
+  return `${op} requests of ${whose}`;
+}
+
+const QUOTA_FIELDS: { key: keyof QuotaValues; label: string }[] = [
+  { key: 'daily_messages', label: 'Daily messages' },
+  { key: 'monthly_messages', label: 'Monthly messages' },
+  { key: 'daily_segments', label: 'Daily segments' },
+  { key: 'monthly_segments', label: 'Monthly segments' },
+];
+
+/** The quotas as "Daily messages 100 · Monthly segments 5,000" ("No quotas" when none is set). */
+export function quotaText(q: QuotaValues): string {
+  const parts = QUOTA_FIELDS.flatMap(({ key, label }) => {
+    const value = q[key];
+    return value === null ? [] : [`${label} ${value.toLocaleString('en-PH')}`];
+  });
+  return parts.length === 0 ? 'No quotas' : parts.join(' · ');
+}
+
 /** A short secondary line: the key concerned, the user administered, the sender ID, or the reason. */
 export function eventSummary(event: AuditEvent): string {
+  if (event.details.rate_limit !== undefined) {
+    return `${rateLimitSubject(event)}: ${ratePolicyText(event.details.rate_limit)}`;
+  }
+  if (event.details.quota !== undefined) return quotaText(event.details.quota);
   if (event.action.startsWith('portal_user.') && event.target?.email) return event.target.email;
   if (event.details.sender_id !== undefined) return event.details.sender_id;
   const name = event.details.api_key_name;

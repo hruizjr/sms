@@ -5,6 +5,8 @@ import type {
   MessageDetail,
   Session,
   Transport,
+  UsagePeriod,
+  UsageSummary,
 } from '../lib/api/client';
 
 /*
@@ -75,10 +77,10 @@ export function sessionFor(role: 'owner' | 'sender' | 'viewer' = 'owner'): Sessi
     organization: { name: 'Example Co' },
     permissions:
       role === 'viewer'
-        ? ['messages:read']
+        ? ['messages:read', 'usage:read']
         : role === 'sender'
-          ? ['messages:read', 'messages:send']
-          : ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read'],
+          ? ['messages:read', 'messages:send', 'usage:read']
+          : ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read'],
     csrf_token: CSRF,
     expires_at: '2026-11-27T20:00:00Z',
     idle_expires_at: '2026-11-27T08:30:00Z',
@@ -173,6 +175,32 @@ export function auditEventFixture(overrides: Partial<AuditEvent> = {}): AuditEve
     source_ip: '203.0.113.10',
     user_agent: 'Mozilla/5.0 (Example)',
     details: {},
+    ...overrides,
+  };
+}
+
+/** A usage period (Asia/Manila calendar date). */
+export function usagePeriod(periodStart: string, messages = 0, segments = messages): UsagePeriod {
+  return { period_start: periodStart, accepted_messages: messages, accepted_segments: segments };
+}
+
+/** A usage summary of 28 November 2026: 31 days and 12 months, all zero unless overridden. */
+export function usageFixture(overrides: Partial<UsageSummary> = {}): UsageSummary {
+  const days = Array.from({ length: 31 }, (_, i) => {
+    const d = new Date(Date.UTC(2026, 10, 28 - 30 + i));
+    return usagePeriod(d.toISOString().slice(0, 10));
+  });
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(Date.UTC(2026, 10 - 11 + i, 1));
+    return usagePeriod(d.toISOString().slice(0, 10));
+  });
+  return {
+    time_zone: 'Asia/Manila',
+    today: usagePeriod('2026-11-28'),
+    this_month: usagePeriod('2026-11-01'),
+    days,
+    months,
+    quotas: [],
     ...overrides,
   };
 }
