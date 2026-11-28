@@ -18,7 +18,9 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging/provider/simulator"
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
+	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 // API key management through the portal, end to end with the real services and a throwaway
@@ -45,8 +47,8 @@ func TestIntegrationPortalAPIKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps, logs := testDeps(true)
-	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Auth: keys}
-	deps.Portal = &PortalDeps{Messages: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db), SignInLimiter: testSignInLimiter(t, db)}
+	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Auth: keys, RateLimiter: ratelimit.New(db)}
+	deps.Portal = &PortalDeps{Messages: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db), SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db)}
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())

@@ -96,6 +96,18 @@ func toPortalAuditEvent(e audit.Entry) portalapi.AuditEvent {
 	}
 	d := e.Details
 	out.Details = portalapi.AuditDetails{ApiKeyName: optionalString(d.APIKeyName), Via: optionalString(d.Via), SenderId: optionalString(d.SenderID)}
+	if d.RateLimitScope != "" {
+		scope := portalapi.AuditDetailsRateLimitScope(d.RateLimitScope)
+		out.Details.RateLimitScope = &scope
+	}
+	if d.RateLimitOperation != "" {
+		op := portalapi.AuditDetailsRateLimitOperation(d.RateLimitOperation)
+		out.Details.RateLimitOperation = &op
+	}
+	out.Details.RateLimit = toPortalRatePolicy(d.RateLimit)
+	out.Details.PreviousRateLimit = toPortalRatePolicy(d.PreviousRateLimit)
+	out.Details.Quota = toPortalQuota(d.Quota)
+	out.Details.PreviousQuota = toPortalQuota(d.PreviousQuota)
 	if d.Reason != "" {
 		reason := string(d.Reason)
 		out.Details.Reason = &reason
@@ -124,6 +136,20 @@ func toPortalAuditEvent(e audit.Entry) portalapi.AuditEvent {
 		out.Details.DedupIntervalSeconds = &seconds
 	}
 	return out
+}
+
+func toPortalRatePolicy(p *audit.RatePolicy) *portalapi.AuditRatePolicy {
+	if p == nil {
+		return nil
+	}
+	return &portalapi.AuditRatePolicy{RequestsPerSecond: p.RequestsPerSecond, Capacity: p.Capacity, Default: p.Default}
+}
+
+func toPortalQuota(q *audit.QuotaLimits) *portalapi.AuditQuota {
+	if q == nil {
+		return nil
+	}
+	return &portalapi.AuditQuota{DailyMessages: q.DailyMessages, MonthlyMessages: q.MonthlyMessages, DailySegments: q.DailySegments, MonthlySegments: q.MonthlySegments}
 }
 
 func toPortalAuditParty(p audit.Party) portalapi.AuditParty {

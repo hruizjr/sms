@@ -15,12 +15,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/hruizjr/sms/backend/internal/apikey"
+	"github.com/hruizjr/sms/backend/internal/audit"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider/simulator"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 // Integration tests of the messaging engine against a throwaway PostgreSQL database (dbtest), as the
@@ -39,6 +42,7 @@ type env struct {
 	d     *Dispatcher
 	sink  *InboxSink
 	cfg   DispatcherConfig
+	keys  map[tenancy.ID][16]byte // each tenant's API key (the origin of its requests)
 }
 
 func testDispatcherConfig() DispatcherConfig {
@@ -69,7 +73,7 @@ func newEnv(t *testing.T, modify func(*DispatcherConfig)) *env {
 		modify(&cfg)
 	}
 	sim := simulator.New(simulator.Config{})
-	e := &env{t: t, ctx: ctx, app: app, admin: admin, svc: NewService(app, sim.Capabilities()), sim: sim, sink: NewInboxSink(app), cfg: cfg}
+	e := &env{t: t, ctx: ctx, app: app, admin: admin, svc: NewService(app, sim.Capabilities()), sim: sim, sink: NewInboxSink(app), cfg: cfg, keys: map[tenancy.ID][16]byte{}}
 	e.d = e.dispatcher(sim)
 	return e
 }
@@ -97,16 +101,28 @@ func (e *env) tenant(name string) tenancy.ID {
 	if err := e.svc.ApproveSenderID(e.ctx, t.ID, senderID, "test"); err != nil {
 		e.t.Fatal(err)
 	}
+	key, _, err := apikey.NewService(e.app).Create(e.ctx, t.ID, "messaging test", []apikey.Scope{apikey.ScopeMessagesSend}, audit.System, "test")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.keys[t.ID] = key.ID
 	return t.ID
 }
 
-func request(to, key string) AcceptRequest {
-	return AcceptRequest{Destination: to, SenderID: senderID, Body: "Your verification code is 000000.", IdempotencyKey: key}
+// request is a request of tenantID's API key (created by tenant).
+func (e *env) request(tenantID tenancy.ID, to, key string) AcceptRequest {
+	e.t.Helper()
+	keyID, ok := e.keys[tenantID]
+	if !ok {
+		e.t.Fatalf("tenant %s has no API key", tenantID)
+	}
+	return AcceptRequest{Destination: to, SenderID: senderID, Body: "Your verification code is 000000.", IdempotencyKey: key,
+		Origin: usage.Origin{Channel: usage.ChannelAPI, APIKeyID: keyID}}
 }
 
 func (e *env) accept(tenantID tenancy.ID, to, key string) Message {
 	e.t.Helper()
-	res, err := e.svc.Accept(e.ctx, tenantID, request(to, key))
+	res, err := e.svc.Accept(e.ctx, tenantID, e.request(tenantID, to, key))
 	if err != nil {
 		e.t.Fatalf("Accept(%s): %v", to, err)
 	}
@@ -207,7 +223,7 @@ func TestIntegrationAcceptRules(t *testing.T) {
 	e := newEnv(t, nil)
 	tenantID := e.tenant("Rules Co")
 
-	req := request("+639000000001", "k-rules")
+	req := e.request(tenantID, "+639000000001", "k-rules")
 	req.SenderID = "NOTAPPROVED"
 	if _, err := e.svc.Accept(e.ctx, tenantID, req); !errors.Is(err, ErrSenderIDNotApproved) {
 		t.Errorf("unapproved sender ID: %v", err)
@@ -220,12 +236,12 @@ func TestIntegrationAcceptRules(t *testing.T) {
 		t.Errorf("after approval: %+v, %v", res, err)
 	}
 	for _, to := range []string{"+12025550123", "+63281234567", "+6390000000"} {
-		if _, err := e.svc.Accept(e.ctx, tenantID, request(to, "k-"+to)); !errors.Is(err, ErrDestinationNotSupported) {
+		if _, err := e.svc.Accept(e.ctx, tenantID, e.request(tenantID, to, "k-"+to)); !errors.Is(err, ErrDestinationNotSupported) {
 			t.Errorf("destination %s: %v, want ErrDestinationNotSupported (D-043)", to, err)
 		}
 	}
 	limited := NewService(e.app, provider.Capabilities{MaxSegments: 1})
-	long := request("+639000000001", "k-long")
+	long := e.request(tenantID, "+639000000001", "k-long")
 	long.Body = strings.Repeat("a", 161)
 	if _, err := limited.Accept(e.ctx, tenantID, long); !errors.Is(err, ErrMessageTooLong) {
 		t.Errorf("two segments with a known limit of one: %v", err)
@@ -242,12 +258,12 @@ func TestIntegrationIdempotency(t *testing.T) {
 	first := e.accept(tenantID, "+639000000001", "key-1")
 
 	// Identical request: the original acceptance is replayed; no second message.
-	res, err := e.svc.Accept(e.ctx, tenantID, request("+639000000001", "key-1"))
+	res, err := e.svc.Accept(e.ctx, tenantID, e.request(tenantID, "+639000000001", "key-1"))
 	if err != nil || !res.Replayed || res.Message.ID != first.ID {
 		t.Fatalf("replay = %+v, %v", res, err)
 	}
 	// Different request with the same key: refused, nothing stored.
-	if _, err := e.svc.Accept(e.ctx, tenantID, request("+639000000002", "key-1")); !errors.Is(err, ErrIdempotencyKeyReused) {
+	if _, err := e.svc.Accept(e.ctx, tenantID, e.request(tenantID, "+639000000002", "key-1")); !errors.Is(err, ErrIdempotencyKeyReused) {
 		t.Errorf("reused key: %v", err)
 	}
 	if n := adminValue[int](e, `SELECT count(*) FROM messages`); n != 1 {
@@ -255,7 +271,7 @@ func TestIntegrationIdempotency(t *testing.T) {
 	}
 	// The replay shows the acceptance-time state even after the status changed.
 	e.cycle()
-	res, err = e.svc.Accept(e.ctx, tenantID, request("+639000000001", "key-1"))
+	res, err = e.svc.Accept(e.ctx, tenantID, e.request(tenantID, "+639000000001", "key-1"))
 	if err != nil || !res.Replayed || res.Message.State != StateQueued || !res.Message.StatusUpdatedAt.Equal(first.AcceptedAt) {
 		t.Errorf("replay after delivery = %+v, %v", res, err)
 	}
@@ -264,7 +280,7 @@ func TestIntegrationIdempotency(t *testing.T) {
 	}
 	// After the seven-day retention the key is treated as new.
 	e.adminExec(`UPDATE idempotency_keys SET created_at = now() - interval '8 days', expires_at = now() - interval '1 day'`)
-	res, err = e.svc.Accept(e.ctx, tenantID, request("+639000000002", "key-1"))
+	res, err = e.svc.Accept(e.ctx, tenantID, e.request(tenantID, "+639000000002", "key-1"))
 	if err != nil || res.Replayed || res.Message.ID == first.ID {
 		t.Errorf("expired key = %+v, %v; want a new message", res, err)
 	}
@@ -282,7 +298,7 @@ func TestIntegrationConcurrentRequestsWithOneKeyCreateOneMessage(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i], errs[i] = e.svc.Accept(e.ctx, tenantID, request("+639000000001", "same-key"))
+			results[i], errs[i] = e.svc.Accept(e.ctx, tenantID, e.request(tenantID, "+639000000001", "same-key"))
 		}()
 	}
 	wg.Wait()
@@ -371,7 +387,7 @@ func TestIntegrationListPagination(t *testing.T) {
 	tenantID := e.tenant("List Co")
 	var ids []MessageID
 	for i := range 5 {
-		req := request("+639000000001", "list-"+string(rune('a'+i)))
+		req := e.request(tenantID, "+639000000001", "list-"+string(rune('a'+i)))
 		if i%2 == 0 {
 			ref := "even"
 			req.ClientReference = &ref

@@ -1,0 +1,114 @@
+package usage
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
+)
+
+func ptr(v int64) *int64 { return &v }
+
+func TestManilaPeriods(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		at               string // UTC
+		day, month       string
+		dayEnd, monthEnd string // UTC
+	}{
+		// 15:59:59 UTC is 23:59:59 in Manila (UTC+8): still the 30th.
+		{"2026-11-30T15:59:59Z", "2026-11-30", "2026-11-01", "2026-11-30T16:00:00Z", "2026-11-30T16:00:00Z"},
+		// 16:00 UTC is midnight in Manila: a new day and a new month.
+		{"2026-11-30T16:00:00Z", "2026-12-01", "2026-12-01", "2026-12-01T16:00:00Z", "2026-12-31T16:00:00Z"},
+		// New Year in Manila, still 31 December in UTC.
+		{"2026-12-31T16:30:00Z", "2027-01-01", "2027-01-01", "2027-01-01T16:00:00Z", "2027-01-31T16:00:00Z"},
+		// February of a non-leap year.
+		{"2027-02-10T00:00:00Z", "2027-02-10", "2027-02-01", "2027-02-10T16:00:00Z", "2027-02-28T16:00:00Z"},
+	} {
+		at, _ := time.Parse(time.RFC3339, tc.at)
+		if got := Day(at).Format(time.DateOnly); got != tc.day {
+			t.Errorf("Day(%s) = %s, want %s", tc.at, got, tc.day)
+		}
+		if got := Month(at).Format(time.DateOnly); got != tc.month {
+			t.Errorf("Month(%s) = %s, want %s", tc.at, got, tc.month)
+		}
+		if got := PeriodEnd(PeriodDay, at).UTC().Format(time.RFC3339); got != tc.dayEnd {
+			t.Errorf("day end of %s = %s, want %s", tc.at, got, tc.dayEnd)
+		}
+		if got := PeriodEnd(PeriodMonth, at).UTC().Format(time.RFC3339); got != tc.monthEnd {
+			t.Errorf("month end of %s = %s, want %s", tc.at, got, tc.monthEnd)
+		}
+	}
+}
+
+func TestCheckQuota(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC) // 12:00 in Manila, 12 h before the day and month end
+	totals := func(dayMsgs, daySegs, monthMsgs, monthSegs int64) map[PeriodKind]sqlcgen.AddUsageCounterRow {
+		return map[PeriodKind]sqlcgen.AddUsageCounterRow{
+			PeriodDay: {MessageCount: dayMsgs, SegmentCount: daySegs}, PeriodMonth: {MessageCount: monthMsgs, SegmentCount: monthSegs},
+		}
+	}
+	msg := Acceptance{AcceptedAt: at, Segments: 3}
+	for _, tc := range []struct {
+		name       string
+		quota      Quota
+		totals     map[PeriodKind]sqlcgen.AddUsageCounterRow
+		exceeded   int
+		retryAfter time.Duration
+	}{
+		{"no quota", Quota{}, totals(1e6, 3e6, 1e6, 3e6), 0, 0},
+		{"exactly at the quota", Quota{DailyMessages: ptr(10), DailySegments: ptr(30)}, totals(10, 30, 10, 30), 0, 0},
+		{"one message over", Quota{DailyMessages: ptr(10)}, totals(11, 33, 11, 33), 1, 12 * time.Hour},
+		{"segments over, messages not", Quota{DailyMessages: ptr(100), DailySegments: ptr(31)}, totals(11, 33, 11, 33), 1, 12 * time.Hour},
+		{"monthly over", Quota{MonthlySegments: ptr(32)}, totals(1, 3, 11, 33), 1, 12 * time.Hour},
+		{"message larger than the quota", Quota{DailySegments: ptr(2)}, totals(1, 3, 1, 3), 1, 0},
+	} {
+		err := checkQuota(tc.quota, tc.totals, msg)
+		var qe *QuotaExceededError
+		switch {
+		case tc.exceeded == 0 && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case tc.exceeded > 0 && (!errors.As(err, &qe) || !errors.Is(err, ErrQuotaExceeded)):
+			t.Errorf("%s: err = %v, want a quota error", tc.name, err)
+		case tc.exceeded > 0 && (len(qe.Exceeded) != tc.exceeded || qe.RetryAfter != tc.retryAfter):
+			t.Errorf("%s: %+v, want %d exceeded and Retry-After %s", tc.name, qe, tc.exceeded, tc.retryAfter)
+		}
+	}
+
+	// Daily and monthly both exceeded on the 15th: Retry-After is the later reset (the month's).
+	mid := time.Date(2026, 11, 15, 4, 0, 0, 0, time.UTC)
+	err := checkQuota(Quota{DailyMessages: ptr(1), MonthlyMessages: ptr(1)}, totals(2, 2, 2, 2), Acceptance{AcceptedAt: mid, Segments: 1})
+	var qe *QuotaExceededError
+	if !errors.As(err, &qe) || qe.RetryAfter != PeriodEnd(PeriodMonth, mid).Sub(mid) {
+		t.Errorf("both exceeded: %+v", qe)
+	}
+}
+
+func TestQuotaValidate(t *testing.T) {
+	t.Parallel()
+	for _, q := range []Quota{{DailyMessages: ptr(0)}, {MonthlySegments: ptr(-1)}, {DailySegments: ptr(MaxQuota + 1)}} {
+		if !errors.Is(q.Validate(), ErrInvalidQuota) {
+			t.Errorf("%+v accepted", q)
+		}
+	}
+	if err := (Quota{DailyMessages: ptr(1), MonthlySegments: ptr(MaxQuota)}).Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestOriginValidate(t *testing.T) {
+	t.Parallel()
+	id := [16]byte{1}
+	for _, o := range []Origin{{}, {Channel: ChannelAPI}, {Channel: ChannelPortal, APIKeyID: id}, {Channel: ChannelAPI, APIKeyID: id, PortalUserID: id}, {Channel: "batch", APIKeyID: id}} {
+		if o.Validate() == nil {
+			t.Errorf("%+v accepted", o)
+		}
+	}
+	for _, o := range []Origin{{Channel: ChannelAPI, APIKeyID: id}, {Channel: ChannelPortal, PortalUserID: id}} {
+		if err := o.Validate(); err != nil {
+			t.Errorf("%+v: %v", o, err)
+		}
+	}
+}

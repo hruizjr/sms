@@ -91,6 +91,13 @@ const (
 	ActionPortalUserSessionsRevoke Action = "portal_user.sessions_revoke"
 	// ActionSenderIDApprove: the local administration tool approved a sender ID for the organization.
 	ActionSenderIDApprove Action = "sender_id.approve"
+	// ActionRateLimitUpdate: the local administration tool set an organization's or an API key's
+	// request-rate policy for one operation (Phase 4 Group 7, G7-5).
+	ActionRateLimitUpdate Action = "rate_limit.update"
+	// ActionRateLimitReset: the local administration tool removed such a policy, so the default applies.
+	ActionRateLimitReset Action = "rate_limit.reset"
+	// ActionQuotaUpdate: the local administration tool changed the organization's usage quotas (G7-8).
+	ActionQuotaUpdate Action = "quota.update"
 )
 
 // Actions of platform events (platform_security_events): no organization can be identified.
@@ -104,6 +111,7 @@ var TenantActions = []Action{
 	ActionSignIn, ActionSignOut, ActionAccountLocked,
 	ActionAPIKeyCreate, ActionAPIKeyRevoke, ActionAPIKeyList, ActionAuditLogList,
 	ActionPortalUserCreate, ActionPortalUserUnlock, ActionPortalUserSessionsRevoke, ActionSenderIDApprove,
+	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate,
 }
 
 // platformActions are the actions of platform events.
@@ -204,12 +212,38 @@ type Details struct {
 	// many seconds: repeated refusals in the same interval are not recorded again.
 	DedupIntervalSeconds int `json:"dedup_interval_seconds,omitempty"`
 
+	// Request-rate policy changes (ActionRateLimitUpdate, ActionRateLimitReset): the policy's scope
+	// ("organization" or "api_key"; an API key is also the event's target), its operation ("submit" or
+	// "read"), and the effective policy before and after the change (a default or an override).
+	RateLimitScope     string      `json:"rate_limit_scope,omitempty"`
+	RateLimitOperation string      `json:"rate_limit_operation,omitempty"`
+	RateLimit          *RatePolicy `json:"rate_limit,omitempty"`
+	PreviousRateLimit  *RatePolicy `json:"previous_rate_limit,omitempty"`
+	// Quota changes (ActionQuotaUpdate): the organization's quotas before and after the change.
+	Quota         *QuotaLimits `json:"quota,omitempty"`
+	PreviousQuota *QuotaLimits `json:"previous_quota,omitempty"`
+
 	// Platform events only: the sign-in limit that refused (Limit is a failure budget's limit or the
 	// token bucket's burst), its window or rate, and the prefix length of the limited source.
 	Limit              int     `json:"limit,omitempty"`
 	WindowSeconds      int     `json:"window_seconds,omitempty"`
 	RatePerSecond      float64 `json:"rate_per_second,omitempty"`
 	SourcePrefixLength int     `json:"source_prefix_length,omitempty"`
+}
+
+// RatePolicy is a request-rate policy in an event's details.
+type RatePolicy struct {
+	RequestsPerSecond int  `json:"requests_per_second"`
+	Capacity          int  `json:"capacity"`
+	Default           bool `json:"default"` // the approved default, not an override
+}
+
+// QuotaLimits are an organization's quotas in an event's details; nil (JSON null) is no quota.
+type QuotaLimits struct {
+	DailyMessages   *int64 `json:"daily_messages"`
+	MonthlyMessages *int64 `json:"monthly_messages"`
+	DailySegments   *int64 `json:"daily_segments"`
+	MonthlySegments *int64 `json:"monthly_segments"`
 }
 
 // Event is a tenant security event. Its ID and time are assigned by the database.
@@ -377,6 +411,13 @@ func (ev Event) validate() error {
 		return fmt.Errorf("%w: deduplication key %q", ErrInvalidEvent, ev.DedupKey)
 	case (ev.Details.SenderID != "") != (ev.Action == ActionSenderIDApprove):
 		return fmt.Errorf("%w: a sender ID belongs to %q events only, and is required there", ErrInvalidEvent, ActionSenderIDApprove)
+	case (ev.Details.RateLimit != nil) != (ev.Action == ActionRateLimitUpdate || ev.Action == ActionRateLimitReset),
+		(ev.Details.RateLimit != nil) != (ev.Details.PreviousRateLimit != nil),
+		(ev.Details.RateLimit != nil) != (ev.Details.RateLimitOperation != ""),
+		(ev.Details.RateLimit != nil) != (ev.Details.RateLimitScope != ""):
+		return fmt.Errorf("%w: a rate-limit policy belongs to rate-limit events only, and is required there", ErrInvalidEvent)
+	case (ev.Details.Quota != nil) != (ev.Action == ActionQuotaUpdate), (ev.Details.Quota != nil) != (ev.Details.PreviousQuota != nil):
+		return fmt.Errorf("%w: quotas belong to %q events only, and are required there", ErrInvalidEvent, ActionQuotaUpdate)
 	}
 	switch ev.Actor.Type {
 	case ActorPortalUser:

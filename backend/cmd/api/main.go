@@ -28,7 +28,9 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging/providers"
 	"github.com/hruizjr/sms/backend/internal/observability"
 	"github.com/hruizjr/sms/backend/internal/portal"
+	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/signinlimit"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 func main() {
@@ -156,14 +158,30 @@ func run() error {
 	// Deletes ended rate-limit windows (at once, then every minute) until shutdown, reporting every
 	// cycle to the metrics; waited for before the pool is closed.
 	cleanupCtx, stopCleanup := context.WithCancel(ctx)
-	cleanupDone := make(chan struct{})
+	cleanupDone := make(chan struct{}, 3)
 	go func() {
-		defer close(cleanupDone)
+		defer func() { cleanupDone <- struct{}{} }()
 		signIns.Run(cleanupCtx, logger)
+	}()
+	// Request-rate limits of the public API and portal submissions, and usage metering with quotas
+	// (Phase 4 Group 7): policies, buckets and counters live in PostgreSQL, shared by every API instance.
+	// Their cleanup (at once, then every five minutes) runs until shutdown and is waited for before the
+	// pool is closed.
+	rates := ratelimit.New(db, ratelimit.WithCleanupMetrics(metrics))
+	usageMeter := usage.NewService(db, usage.WithCleanupMetrics(metrics))
+	go func() {
+		defer func() { cleanupDone <- struct{}{} }()
+		rates.Run(cleanupCtx, logger)
+	}()
+	go func() {
+		defer func() { cleanupDone <- struct{}{} }()
+		usageMeter.Run(cleanupCtx, logger)
 	}()
 	defer func() {
 		stopCleanup()
-		<-cleanupDone
+		for range 3 {
+			<-cleanupDone
+		}
 	}()
 	router := httpserver.NewRouter(httpserver.RouterDeps{
 		Logger:         logger,
@@ -172,8 +190,10 @@ func run() error {
 		Database:       db,
 		TrustedProxies: cfg.HTTP.Proxies.Prefixes,
 		PublicAPI: &httpserver.PublicAPIDeps{
-			Messages: messages,
-			Auth:     keys,
+			Messages:    messages,
+			Auth:        keys,
+			RateLimiter: rates,
+			Metrics:     metrics,
 		},
 		Portal: &httpserver.PortalDeps{
 			Messages:      messages,
@@ -181,6 +201,9 @@ func run() error {
 			APIKeys:       keys,
 			Audit:         auditLog,
 			SignInLimiter: signIns,
+			RateLimiter:   rates,
+			Usage:         usageMeter,
+			Metrics:       metrics,
 		},
 	})
 	server := httpserver.NewServer(httpserver.ServerConfig{

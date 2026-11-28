@@ -33,6 +33,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 // IdempotencyRetention is how long an idempotency key is honoured after acceptance (ADR-0018,
@@ -67,6 +68,9 @@ type AcceptRequest struct {
 	ClientReference *string
 	// IdempotencyKey is the normalized key (without surrounding quotes).
 	IdempotencyKey string
+	// Origin is who submitted the message (an API key or a portal user), for its usage record. It is not
+	// part of the idempotency fingerprint.
+	Origin usage.Origin
 }
 
 // Message is a message as the public API reports it (never its text).
@@ -115,7 +119,16 @@ var errLostRace = errors.New("idempotency key recorded concurrently")
 //
 // Rejections (sender ID, destination, length) record nothing, so the client can fix the request
 // and retry with the same key.
+//
+// A new acceptance is metered in the same transaction (usage.Record, Phase 4 Group 7): its usage record
+// and counters commit with the message. A replay is found before metering and records no usage. When the
+// message would exceed a configured quota, Accept returns the *usage.QuotaExceededError and the whole
+// transaction is rolled back, so nothing is stored (not the idempotency key either); usage.ErrBusy reports
+// counter contention.
 func (s *Service) Accept(ctx context.Context, tenantID tenancy.ID, req AcceptRequest) (AcceptResult, error) {
+	if err := req.Origin.Validate(); err != nil {
+		return AcceptResult{}, err
+	}
 	fingerprint := Fingerprint(req)
 	for range 3 {
 		res, err := s.tryAccept(ctx, tenantID, req, fingerprint)
@@ -187,6 +200,13 @@ func (s *Service) tryAccept(ctx context.Context, tenantID tenancy.ID, req Accept
 		if err != nil {
 			return err
 		}
+		// Usage last: its counter rows stay locked until the commit, which follows immediately.
+		if err := usage.Record(ctx, tx, tenantID, usage.Acceptance{
+			MessageID: row.ID.Bytes, AcceptedAt: row.AcceptedAt, Encoding: row.Encoding, Segments: int(row.SegmentCount),
+			IdempotencyReference: IdempotencyReference(req.IdempotencyKey), Origin: req.Origin,
+		}); err != nil {
+			return err // a quota refusal or contention rolls back the message and the idempotency record
+		}
 		res = AcceptResult{Message: messageFromRow(sqlcgen.GetMessageRow(row))}
 		return nil
 	})
@@ -224,7 +244,8 @@ func (s *Service) checkAcceptable(ctx context.Context, q *sqlcgen.Queries, tid p
 
 func isDomainError(err error) bool {
 	for _, e := range []error{ErrSenderIDNotApproved, ErrDestinationNotSupported, ErrMessageTooLong,
-		ErrInvalidBody, ErrIdempotencyKeyReused, ErrIdempotencyInProgress, ErrNotFound, errLostRace} {
+		ErrInvalidBody, ErrIdempotencyKeyReused, ErrIdempotencyInProgress, ErrNotFound, errLostRace,
+		usage.ErrQuotaExceeded, usage.ErrBusy} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -243,6 +264,12 @@ func Fingerprint(req AcceptRequest) [32]byte {
 		ClientReference *string `json:"client_reference"`
 	}{req.Destination, req.SenderID, req.Body, req.ClientReference})
 	return sha256.Sum256(append([]byte(operationCreateMessage+"\n"), b...))
+}
+
+// IdempotencyReference is the usage record's reference to the idempotency key: the SHA-256 of the
+// operation (the scope within the account) and the normalized key. The key itself is not stored there.
+func IdempotencyReference(key string) [32]byte {
+	return sha256.Sum256([]byte(operationCreateMessage + "\n" + key))
 }
 
 // acceptanceView is a message as it was at acceptance: status accepted, no reason (contract: a

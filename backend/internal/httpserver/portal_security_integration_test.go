@@ -23,8 +23,10 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging/provider/simulator"
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
+	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/signinlimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 // securityEnv is a throwaway database with the real services, as sms_app, and an administrative
@@ -78,8 +80,8 @@ func (e securityEnv) routerWith(t *testing.T, limiter *signinlimit.Limiter, auth
 	t.Helper()
 	deps, _ := testDeps(true)
 	deps.TrustedProxies = trusted
-	deps.PublicAPI = &PublicAPIDeps{Messages: e.msgs, Auth: e.keys}
-	deps.Portal = &PortalDeps{Messages: e.msgs, Auth: auth, APIKeys: e.keys, Audit: audit.NewService(e.db), SignInLimiter: limiter, Now: now}
+	deps.PublicAPI = &PublicAPIDeps{Messages: e.msgs, Auth: e.keys, RateLimiter: ratelimit.New(e.db)}
+	deps.Portal = &PortalDeps{Messages: e.msgs, Auth: auth, APIKeys: e.keys, Audit: audit.NewService(e.db), SignInLimiter: limiter, RateLimiter: ratelimit.New(e.db), Usage: usage.NewService(e.db), Now: now}
 	return NewRouter(deps)
 }
 

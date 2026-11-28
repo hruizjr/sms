@@ -19,6 +19,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider/simulator"
 	"github.com/hruizjr/sms/backend/internal/publicapi"
+	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 )
 
@@ -46,7 +47,7 @@ func TestIntegrationPublicAPIEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps, _ := testDeps(true)
-	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Auth: keys}
+	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Auth: keys, RateLimiter: ratelimit.New(db)}
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())

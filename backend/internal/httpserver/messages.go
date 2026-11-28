@@ -20,6 +20,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/middleware"
 	"github.com/hruizjr/sms/backend/internal/publicapi"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 // MessageService is what the public API needs from the messaging engine (implemented by
@@ -35,6 +36,10 @@ type MessageService interface {
 type PublicAPIDeps struct {
 	Messages MessageService
 	Auth     Authenticator
+	// RateLimiter enforces the request-rate limits per API key and organization. It is required.
+	RateLimiter RequestRateLimiter
+	// Metrics counts limit refusals (optional).
+	Metrics LimitMetrics
 }
 
 // maxMessageRequestBytes bounds the POST /v1/messages body: 1,600 characters of up to 4 bytes each
@@ -50,12 +55,16 @@ var (
 )
 
 // mountMessagesAPI registers the implemented /v1 endpoints on r: every route requires a valid API
-// key with the operation's permission, and every request is validated against the contract here
+// key with the operation's permission, then passes the request-rate limits of the key and its
+// organization (before any body is read), and every request is validated against the contract here
 // (the generated layer only binds parameters; decision §9 D6).
 func mountMessagesAPI(r chi.Router, deps PublicAPIDeps, logger *slog.Logger) {
+	if deps.RateLimiter == nil {
+		panic("httpserver: PublicAPIDeps.RateLimiter is required") // programmer error at startup
+	}
 	r.Group(func(r chi.Router) {
-		r.Use(requireAPIKey(deps.Auth, logger))
-		publicapi.HandlerWithOptions(&messagesAPI{svc: deps.Messages, logger: logger}, publicapi.ChiServerOptions{
+		r.Use(requireAPIKey(deps.Auth, logger), limitPublicAPI(deps.RateLimiter, deps.Metrics, logger))
+		publicapi.HandlerWithOptions(&messagesAPI{svc: deps.Messages, metrics: deps.Metrics, logger: logger}, publicapi.ChiServerOptions{
 			BaseRouter:       r,
 			ErrorHandlerFunc: parameterErrorHandler,
 		})
@@ -64,8 +73,9 @@ func mountMessagesAPI(r chi.Router, deps PublicAPIDeps, logger *slog.Logger) {
 
 // messagesAPI implements the generated publicapi.ServerInterface.
 type messagesAPI struct {
-	svc    MessageService
-	logger *slog.Logger
+	svc     MessageService
+	metrics LimitMetrics
+	logger  *slog.Logger
 }
 
 var _ publicapi.ServerInterface = (*messagesAPI)(nil)
@@ -108,9 +118,17 @@ func (a *messagesAPI) CreateMessage(w http.ResponseWriter, r *http.Request, para
 		return
 	}
 	req.IdempotencyKey = key
+	req.Origin = usage.Origin{Channel: usage.ChannelAPI, APIKeyID: p.KeyID, RequestID: middleware.RequestIDFromContext(r.Context())}
 
 	res, err := a.svc.Accept(r.Context(), p.TenantID, req)
 	switch {
+	case errors.Is(err, usage.ErrQuotaExceeded):
+		if a.metrics != nil {
+			a.metrics.ObserveQuotaRefusal(string(usage.ChannelAPI))
+		}
+		quotaExceeded(w, r, publicProblem, err, "account")
+	case errors.Is(err, usage.ErrBusy):
+		limitsBusy(w, r, publicProblem)
 	case errors.Is(err, messaging.ErrIdempotencyKeyReused):
 		writePublicProblem(w, r, http.StatusUnprocessableEntity, "idempotency-key-reused", "Idempotency-Key reused with a different request",
 			"This Idempotency-Key was already used for a different request body.", nil)

@@ -92,23 +92,24 @@ type Permission string
 // Permissions (G3-3, MVP-03): Owner and Sender may read and send; Viewer may only read. Only the
 // Owner manages the organization's API keys (MVP-03: "Owner (manages users and API keys)") and reads
 // its security audit log (Phase 4 Group 6; the owner is the organization's account administrator).
-// User management is not implemented.
+// Every role reads the organization's usage (Phase 4 Group 7, G7-12). User management is not implemented.
 const (
 	PermissionMessagesRead  Permission = "messages:read"
 	PermissionMessagesSend  Permission = "messages:send"
 	PermissionAPIKeysManage Permission = "api_keys:manage"
 	PermissionAuditLogRead  Permission = "audit_log:read"
+	PermissionUsageRead     Permission = "usage:read"
 )
 
 // Permissions returns the permissions of r, in a fixed order.
 func (r Role) Permissions() []Permission {
 	switch r {
 	case RoleOwner:
-		return []Permission{PermissionMessagesRead, PermissionMessagesSend, PermissionAPIKeysManage, PermissionAuditLogRead}
+		return []Permission{PermissionMessagesRead, PermissionMessagesSend, PermissionAPIKeysManage, PermissionAuditLogRead, PermissionUsageRead}
 	case RoleSender:
-		return []Permission{PermissionMessagesRead, PermissionMessagesSend}
+		return []Permission{PermissionMessagesRead, PermissionMessagesSend, PermissionUsageRead}
 	case RoleViewer:
-		return []Permission{PermissionMessagesRead}
+		return []Permission{PermissionMessagesRead, PermissionUsageRead}
 	}
 	return nil
 }

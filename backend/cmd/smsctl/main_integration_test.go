@@ -142,3 +142,102 @@ func TestIntegrationBootstrapIssuesAWorkingKeyAndRevokes(t *testing.T) {
 		t.Errorf("portal-user unlock: %d %s", code, out)
 	}
 }
+
+func TestIntegrationRateLimitAndQuotaCommands(t *testing.T) {
+	t.Parallel()
+	roles := dbtest.NewMigratedDatabase(t)
+	cfg := roles.App
+	lookup := func(key string) (string, bool) {
+		switch key {
+		case config.EnvDBName:
+			return cfg.Name, true
+		case config.EnvDBUser:
+			return cfg.User, true
+		case config.EnvDBPassword:
+			return cfg.Password.Reveal(), true
+		case config.EnvAppEnv:
+			return "test", true
+		}
+		return os.LookupEnv(key)
+	}
+	smsctl := func(args ...string) (int, string) {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		code := run(context.Background(), args, lookup, strings.NewReader(""), &out, &errOut)
+		return code, out.String() + errOut.String()
+	}
+	code, out := smsctl("bootstrap", "--name", "Limits Co", "--sender-id", "EXAMPLECO")
+	tenantID := regexp.MustCompile(`tenant: ([0-9a-f-]{36}) \(active\)`).FindStringSubmatch(out)
+	keyID := regexp.MustCompile(`api key id: (\S+)`).FindStringSubmatch(out)
+	if code != exitOK || tenantID == nil || keyID == nil {
+		t.Fatalf("bootstrap: %d %s", code, out)
+	}
+	tid := tenantID[1]
+
+	for _, tc := range []struct {
+		args []string
+		code int
+		want []string
+	}{
+		{[]string{"rate-limit", "show", "--tenant", tid}, exitOK, []string{"organization\tsubmit\t20/s\tcapacity 100\tdefault", "organization\tread\t20/s\tcapacity 100\tdefault"}},
+		{[]string{"rate-limit", "show", "--tenant", tid, "--key-id", keyID[1]}, exitOK, []string{"submit\t10/s\tcapacity 50\tdefault"}},
+		{[]string{"rate-limit", "set", "--tenant", tid, "--operation", "submit", "--rate", "5", "--capacity", "25"}, exitOK, []string{"organization submit rate limit updated"}},
+		{[]string{"rate-limit", "set", "--tenant", tid, "--operation", "submit", "--rate", "5", "--capacity", "25"}, exitOK, []string{"unchanged"}},
+		{[]string{"rate-limit", "set", "--tenant", tid, "--key-id", keyID[1], "--operation", "read", "--rate", "2", "--capacity", "4"}, exitOK, []string{"updated"}},
+		{[]string{"rate-limit", "show", "--tenant", tid}, exitOK, []string{"submit\t5/s\tcapacity 25\toverride"}},
+		{[]string{"rate-limit", "reset", "--tenant", tid, "--operation", "submit"}, exitOK, []string{"updated"}},
+		{[]string{"rate-limit", "set", "--tenant", tid, "--operation", "submit", "--rate", "0", "--capacity", "25"}, exitError, []string{"requests per second must be from 1"}},
+		{[]string{"rate-limit", "set", "--tenant", tid, "--operation", "submit", "--rate", "5", "--capacity", "0"}, exitError, []string{"capacity must be from 1"}},
+		{[]string{"rate-limit", "set", "--tenant", tid, "--operation", "submit", "--rate", "5"}, exitUsage, []string{"--rate and --capacity are required"}},
+		{[]string{"rate-limit", "set", "--tenant", tid, "--operation", "write", "--rate", "5", "--capacity", "5"}, exitUsage, []string{"--operation must be submit or read"}},
+		{[]string{"quota", "show", "--tenant", tid}, exitOK, []string{"daily messages\tnone", "monthly segments\tnone"}},
+		{[]string{"quota", "set", "--tenant", tid, "--daily-messages", "100", "--monthly-segments", "5000"}, exitOK, []string{"quotas updated", "daily messages\t100", "monthly segments\t5000", "monthly messages\tnone"}},
+		{[]string{"quota", "set", "--tenant", tid, "--daily-messages", "none"}, exitOK, []string{"daily messages\tnone", "monthly segments\t5000"}},
+		{[]string{"quota", "set", "--tenant", tid, "--daily-messages", "0"}, exitError, []string{"a quota must be from 1"}},
+		{[]string{"quota", "set", "--tenant", tid, "--daily-messages", "lots"}, exitUsage, []string{"must be a whole number or none"}},
+		{[]string{"quota", "set", "--tenant", tid}, exitUsage, []string{"name at least one quota"}},
+		{[]string{"usage", "show", "--tenant", tid}, exitOK, []string{"0 messages\t0 segments", "quota segments per month\t0 of 5000"}},
+	} {
+		code, out := smsctl(tc.args...)
+		if code != tc.code {
+			t.Errorf("smsctl %v: exit %d, want %d: %s", tc.args, code, tc.code, out)
+			continue
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("smsctl %v: output missing %q: %s", tc.args, w, out)
+			}
+		}
+	}
+
+	// Each change is in the organization's audit log, as the system actor via smsctl; refusals and
+	// unchanged values are not.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	db, err := database.Open(ctx, cfg, "sms-smsctl-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id, err := tenancy.ParseID(tid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	if err := db.InTenantTx(ctx, id, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT action || ' ' || actor_type || ' ' || (details->>'via') FROM security_audit_events
+			WHERE tenant_id = $1 AND action IN ('rate_limit.update', 'rate_limit.reset', 'quota.update') ORDER BY occurred_at, id`, id.String())
+		if err != nil {
+			return err
+		}
+		actions, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"rate_limit.update system smsctl", "rate_limit.update system smsctl", "rate_limit.reset system smsctl",
+		"quota.update system smsctl", "quota.update system smsctl"}
+	if strings.Join(actions, ",") != strings.Join(want, ",") {
+		t.Errorf("audit events %v, want %v", actions, want)
+	}
+}

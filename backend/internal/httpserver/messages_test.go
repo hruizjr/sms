@@ -12,7 +12,9 @@ import (
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/messaging"
 	"github.com/hruizjr/sms/backend/internal/publicapi"
+	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 // Unit tests of the public API v1 handlers with fake services: authentication and permissions,
@@ -76,9 +78,41 @@ var sampleMessage = messaging.Message{
 }
 
 func messagesRouter(auth Authenticator, svc MessageService) http.Handler {
+	return messagesRouterWith(auth, svc, &fakeRates{})
+}
+
+func messagesRouterWith(auth Authenticator, svc MessageService, rates RequestRateLimiter) http.Handler {
 	deps, _ := testDeps(true)
-	deps.PublicAPI = &PublicAPIDeps{Messages: svc, Auth: auth}
+	deps.PublicAPI = &PublicAPIDeps{Messages: svc, Auth: auth, RateLimiter: rates}
 	return NewRouter(deps)
+}
+
+// fakeRates allows every request unless refuse or err is set, and records what was taken.
+type fakeRates struct {
+	refuse time.Duration // > 0: refuse with this Retry-After
+	err    error
+	taken  []ratelimit.Operation
+	orgs   []ratelimit.Operation // TakeOrganization calls
+}
+
+func (f *fakeRates) Take(_ context.Context, _ tenancy.ID, _ [16]byte, op ratelimit.Operation) (ratelimit.Decision, error) {
+	f.taken = append(f.taken, op)
+	return f.decision()
+}
+
+func (f *fakeRates) TakeOrganization(_ context.Context, _ tenancy.ID, op ratelimit.Operation) (ratelimit.Decision, error) {
+	f.orgs = append(f.orgs, op)
+	return f.decision()
+}
+
+func (f *fakeRates) decision() (ratelimit.Decision, error) {
+	if f.err != nil {
+		return ratelimit.Decision{}, f.err
+	}
+	if f.refuse > 0 {
+		return ratelimit.Decision{RetryAfter: f.refuse, Layer: ratelimit.LayerAPIKey}, nil
+	}
+	return ratelimit.Decision{Allowed: true}, nil
 }
 
 func allScopes() fakeAuth {
@@ -373,4 +407,114 @@ func TestListMessages(t *testing.T) {
 	if p := decodePublicProblem(t, rec, body); rec.Code != 400 || p.Type != problemTypeBase+"validation-error" {
 		t.Errorf("invalid cursor: %d %+v", rec.Code, p)
 	}
+}
+
+func TestRateLimits(t *testing.T) {
+	t.Parallel()
+	t.Run("POST takes the submit buckets and GET the read buckets", func(t *testing.T) {
+		t.Parallel()
+		rates := &fakeRates{}
+		svc := &fakeMessages{acceptRes: messaging.AcceptResult{Message: sampleMessage}, get: sampleMessage}
+		h := messagesRouterWith(allScopes(), svc, rates)
+		_, _ = serve(h, authedRequest(t, http.MethodPost, "/v1/messages", validBody))
+		_, _ = serve(h, authedRequest(t, http.MethodGet, "/v1/messages", ""))
+		_, _ = serve(h, authedRequest(t, http.MethodGet, "/v1/messages/"+sampleMessage.ID.String(), ""))
+		if !slices.Equal(rates.taken, []ratelimit.Operation{ratelimit.OperationSubmit, ratelimit.OperationRead, ratelimit.OperationRead}) {
+			t.Errorf("taken = %v", rates.taken)
+		}
+		if len(rates.orgs) != 0 {
+			t.Errorf("the public API took organization-only tokens: %v", rates.orgs)
+		}
+	})
+	t.Run("unauthenticated, wrongly scoped and suspended requests take no token", func(t *testing.T) {
+		t.Parallel()
+		for _, auth := range []fakeAuth{
+			allScopes(), {scopes: []apikey.Scope{apikey.ScopeMessagesRead}}, {err: apikey.ErrTenantNotActive},
+		} {
+			rates := &fakeRates{}
+			h := messagesRouterWith(auth, &fakeMessages{}, rates)
+			req := authedRequest(t, http.MethodPost, "/v1/messages", validBody)
+			if auth.err == nil && len(auth.scopes) == 2 {
+				req.Header.Set("Authorization", "Bearer wrong")
+			}
+			if rec, _ := serve(h, req); rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
+				t.Errorf("status %d", rec.Code)
+			}
+			if len(rates.taken) != 0 {
+				t.Errorf("tokens taken for a refused request: %v", rates.taken)
+			}
+		}
+	})
+	t.Run("a refusal is 429 rate-limited with Retry-After and the body is not read", func(t *testing.T) {
+		t.Parallel()
+		svc := &fakeMessages{}
+		h := messagesRouterWith(allScopes(), svc, &fakeRates{refuse: 3 * time.Second})
+		rec, body := serve(h, authedRequest(t, http.MethodPost, "/v1/messages", "this is not even JSON"))
+		if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "3" {
+			t.Fatalf("status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+		}
+		p := decodeProblem(t, rec, body)
+		if p.Type != "https://api.example.invalid/problems/rate-limited" || strings.Contains(strings.ToLower(p.Detail), "key") ||
+			strings.Contains(strings.ToLower(p.Detail), "account") {
+			t.Errorf("problem %+v", p)
+		}
+		if len(svc.accepted) != 0 {
+			t.Error("a rate-limited request reached the messaging engine")
+		}
+		if rec.Header().Get("RateLimit-Limit") != "" || rec.Header().Get("RateLimit-Remaining") != "" {
+			t.Error("rate-limit state headers sent")
+		}
+	})
+	t.Run("successful responses carry no rate-limit headers", func(t *testing.T) {
+		t.Parallel()
+		h := messagesRouterWith(allScopes(), &fakeMessages{list: []messaging.Message{sampleMessage}}, &fakeRates{})
+		rec, _ := serve(h, authedRequest(t, http.MethodGet, "/v1/messages", ""))
+		for name := range rec.Header() {
+			if strings.HasPrefix(strings.ToLower(name), "ratelimit") || strings.EqualFold(name, "Retry-After") {
+				t.Errorf("header %s on a successful response", name)
+			}
+		}
+	})
+	t.Run("rate-limit contention is 503 with Retry-After 1", func(t *testing.T) {
+		t.Parallel()
+		rec, _ := serve(messagesRouterWith(allScopes(), &fakeMessages{}, &fakeRates{err: ratelimit.ErrBusy}), authedRequest(t, http.MethodGet, "/v1/messages", ""))
+		if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "1" {
+			t.Errorf("status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+		}
+	})
+}
+
+func TestQuotaExceeded(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		err        error
+		status     int
+		slug       string
+		retryAfter string
+	}{
+		{"a quota with a period reset", &usage.QuotaExceededError{RetryAfter: 7200 * time.Second}, http.StatusTooManyRequests, "quota-exceeded", "7200"},
+		{"a message larger than a quota", &usage.QuotaExceededError{}, http.StatusTooManyRequests, "quota-exceeded", ""},
+		{"counter contention", usage.ErrBusy, http.StatusServiceUnavailable, "service-unavailable", "1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc := &fakeMessages{acceptErr: tc.err}
+			rec, body := serve(messagesRouter(allScopes(), svc), authedRequest(t, http.MethodPost, "/v1/messages", validBody))
+			if rec.Code != tc.status || rec.Header().Get("Retry-After") != tc.retryAfter {
+				t.Fatalf("status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+			}
+			if p := decodeProblem(t, rec, body); p.Type != "https://api.example.invalid/problems/"+tc.slug {
+				t.Errorf("problem %+v", p)
+			}
+		})
+	}
+	t.Run("the submission names its API key and request as the usage origin", func(t *testing.T) {
+		t.Parallel()
+		svc := &fakeMessages{acceptRes: messaging.AcceptResult{Message: sampleMessage}}
+		_, _ = serve(messagesRouter(allScopes(), svc), authedRequest(t, http.MethodPost, "/v1/messages", validBody))
+		if len(svc.accepted) != 1 || svc.accepted[0].Origin.Channel != usage.ChannelAPI || svc.accepted[0].Origin.RequestID == "" {
+			t.Errorf("origin %+v", svc.accepted)
+		}
+	})
 }
