@@ -7,9 +7,9 @@
 // /v1/messages, and portal message submissions for the organization) and read (the GET operations). A
 // public API request must be allowed by its key's bucket and by its organization's bucket; the
 // organization's buckets are shared by all of its keys (and its submit bucket by the portal), so more keys,
-// or the portal, never raise the organization's limit. Take takes one token from each bucket in one
-// transaction: if either bucket is empty, the transaction is rolled back and neither loses a token. A
-// portal submission takes only the organization's submit bucket (TakeOrganization).
+// or the portal, never raise the organization's limit. Take takes one token from each bucket atomically: if
+// either bucket is empty, neither loses a token. A portal submission takes only the organization's submit
+// bucket (TakeOrganization).
 //
 // The policy of a bucket (Policy: requests per second and capacity) is the organization's or the key's
 // override row, if there is one, or otherwise the approved default (DefaultOrganization, DefaultAPIKey).
@@ -22,11 +22,13 @@
 // The buckets live in PostgreSQL (organization_rate_buckets, api_key_rate_buckets) and every API instance
 // shares them. A token is taken by one atomic upsert on the bucket's row, so concurrent requests, on one
 // instance or several, are serialized on the row and never take more tokens than the bucket holds. The key
-// bucket is always taken before the organization bucket (and the portal takes only the organization
-// bucket), so the lock order is the same everywhere and the shared organization row is held only for its
-// own statement and the commit. The transaction runs with synchronous_commit off: a database crash can lose
-// at most a fraction of a second of token use (a few extra requests could be allowed), never a message or
-// usage. A lock wait longer than LockTimeout is reported as ErrBusy (the HTTP layer answers 503).
+// bucket is always locked before the organization bucket (and the portal takes only the organization
+// bucket), so the lock order is the same everywhere. Both are locked, checked and changed by one call of
+// the database function take_rate_tokens (one round trip, measured in the Group 7 load test): a token is
+// taken from each only when both have one, and a refusal changes nothing. The transaction runs with
+// synchronous_commit off: a database crash can lose at most a fraction of a second of token use (a few
+// extra requests could be allowed), never a message or usage. A lock wait longer than LockTimeout is
+// reported as ErrBusy (the HTTP layer answers 503).
 //
 // # Retry-After
 //
@@ -170,8 +172,6 @@ func New(db *database.DB, opts ...Option) *Limiter {
 	return l
 }
 
-var errRefused = errors.New("refused")
-
 // Take takes one token of operation op from API key keyID's bucket and from its organization's bucket,
 // both or neither.
 func (l *Limiter) Take(ctx context.Context, tenantID tenancy.ID, keyID [16]byte, op Operation) (Decision, error) {
@@ -188,62 +188,46 @@ func (l *Limiter) take(ctx context.Context, tenantID tenancy.ID, keyID *[16]byte
 	if !op.Valid() {
 		return Decision{}, fmt.Errorf("ratelimit: unknown operation %q", op)
 	}
-	now := l.now()
-	var keyWait, orgWait time.Duration
-	keyRefused, orgRefused := false, false
+	params := sqlcgen.TakeRateTokensParams{
+		TenantID: pgtype.UUID{Bytes: tenantID, Valid: true}, Operation: string(op), Now: l.now(),
+		LockTimeout:    fmt.Sprintf("%dms", LockTimeout.Milliseconds()),
+		KeyDefaultRate: int32(DefaultAPIKey.RequestsPerSecond), KeyDefaultCapacity: int32(DefaultAPIKey.Capacity), //nolint:gosec // G115: small constants
+		OrgDefaultRate: int32(DefaultOrganization.RequestsPerSecond), OrgDefaultCapacity: int32(DefaultOrganization.Capacity), //nolint:gosec // G115: small constants
+	}
+	if keyID != nil {
+		params.ApiKeyID = pgtype.UUID{Bytes: *keyID, Valid: true}
+	}
+	var row sqlcgen.TakeRateTokensRow
 	err := l.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT set_config('lock_timeout', $1, true), set_config('synchronous_commit', 'off', true)`,
-			fmt.Sprintf("%dms", LockTimeout.Milliseconds())); err != nil {
-			return err
-		}
-		q := sqlcgen.New(tx)
-		tid := pgtype.UUID{Bytes: tenantID, Valid: true}
-		if keyID != nil {
-			row, err := q.TakeAPIKeyRateToken(ctx, sqlcgen.TakeAPIKeyRateTokenParams{
-				TenantID: tid, ApiKeyID: pgtype.UUID{Bytes: *keyID, Valid: true}, Operation: string(op), Now: now,
-				DefaultRate: int32(DefaultAPIKey.RequestsPerSecond), DefaultCapacity: int32(DefaultAPIKey.Capacity), //nolint:gosec // G115: small constants
-			})
-			if err != nil {
-				return err
-			}
-			if !row.LastAllowed {
-				keyRefused, keyWait = true, refill(row.Tokens, row.RequestsPerSecond)
-			}
-		}
-		row, err := q.TakeOrganizationRateToken(ctx, sqlcgen.TakeOrganizationRateTokenParams{
-			TenantID: tid, Operation: string(op), Now: now,
-			DefaultRate: int32(DefaultOrganization.RequestsPerSecond), DefaultCapacity: int32(DefaultOrganization.Capacity), //nolint:gosec // G115: small constants
-		})
-		if err != nil {
-			return err
-		}
-		orgRefused = !row.LastAllowed
-		if orgRefused {
-			orgWait = refill(row.Tokens, row.RequestsPerSecond)
-		}
-		if keyRefused || orgRefused {
-			return errRefused // rolls back the token the other bucket gave
-		}
-		return nil
+		var err error
+		row, err = sqlcgen.New(tx).TakeRateTokens(ctx, params)
+		return err
 	})
 	var pgErr *pgconn.PgError
 	switch {
-	case err == nil:
-		return Decision{Allowed: true}, nil
-	case errors.Is(err, errRefused):
-		layer := LayerOrganization
-		switch {
-		case keyRefused && orgRefused:
-			layer = LayerBoth
-		case keyRefused:
-			layer = LayerAPIKey
-		}
-		return Decision{RetryAfter: wholeSeconds(max(keyWait, orgWait)), Layer: layer}, nil
 	case errors.As(err, &pgErr) && pgErr.Code == "55P03": // lock_not_available
 		return Decision{}, ErrBusy
-	default:
+	case err != nil:
 		return Decision{}, fmt.Errorf("take rate-limit token: %w", err)
+	case row.Allowed:
+		return Decision{Allowed: true}, nil
 	}
+	keyRefused, orgRefused := row.KeyAvailable < 1, row.OrgAvailable < 1
+	var keyWait, orgWait time.Duration
+	if keyRefused {
+		keyWait = refill(row.KeyAvailable, row.KeyRate)
+	}
+	if orgRefused {
+		orgWait = refill(row.OrgAvailable, row.OrgRate)
+	}
+	layer := LayerOrganization
+	switch {
+	case keyRefused && orgRefused:
+		layer = LayerBoth
+	case keyRefused:
+		layer = LayerAPIKey
+	}
+	return Decision{RetryAfter: wholeSeconds(max(keyWait, orgWait)), Layer: layer}, nil
 }
 
 // refill is the time until a bucket holding tokens (< 1) holds one token at rate tokens per second.

@@ -3,23 +3,17 @@
 -- Usage records and counters are written in the message-acceptance transaction (internal/messaging), so they
 -- exist exactly when the message does.
 
--- name: InsertMessageUsage :exec
-INSERT INTO message_usage (tenant_id, message_id, channel, api_key_id, portal_user_id, accepted_at, usage_date,
-                           encoding, segment_count, idempotency_reference, request_id)
-VALUES (@tenant_id, @message_id, @channel, @api_key_id, @portal_user_id, @accepted_at, @usage_date,
-        @encoding, @segment_count, @idempotency_reference, @request_id);
-
--- name: AddUsageCounter :one
--- Adds one message of segment_count segments to the counter of the period, creating it at zero first, and
--- returns the new totals. The row stays locked until the acceptance transaction ends, so concurrent
--- acceptances of the organization are counted one after another and each sees every committed one.
-INSERT INTO usage_counters AS c (tenant_id, period, period_start, message_count, segment_count)
-VALUES (@tenant_id, @period, @period_start, 1, @segment_count)
-ON CONFLICT (tenant_id, period, period_start) DO UPDATE
-SET message_count = c.message_count + 1,
-    segment_count = c.segment_count + EXCLUDED.segment_count,
-    updated_at = now()
-RETURNING message_count, segment_count;
+-- name: RecordMessageUsage :one
+-- The usage record, the day and month counters (in this order; locked until the transaction ends) and the
+-- quotas, in one call (function record_message_usage in the Group 7 migration). NULL quota: none.
+SELECT r.day_messages::bigint AS day_messages, r.day_segments::bigint AS day_segments,
+       r.month_messages::bigint AS month_messages, r.month_segments::bigint AS month_segments,
+       r.daily_messages AS daily_messages, r.monthly_messages AS monthly_messages,
+       r.daily_segments AS daily_segments, r.monthly_segments AS monthly_segments
+FROM record_message_usage(@tenant_id::uuid, @message_id::uuid, @channel::text, sqlc.narg(api_key_id)::uuid,
+                          sqlc.narg(portal_user_id)::uuid, @accepted_at::timestamptz, @usage_date::date,
+                          @month_start::date, @encoding::text, @segment_count::integer,
+                          @idempotency_reference::bytea, sqlc.narg(request_id)::text) AS r;
 
 -- name: GetUsageQuota :one
 SELECT daily_messages, monthly_messages, daily_segments, monthly_segments, updated_at

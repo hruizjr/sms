@@ -221,124 +221,66 @@ func (q *Queries) ListOrganizationRateLimits(ctx context.Context, tenantID pgtyp
 	return items, nil
 }
 
-const takeAPIKeyRateToken = `-- name: TakeAPIKeyRateToken :one
+const takeRateTokens = `-- name: TakeRateTokens :one
 
-INSERT INTO api_key_rate_buckets AS b (tenant_id, api_key_id, operation, tokens, refilled_at, requests_per_second, capacity, last_allowed)
-SELECT $1::uuid, $2::uuid, $3::text, p.capacity - 1, $4::timestamptz, p.requests_per_second, p.capacity, true
-FROM (
-    SELECT COALESCE(l.requests_per_second, $5::integer) AS requests_per_second,
-           COALESCE(l.capacity, $6::integer) AS capacity
-    FROM (SELECT 1) AS one
-    LEFT JOIN api_key_rate_limits l
-      ON l.tenant_id = $1::uuid AND l.api_key_id = $2::uuid AND l.operation = $3::text
-) AS p
-ON CONFLICT (tenant_id, api_key_id, operation) DO UPDATE
-SET tokens = CASE WHEN LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) >= 1
-                  THEN LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) - 1
-                  ELSE LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) END,
-    refilled_at = GREATEST(b.refilled_at, EXCLUDED.refilled_at),
-    requests_per_second = EXCLUDED.requests_per_second,
-    capacity = EXCLUDED.capacity,
-    last_allowed = LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) >= 1
-RETURNING tokens, last_allowed, requests_per_second, capacity
+SELECT t.allowed::boolean AS allowed, COALESCE(t.key_available, 'Infinity')::float8 AS key_available,
+       COALESCE(t.key_rate, 0)::integer AS key_rate,
+       t.org_available::float8 AS org_available, t.org_rate::integer AS org_rate
+FROM take_rate_tokens($1::uuid, $2::uuid, $3::text, $4::timestamptz,
+                      $5::text, $6::integer, $7::integer,
+                      $8::integer, $9::integer) AS t
 `
 
-type TakeAPIKeyRateTokenParams struct {
-	TenantID        pgtype.UUID
-	ApiKeyID        pgtype.UUID
-	Operation       string
-	Now             time.Time
-	DefaultRate     int32
-	DefaultCapacity int32
+type TakeRateTokensParams struct {
+	TenantID           pgtype.UUID
+	ApiKeyID           pgtype.UUID
+	Operation          string
+	Now                time.Time
+	LockTimeout        string
+	KeyDefaultRate     int32
+	KeyDefaultCapacity int32
+	OrgDefaultRate     int32
+	OrgDefaultCapacity int32
 }
 
-type TakeAPIKeyRateTokenRow struct {
-	Tokens            float64
-	LastAllowed       bool
-	RequestsPerSecond int32
-	Capacity          int32
+type TakeRateTokensRow struct {
+	Allowed      bool
+	KeyAvailable float64
+	KeyRate      int32
+	OrgAvailable float64
+	OrgRate      int32
 }
 
 // Request-rate limits of the public API (internal/ratelimit, Phase 4 Group 7; decision log §24). Every query
 // runs inside the tenant's transaction-local context (database.DB.InTenantTx) and also filters by tenant_id
-// explicitly. A bucket is taken by one atomic upsert on its row, so concurrent requests on any number of API
-// instances are serialized on the row and never take more tokens than the bucket holds.
-//
-// In the bucket upserts, AVAILABLE stands for
-//
-//	LEAST(EXCLUDED.capacity::float8,
-//	      b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second)
-//
-// (the tokens after refilling at the policy in effect now; an instance whose clock is behind the row's adds
-// none, and refilled_at never moves backwards). The policy is the override row, or the default passed in.
-func (q *Queries) TakeAPIKeyRateToken(ctx context.Context, arg TakeAPIKeyRateTokenParams) (TakeAPIKeyRateTokenRow, error) {
-	row := q.db.QueryRow(ctx, takeAPIKeyRateToken,
+// explicitly. The buckets of a request are locked (key, then organization) and changed by one function call,
+// so concurrent requests on any number of API instances are serialized on the rows and never take more tokens
+// than a bucket holds. A refill is computed from the elapsed time at the policy in effect (the override row,
+// or the default passed in); an instance whose clock is behind the row's adds none, and refilled_at never moves
+// backwards.
+// One token of the API key's bucket (api_key_id NULL: none, for portal submissions) and of the organization's
+// bucket, both or neither (function take_rate_tokens in the Group 7 migration: lock order key, then
+// organization; lock_timeout and synchronous_commit set for the transaction).
+// Without a key, key_available is +Infinity and key_rate 0.
+func (q *Queries) TakeRateTokens(ctx context.Context, arg TakeRateTokensParams) (TakeRateTokensRow, error) {
+	row := q.db.QueryRow(ctx, takeRateTokens,
 		arg.TenantID,
 		arg.ApiKeyID,
 		arg.Operation,
 		arg.Now,
-		arg.DefaultRate,
-		arg.DefaultCapacity,
+		arg.LockTimeout,
+		arg.KeyDefaultRate,
+		arg.KeyDefaultCapacity,
+		arg.OrgDefaultRate,
+		arg.OrgDefaultCapacity,
 	)
-	var i TakeAPIKeyRateTokenRow
+	var i TakeRateTokensRow
 	err := row.Scan(
-		&i.Tokens,
-		&i.LastAllowed,
-		&i.RequestsPerSecond,
-		&i.Capacity,
-	)
-	return i, err
-}
-
-const takeOrganizationRateToken = `-- name: TakeOrganizationRateToken :one
-INSERT INTO organization_rate_buckets AS b (tenant_id, operation, tokens, refilled_at, requests_per_second, capacity, last_allowed)
-SELECT $1::uuid, $2::text, p.capacity - 1, $3::timestamptz, p.requests_per_second, p.capacity, true
-FROM (
-    SELECT COALESCE(l.requests_per_second, $4::integer) AS requests_per_second,
-           COALESCE(l.capacity, $5::integer) AS capacity
-    FROM (SELECT 1) AS one
-    LEFT JOIN organization_rate_limits l ON l.tenant_id = $1::uuid AND l.operation = $2::text
-) AS p
-ON CONFLICT (tenant_id, operation) DO UPDATE
-SET tokens = CASE WHEN LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) >= 1
-                  THEN LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) - 1
-                  ELSE LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) END,
-    refilled_at = GREATEST(b.refilled_at, EXCLUDED.refilled_at),
-    requests_per_second = EXCLUDED.requests_per_second,
-    capacity = EXCLUDED.capacity,
-    last_allowed = LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) >= 1
-RETURNING tokens, last_allowed, requests_per_second, capacity
-`
-
-type TakeOrganizationRateTokenParams struct {
-	TenantID        pgtype.UUID
-	Operation       string
-	Now             time.Time
-	DefaultRate     int32
-	DefaultCapacity int32
-}
-
-type TakeOrganizationRateTokenRow struct {
-	Tokens            float64
-	LastAllowed       bool
-	RequestsPerSecond int32
-	Capacity          int32
-}
-
-func (q *Queries) TakeOrganizationRateToken(ctx context.Context, arg TakeOrganizationRateTokenParams) (TakeOrganizationRateTokenRow, error) {
-	row := q.db.QueryRow(ctx, takeOrganizationRateToken,
-		arg.TenantID,
-		arg.Operation,
-		arg.Now,
-		arg.DefaultRate,
-		arg.DefaultCapacity,
-	)
-	var i TakeOrganizationRateTokenRow
-	err := row.Scan(
-		&i.Tokens,
-		&i.LastAllowed,
-		&i.RequestsPerSecond,
-		&i.Capacity,
+		&i.Allowed,
+		&i.KeyAvailable,
+		&i.KeyRate,
+		&i.OrgAvailable,
+		&i.OrgRate,
 	)
 	return i, err
 }

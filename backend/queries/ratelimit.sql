@@ -1,52 +1,22 @@
 -- Request-rate limits of the public API (internal/ratelimit, Phase 4 Group 7; decision log §24). Every query
 -- runs inside the tenant's transaction-local context (database.DB.InTenantTx) and also filters by tenant_id
--- explicitly. A bucket is taken by one atomic upsert on its row, so concurrent requests on any number of API
--- instances are serialized on the row and never take more tokens than the bucket holds.
---
--- In the bucket upserts, AVAILABLE stands for
---   LEAST(EXCLUDED.capacity::float8,
---         b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second)
--- (the tokens after refilling at the policy in effect now; an instance whose clock is behind the row's adds
--- none, and refilled_at never moves backwards). The policy is the override row, or the default passed in.
+-- explicitly. The buckets of a request are locked (key, then organization) and changed by one function call,
+-- so concurrent requests on any number of API instances are serialized on the rows and never take more tokens
+-- than a bucket holds. A refill is computed from the elapsed time at the policy in effect (the override row,
+-- or the default passed in); an instance whose clock is behind the row's adds none, and refilled_at never moves
+-- backwards.
 
--- name: TakeAPIKeyRateToken :one
-INSERT INTO api_key_rate_buckets AS b (tenant_id, api_key_id, operation, tokens, refilled_at, requests_per_second, capacity, last_allowed)
-SELECT @tenant_id::uuid, @api_key_id::uuid, @operation::text, p.capacity - 1, @now::timestamptz, p.requests_per_second, p.capacity, true
-FROM (
-    SELECT COALESCE(l.requests_per_second, @default_rate::integer) AS requests_per_second,
-           COALESCE(l.capacity, @default_capacity::integer) AS capacity
-    FROM (SELECT 1) AS one
-    LEFT JOIN api_key_rate_limits l
-      ON l.tenant_id = @tenant_id::uuid AND l.api_key_id = @api_key_id::uuid AND l.operation = @operation::text
-) AS p
-ON CONFLICT (tenant_id, api_key_id, operation) DO UPDATE
-SET tokens = CASE WHEN LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) >= 1
-                  THEN LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) - 1
-                  ELSE LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) END,
-    refilled_at = GREATEST(b.refilled_at, EXCLUDED.refilled_at),
-    requests_per_second = EXCLUDED.requests_per_second,
-    capacity = EXCLUDED.capacity,
-    last_allowed = LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) >= 1
-RETURNING tokens, last_allowed, requests_per_second, capacity;
-
--- name: TakeOrganizationRateToken :one
-INSERT INTO organization_rate_buckets AS b (tenant_id, operation, tokens, refilled_at, requests_per_second, capacity, last_allowed)
-SELECT @tenant_id::uuid, @operation::text, p.capacity - 1, @now::timestamptz, p.requests_per_second, p.capacity, true
-FROM (
-    SELECT COALESCE(l.requests_per_second, @default_rate::integer) AS requests_per_second,
-           COALESCE(l.capacity, @default_capacity::integer) AS capacity
-    FROM (SELECT 1) AS one
-    LEFT JOIN organization_rate_limits l ON l.tenant_id = @tenant_id::uuid AND l.operation = @operation::text
-) AS p
-ON CONFLICT (tenant_id, operation) DO UPDATE
-SET tokens = CASE WHEN LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) >= 1
-                  THEN LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) - 1
-                  ELSE LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) END,
-    refilled_at = GREATEST(b.refilled_at, EXCLUDED.refilled_at),
-    requests_per_second = EXCLUDED.requests_per_second,
-    capacity = EXCLUDED.capacity,
-    last_allowed = LEAST(EXCLUDED.capacity::float8, b.tokens + GREATEST(0, date_part('epoch', EXCLUDED.refilled_at - b.refilled_at)) * EXCLUDED.requests_per_second) >= 1
-RETURNING tokens, last_allowed, requests_per_second, capacity;
+-- name: TakeRateTokens :one
+-- One token of the API key's bucket (api_key_id NULL: none, for portal submissions) and of the organization's
+-- bucket, both or neither (function take_rate_tokens in the Group 7 migration: lock order key, then
+-- organization; lock_timeout and synchronous_commit set for the transaction).
+-- Without a key, key_available is +Infinity and key_rate 0.
+SELECT t.allowed::boolean AS allowed, COALESCE(t.key_available, 'Infinity')::float8 AS key_available,
+       COALESCE(t.key_rate, 0)::integer AS key_rate,
+       t.org_available::float8 AS org_available, t.org_rate::integer AS org_rate
+FROM take_rate_tokens(@tenant_id::uuid, sqlc.narg(api_key_id)::uuid, @operation::text, @now::timestamptz,
+                      @lock_timeout::text, @key_default_rate::integer, @key_default_capacity::integer,
+                      @org_default_rate::integer, @org_default_capacity::integer) AS t;
 
 -- Policies (smsctl). -------------------------------------------------------------------------------------
 

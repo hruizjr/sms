@@ -4,8 +4,6 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 )
 
 func ptr(v int64) *int64 { return &v }
@@ -45,16 +43,16 @@ func TestManilaPeriods(t *testing.T) {
 func TestCheckQuota(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC) // 12:00 in Manila, 12 h before the day and month end
-	totals := func(dayMsgs, daySegs, monthMsgs, monthSegs int64) map[PeriodKind]sqlcgen.AddUsageCounterRow {
-		return map[PeriodKind]sqlcgen.AddUsageCounterRow{
-			PeriodDay: {MessageCount: dayMsgs, SegmentCount: daySegs}, PeriodMonth: {MessageCount: monthMsgs, SegmentCount: monthSegs},
+	totals := func(dayMsgs, daySegs, monthMsgs, monthSegs int64) map[PeriodKind]Totals {
+		return map[PeriodKind]Totals{
+			PeriodDay: {Messages: dayMsgs, Segments: daySegs}, PeriodMonth: {Messages: monthMsgs, Segments: monthSegs},
 		}
 	}
 	msg := Acceptance{AcceptedAt: at, Segments: 3}
 	for _, tc := range []struct {
 		name       string
 		quota      Quota
-		totals     map[PeriodKind]sqlcgen.AddUsageCounterRow
+		totals     map[PeriodKind]Totals
 		exceeded   int
 		retryAfter time.Duration
 	}{

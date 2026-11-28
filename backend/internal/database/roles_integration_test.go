@@ -163,11 +163,11 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		grant(t, []string{"SELECT", "DELETE"}, map[string][]string{"INSERT": cols, "UPDATE": {"requests_per_second", "capacity", "updated_at"}})
 	}
 	for _, t := range []string{"organization_rate_buckets", "api_key_rate_buckets"} {
-		cols := []string{"tenant_id", "operation", "tokens", "refilled_at", "requests_per_second", "capacity", "last_allowed"}
+		cols := []string{"tenant_id", "operation", "tokens", "refilled_at", "requests_per_second", "capacity"}
 		if t == "api_key_rate_buckets" {
 			cols = append(cols, "api_key_id")
 		}
-		grant(t, []string{"SELECT", "DELETE"}, map[string][]string{"INSERT": cols, "UPDATE": {"tokens", "refilled_at", "requests_per_second", "capacity", "last_allowed"}})
+		grant(t, []string{"SELECT", "DELETE"}, map[string][]string{"INSERT": cols, "UPDATE": {"tokens", "refilled_at", "requests_per_second", "capacity"}})
 	}
 	grant("usage_quotas", []string{"SELECT"}, map[string][]string{
 		"INSERT": {"tenant_id", "daily_messages", "monthly_messages", "daily_segments", "monthly_segments"},
@@ -317,7 +317,9 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"portal_login_directory, portal_sessions, portal_sign_in_failure_budgets, portal_sign_in_request_buckets, " +
 				"portal_users, provider_receipts, " +
 				"security_audit_events, sender_ids, submission_attempts, tenants, usage_counters, usage_quotas",
-			"owns functions: reject_audit_event_change(), reject_usage_record_change()",
+			"owns functions: record_message_usage(uuid,uuid,text,uuid,uuid,timestamp with time zone,date,date,text,integer,bytea,text), " +
+				"reject_audit_event_change(), reject_usage_record_change(), " +
+				"take_rate_tokens(uuid,uuid,text,timestamp with time zone,text,integer,integer,integer,integer)",
 			"may create objects in schemas: public",
 			"has TRUNCATE on: api_key_rate_buckets, api_key_rate_limits, api_keys, dispatch_jobs, goose_db_version, " +
 				"idempotency_keys, message_bodies, message_receipts, " +

@@ -12,43 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const addUsageCounter = `-- name: AddUsageCounter :one
-INSERT INTO usage_counters AS c (tenant_id, period, period_start, message_count, segment_count)
-VALUES ($1, $2, $3, 1, $4)
-ON CONFLICT (tenant_id, period, period_start) DO UPDATE
-SET message_count = c.message_count + 1,
-    segment_count = c.segment_count + EXCLUDED.segment_count,
-    updated_at = now()
-RETURNING message_count, segment_count
-`
-
-type AddUsageCounterParams struct {
-	TenantID     pgtype.UUID
-	Period       string
-	PeriodStart  pgtype.Date
-	SegmentCount int64
-}
-
-type AddUsageCounterRow struct {
-	MessageCount int64
-	SegmentCount int64
-}
-
-// Adds one message of segment_count segments to the counter of the period, creating it at zero first, and
-// returns the new totals. The row stays locked until the acceptance transaction ends, so concurrent
-// acceptances of the organization are counted one after another and each sees every committed one.
-func (q *Queries) AddUsageCounter(ctx context.Context, arg AddUsageCounterParams) (AddUsageCounterRow, error) {
-	row := q.db.QueryRow(ctx, addUsageCounter,
-		arg.TenantID,
-		arg.Period,
-		arg.PeriodStart,
-		arg.SegmentCount,
-	)
-	var i AddUsageCounterRow
-	err := row.Scan(&i.MessageCount, &i.SegmentCount)
-	return i, err
-}
-
 const deleteExpiredUsageCounters = `-- name: DeleteExpiredUsageCounters :execrows
 DELETE FROM usage_counters AS b
 WHERE b.ctid = ANY (ARRAY(
@@ -115,49 +78,6 @@ func (q *Queries) GetUsageQuota(ctx context.Context, tenantID pgtype.UUID) (GetU
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const insertMessageUsage = `-- name: InsertMessageUsage :exec
-
-INSERT INTO message_usage (tenant_id, message_id, channel, api_key_id, portal_user_id, accepted_at, usage_date,
-                           encoding, segment_count, idempotency_reference, request_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11)
-`
-
-type InsertMessageUsageParams struct {
-	TenantID             pgtype.UUID
-	MessageID            pgtype.UUID
-	Channel              string
-	ApiKeyID             pgtype.UUID
-	PortalUserID         pgtype.UUID
-	AcceptedAt           time.Time
-	UsageDate            pgtype.Date
-	Encoding             string
-	SegmentCount         int32
-	IdempotencyReference []byte
-	RequestID            *string
-}
-
-// Usage metering and quotas (internal/usage, Phase 4 Group 7; decision log §24). Every query runs inside the
-// tenant's transaction-local context (database.DB.InTenantTx) and also filters by tenant_id explicitly.
-// Usage records and counters are written in the message-acceptance transaction (internal/messaging), so they
-// exist exactly when the message does.
-func (q *Queries) InsertMessageUsage(ctx context.Context, arg InsertMessageUsageParams) error {
-	_, err := q.db.Exec(ctx, insertMessageUsage,
-		arg.TenantID,
-		arg.MessageID,
-		arg.Channel,
-		arg.ApiKeyID,
-		arg.PortalUserID,
-		arg.AcceptedAt,
-		arg.UsageDate,
-		arg.Encoding,
-		arg.SegmentCount,
-		arg.IdempotencyReference,
-		arg.RequestID,
-	)
-	return err
 }
 
 const listUsageCounters = `-- name: ListUsageCounters :many
@@ -231,6 +151,79 @@ func (q *Queries) LockUsageQuota(ctx context.Context, tenantID pgtype.UUID) (Loc
 		&i.DailySegments,
 		&i.MonthlySegments,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const recordMessageUsage = `-- name: RecordMessageUsage :one
+
+SELECT r.day_messages::bigint AS day_messages, r.day_segments::bigint AS day_segments,
+       r.month_messages::bigint AS month_messages, r.month_segments::bigint AS month_segments,
+       r.daily_messages AS daily_messages, r.monthly_messages AS monthly_messages,
+       r.daily_segments AS daily_segments, r.monthly_segments AS monthly_segments
+FROM record_message_usage($1::uuid, $2::uuid, $3::text, $4::uuid,
+                          $5::uuid, $6::timestamptz, $7::date,
+                          $8::date, $9::text, $10::integer,
+                          $11::bytea, $12::text) AS r
+`
+
+type RecordMessageUsageParams struct {
+	TenantID             pgtype.UUID
+	MessageID            pgtype.UUID
+	Channel              string
+	ApiKeyID             pgtype.UUID
+	PortalUserID         pgtype.UUID
+	AcceptedAt           time.Time
+	UsageDate            pgtype.Date
+	MonthStart           pgtype.Date
+	Encoding             string
+	SegmentCount         int32
+	IdempotencyReference []byte
+	RequestID            *string
+}
+
+type RecordMessageUsageRow struct {
+	DayMessages     int64
+	DaySegments     int64
+	MonthMessages   int64
+	MonthSegments   int64
+	DailyMessages   *int64
+	MonthlyMessages *int64
+	DailySegments   *int64
+	MonthlySegments *int64
+}
+
+// Usage metering and quotas (internal/usage, Phase 4 Group 7; decision log §24). Every query runs inside the
+// tenant's transaction-local context (database.DB.InTenantTx) and also filters by tenant_id explicitly.
+// Usage records and counters are written in the message-acceptance transaction (internal/messaging), so they
+// exist exactly when the message does.
+// The usage record, the day and month counters (in this order; locked until the transaction ends) and the
+// quotas, in one call (function record_message_usage in the Group 7 migration). NULL quota: none.
+func (q *Queries) RecordMessageUsage(ctx context.Context, arg RecordMessageUsageParams) (RecordMessageUsageRow, error) {
+	row := q.db.QueryRow(ctx, recordMessageUsage,
+		arg.TenantID,
+		arg.MessageID,
+		arg.Channel,
+		arg.ApiKeyID,
+		arg.PortalUserID,
+		arg.AcceptedAt,
+		arg.UsageDate,
+		arg.MonthStart,
+		arg.Encoding,
+		arg.SegmentCount,
+		arg.IdempotencyReference,
+		arg.RequestID,
+	)
+	var i RecordMessageUsageRow
+	err := row.Scan(
+		&i.DayMessages,
+		&i.DaySegments,
+		&i.MonthMessages,
+		&i.MonthSegments,
+		&i.DailyMessages,
+		&i.MonthlyMessages,
+		&i.DailySegments,
+		&i.MonthlySegments,
 	)
 	return i, err
 }

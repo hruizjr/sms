@@ -84,7 +84,6 @@ CREATE TABLE api_key_rate_limits (
 );
 
 -- Token buckets: tokens left at refilled_at under the policy (requests_per_second, capacity) last used.
--- last_allowed is the result of the latest statement on the row (read back with RETURNING).
 CREATE TABLE organization_rate_buckets (
     tenant_id           uuid             NOT NULL,
     operation           text             NOT NULL,
@@ -92,7 +91,6 @@ CREATE TABLE organization_rate_buckets (
     refilled_at         timestamptz      NOT NULL,
     requests_per_second integer          NOT NULL,
     capacity            integer          NOT NULL,
-    last_allowed        boolean          NOT NULL,
     CONSTRAINT pk_organization_rate_buckets PRIMARY KEY (tenant_id, operation),
     CONSTRAINT fk_organization_rate_buckets__tenant_id FOREIGN KEY (tenant_id) REFERENCES tenants (id),
     CONSTRAINT ck_organization_rate_buckets__operation CHECK (operation IN ('submit', 'read')),
@@ -110,7 +108,6 @@ CREATE TABLE api_key_rate_buckets (
     refilled_at         timestamptz      NOT NULL,
     requests_per_second integer          NOT NULL,
     capacity            integer          NOT NULL,
-    last_allowed        boolean          NOT NULL,
     CONSTRAINT pk_api_key_rate_buckets PRIMARY KEY (tenant_id, api_key_id, operation),
     CONSTRAINT fk_api_key_rate_buckets__api_key FOREIGN KEY (tenant_id, api_key_id) REFERENCES api_keys (tenant_id, id),
     CONSTRAINT ck_api_key_rate_buckets__operation CHECK (operation IN ('submit', 'read')),
@@ -208,6 +205,129 @@ CREATE TRIGGER message_usage_no_truncate
     BEFORE TRUNCATE ON message_usage
     FOR EACH STATEMENT EXECUTE FUNCTION reject_usage_record_change();
 
+-- One database round trip for each hot path (measured in the Group 7 load test): taking the request-rate
+-- tokens of a request, and metering an accepted message. Both functions are SECURITY INVOKER (the default):
+-- they run with the caller's privileges, so row-level security and the column privileges above apply to
+-- every statement inside them, exactly as for the same statements sent one by one. They make no policy
+-- decision the application does not see: take_rate_tokens returns both buckets' state; record_message_usage
+-- returns the new totals and the configured quotas, and the application decides (and rolls back).
+
+-- take_rate_tokens: within the caller's transaction, sets lock_timeout and synchronous_commit for it, then
+-- locks the API key bucket (when p_api_key_id is not NULL) and then the organization bucket of p_operation
+-- (always in this order, so concurrent calls cannot deadlock), creating a missing bucket full. Each bucket is
+-- refilled to p_now under its policy (the override row, or the default passed in). Only if every bucket has a
+-- token is one taken from each; otherwise nothing is changed. Returns, per bucket, the tokens available
+-- before taking (key_available is NULL without a key), the bucket's rate, and whether all were allowed.
+-- +goose StatementBegin
+CREATE FUNCTION take_rate_tokens(
+    p_tenant_id uuid, p_api_key_id uuid, p_operation text, p_now timestamptz, p_lock_timeout text,
+    p_key_default_rate integer, p_key_default_capacity integer,
+    p_org_default_rate integer, p_org_default_capacity integer,
+    OUT allowed boolean, OUT key_available double precision, OUT key_rate integer,
+    OUT org_available double precision, OUT org_rate integer)
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    key_capacity integer;
+    key_tokens   double precision;
+    key_refilled timestamptz;
+    org_capacity integer;
+    org_tokens   double precision;
+    org_refilled timestamptz;
+BEGIN
+    PERFORM set_config('lock_timeout', p_lock_timeout, true);
+    PERFORM set_config('synchronous_commit', 'off', true);
+    IF p_api_key_id IS NOT NULL THEN
+        SELECT COALESCE(l.requests_per_second, p_key_default_rate), COALESCE(l.capacity, p_key_default_capacity)
+          INTO key_rate, key_capacity
+          FROM (SELECT 1) AS one
+          LEFT JOIN api_key_rate_limits l
+            ON l.tenant_id = p_tenant_id AND l.api_key_id = p_api_key_id AND l.operation = p_operation;
+        INSERT INTO api_key_rate_buckets (tenant_id, api_key_id, operation, tokens, refilled_at, requests_per_second, capacity)
+        VALUES (p_tenant_id, p_api_key_id, p_operation, key_capacity, p_now, key_rate, key_capacity)
+        ON CONFLICT (tenant_id, api_key_id, operation) DO NOTHING;
+        SELECT b.tokens, b.refilled_at INTO key_tokens, key_refilled
+          FROM api_key_rate_buckets b
+         WHERE b.tenant_id = p_tenant_id AND b.api_key_id = p_api_key_id AND b.operation = p_operation
+           FOR UPDATE;
+        key_available := LEAST(key_capacity::double precision,
+                               key_tokens + GREATEST(0, date_part('epoch', p_now - key_refilled)) * key_rate);
+    END IF;
+    SELECT COALESCE(l.requests_per_second, p_org_default_rate), COALESCE(l.capacity, p_org_default_capacity)
+      INTO org_rate, org_capacity
+      FROM (SELECT 1) AS one
+      LEFT JOIN organization_rate_limits l ON l.tenant_id = p_tenant_id AND l.operation = p_operation;
+    INSERT INTO organization_rate_buckets (tenant_id, operation, tokens, refilled_at, requests_per_second, capacity)
+    VALUES (p_tenant_id, p_operation, org_capacity, p_now, org_rate, org_capacity)
+    ON CONFLICT (tenant_id, operation) DO NOTHING;
+    SELECT b.tokens, b.refilled_at INTO org_tokens, org_refilled
+      FROM organization_rate_buckets b
+     WHERE b.tenant_id = p_tenant_id AND b.operation = p_operation
+       FOR UPDATE;
+    org_available := LEAST(org_capacity::double precision,
+                           org_tokens + GREATEST(0, date_part('epoch', p_now - org_refilled)) * org_rate);
+
+    allowed := org_available >= 1 AND (p_api_key_id IS NULL OR key_available >= 1);
+    IF allowed THEN
+        IF p_api_key_id IS NOT NULL THEN
+            UPDATE api_key_rate_buckets
+               SET tokens = key_available - 1, refilled_at = GREATEST(key_refilled, p_now),
+                   requests_per_second = key_rate, capacity = key_capacity
+             WHERE tenant_id = p_tenant_id AND api_key_id = p_api_key_id AND operation = p_operation;
+        END IF;
+        UPDATE organization_rate_buckets
+           SET tokens = org_available - 1, refilled_at = GREATEST(org_refilled, p_now),
+               requests_per_second = org_rate, capacity = org_capacity
+         WHERE tenant_id = p_tenant_id AND operation = p_operation;
+    END IF;
+END;
+$$;
+-- +goose StatementEnd
+
+-- record_message_usage: within the acceptance transaction, inserts the usage record, then adds the message
+-- to the organization's day counter and then its month counter (always in this order), and returns the new
+-- totals with the organization's quotas (NULL: no quota). The counter rows stay locked until the transaction
+-- ends; the caller rolls the transaction back when a total exceeds a quota.
+-- +goose StatementBegin
+CREATE FUNCTION record_message_usage(
+    p_tenant_id uuid, p_message_id uuid, p_channel text, p_api_key_id uuid, p_portal_user_id uuid,
+    p_accepted_at timestamptz, p_usage_date date, p_month_start date, p_encoding text, p_segment_count integer,
+    p_idempotency_reference bytea, p_request_id text,
+    OUT day_messages bigint, OUT day_segments bigint, OUT month_messages bigint, OUT month_segments bigint,
+    OUT daily_messages bigint, OUT monthly_messages bigint, OUT daily_segments bigint, OUT monthly_segments bigint)
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    INSERT INTO message_usage (tenant_id, message_id, channel, api_key_id, portal_user_id, accepted_at, usage_date,
+                               encoding, segment_count, idempotency_reference, request_id)
+    VALUES (p_tenant_id, p_message_id, p_channel, p_api_key_id, p_portal_user_id, p_accepted_at, p_usage_date,
+            p_encoding, p_segment_count, p_idempotency_reference, p_request_id);
+    INSERT INTO usage_counters AS c (tenant_id, period, period_start, message_count, segment_count)
+    VALUES (p_tenant_id, 'day', p_usage_date, 1, p_segment_count)
+    ON CONFLICT (tenant_id, period, period_start) DO UPDATE
+    SET message_count = c.message_count + 1, segment_count = c.segment_count + EXCLUDED.segment_count, updated_at = now()
+    RETURNING c.message_count, c.segment_count INTO day_messages, day_segments;
+    INSERT INTO usage_counters AS c (tenant_id, period, period_start, message_count, segment_count)
+    VALUES (p_tenant_id, 'month', p_month_start, 1, p_segment_count)
+    ON CONFLICT (tenant_id, period, period_start) DO UPDATE
+    SET message_count = c.message_count + 1, segment_count = c.segment_count + EXCLUDED.segment_count, updated_at = now()
+    RETURNING c.message_count, c.segment_count INTO month_messages, month_segments;
+    SELECT q.daily_messages, q.monthly_messages, q.daily_segments, q.monthly_segments
+      INTO daily_messages, monthly_messages, daily_segments, monthly_segments
+      FROM usage_quotas q
+     WHERE q.tenant_id = p_tenant_id;
+END;
+$$;
+-- +goose StatementEnd
+
+-- Only the application role may call them (they act with its privileges and under its tenant context).
+REVOKE ALL ON FUNCTION take_rate_tokens(uuid, uuid, text, timestamptz, text, integer, integer, integer, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION record_message_usage(uuid, uuid, text, uuid, uuid, timestamptz, date, date, text, integer, bytea, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION take_rate_tokens(uuid, uuid, text, timestamptz, text, integer, integer, integer, integer) TO sms_app;
+GRANT EXECUTE ON FUNCTION record_message_usage(uuid, uuid, text, uuid, uuid, timestamptz, date, date, text, integer, bytea, text) TO sms_app;
+
 -- Row-level security: enabled, forced, and the approved tenant policy (RLS-2) on every new table.
 ALTER TABLE organization_rate_limits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organization_rate_limits FORCE ROW LEVEL SECURITY;
@@ -260,11 +380,11 @@ GRANT INSERT (tenant_id, api_key_id, operation, requests_per_second, capacity) O
 GRANT UPDATE (requests_per_second, capacity, updated_at) ON api_key_rate_limits TO sms_app;
 
 GRANT SELECT, DELETE ON organization_rate_buckets TO sms_app;
-GRANT INSERT (tenant_id, operation, tokens, refilled_at, requests_per_second, capacity, last_allowed) ON organization_rate_buckets TO sms_app;
-GRANT UPDATE (tokens, refilled_at, requests_per_second, capacity, last_allowed) ON organization_rate_buckets TO sms_app;
+GRANT INSERT (tenant_id, operation, tokens, refilled_at, requests_per_second, capacity) ON organization_rate_buckets TO sms_app;
+GRANT UPDATE (tokens, refilled_at, requests_per_second, capacity) ON organization_rate_buckets TO sms_app;
 GRANT SELECT, DELETE ON api_key_rate_buckets TO sms_app;
-GRANT INSERT (tenant_id, api_key_id, operation, tokens, refilled_at, requests_per_second, capacity, last_allowed) ON api_key_rate_buckets TO sms_app;
-GRANT UPDATE (tokens, refilled_at, requests_per_second, capacity, last_allowed) ON api_key_rate_buckets TO sms_app;
+GRANT INSERT (tenant_id, api_key_id, operation, tokens, refilled_at, requests_per_second, capacity) ON api_key_rate_buckets TO sms_app;
+GRANT UPDATE (tokens, refilled_at, requests_per_second, capacity) ON api_key_rate_buckets TO sms_app;
 
 GRANT SELECT ON usage_quotas TO sms_app;
 GRANT INSERT (tenant_id, daily_messages, monthly_messages, daily_segments, monthly_segments) ON usage_quotas TO sms_app;
@@ -281,6 +401,8 @@ GRANT INSERT (tenant_id, message_id, channel, api_key_id, portal_user_id, accept
 
 -- +goose Down
 SET LOCAL lock_timeout = '5s';
+DROP FUNCTION record_message_usage(uuid, uuid, text, uuid, uuid, timestamptz, date, date, text, integer, bytea, text);
+DROP FUNCTION take_rate_tokens(uuid, uuid, text, timestamptz, text, integer, integer, integer, integer);
 DROP TABLE message_usage;
 DROP FUNCTION reject_usage_record_change();
 DROP TABLE usage_counters;

@@ -167,8 +167,8 @@ func TestIntegrationOrganizationLimitIsSharedByItsKeys(t *testing.T) {
 	if d := e.take(tid, rotated, OperationSubmit); d.Allowed {
 		t.Error("a new key escaped the organization's exhausted bucket")
 	}
-	// The refusal rolled back the new key's bucket entirely: it is absent, i.e. full.
-	if got := e.tokens(tid, &rotated, OperationSubmit); got != -1 {
+	// The refusal took nothing from the new key's bucket: it is full.
+	if got := e.tokens(tid, &rotated, OperationSubmit); got != float64(DefaultAPIKey.Capacity) {
 		t.Errorf("the refused request took a token from the new key: %v left", got)
 	}
 }

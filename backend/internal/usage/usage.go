@@ -233,15 +233,10 @@ func Record(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, a Acceptance) e
 	if a.Segments < 1 {
 		return fmt.Errorf("%w: segment count %d", ErrInvalidOrigin, a.Segments)
 	}
-	q := sqlcgen.New(tx)
-	tid := pgtype.UUID{Bytes: tenantID, Valid: true}
-	quota, err := getQuota(ctx, q, tid)
-	if err != nil {
-		return fmt.Errorf("read usage quota: %w", err)
-	}
-	p := sqlcgen.InsertMessageUsageParams{
-		TenantID: tid, MessageID: pgtype.UUID{Bytes: a.MessageID, Valid: true}, Channel: string(a.Origin.Channel),
-		AcceptedAt: a.AcceptedAt, UsageDate: pgDate(Day(a.AcceptedAt)), Encoding: a.Encoding,
+	p := sqlcgen.RecordMessageUsageParams{
+		TenantID: pgtype.UUID{Bytes: tenantID, Valid: true}, MessageID: pgtype.UUID{Bytes: a.MessageID, Valid: true},
+		Channel: string(a.Origin.Channel), AcceptedAt: a.AcceptedAt, UsageDate: pgDate(Day(a.AcceptedAt)),
+		MonthStart: pgDate(Month(a.AcceptedAt)), Encoding: a.Encoding,
 		SegmentCount: int32(a.Segments), IdempotencyReference: a.IdempotencyReference[:], //nolint:gosec // G115: at most 1,600 segments
 	}
 	if a.Origin.RequestID != "" {
@@ -252,40 +247,32 @@ func Record(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, a Acceptance) e
 	} else {
 		p.PortalUserID = pgtype.UUID{Bytes: a.Origin.PortalUserID, Valid: true}
 	}
-	if err := q.InsertMessageUsage(ctx, p); err != nil {
-		return fmt.Errorf("insert usage record: %w", err)
+	// One call: the usage record, then the day and the month counter (locked until the transaction ends,
+	// which follows at once), and the quotas.
+	row, err := sqlcgen.New(tx).RecordMessageUsage(ctx, p)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "55P03" { // lock_not_available
+		return ErrBusy
 	}
-
-	// The counters last, day before month: the rows are locked until the transaction ends.
-	totals := map[PeriodKind]sqlcgen.AddUsageCounterRow{}
-	for _, period := range []struct {
-		kind  PeriodKind
-		start time.Time
-	}{{PeriodDay, Day(a.AcceptedAt)}, {PeriodMonth, Month(a.AcceptedAt)}} {
-		row, err := q.AddUsageCounter(ctx, sqlcgen.AddUsageCounterParams{
-			TenantID: tid, Period: string(period.kind), PeriodStart: pgDate(period.start), SegmentCount: int64(a.Segments),
-		})
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "55P03" { // lock_not_available
-			return ErrBusy
-		}
-		if err != nil {
-			return fmt.Errorf("add usage counter: %w", err)
-		}
-		totals[period.kind] = row
+	if err != nil {
+		return fmt.Errorf("record usage: %w", err)
 	}
-	return checkQuota(quota, totals, a)
+	quota := Quota{row.DailyMessages, row.MonthlyMessages, row.DailySegments, row.MonthlySegments}
+	return checkQuota(quota, map[PeriodKind]Totals{
+		PeriodDay:   {Messages: row.DayMessages, Segments: row.DaySegments},
+		PeriodMonth: {Messages: row.MonthMessages, Segments: row.MonthSegments},
+	}, a)
 }
 
 // checkQuota returns a *QuotaExceededError if a total (which includes this message) exceeds its quota.
-func checkQuota(quota Quota, totals map[PeriodKind]sqlcgen.AddUsageCounterRow, a Acceptance) error {
+func checkQuota(quota Quota, totals map[PeriodKind]Totals, a Acceptance) error {
 	var exceeded []Limit
 	var latestReset time.Time
 	impossible := false
 	for _, l := range quota.Limits() {
-		total, own := totals[l.Period].MessageCount, int64(1)
+		total, own := totals[l.Period].Messages, int64(1)
 		if l.Metric == MetricSegments {
-			total, own = totals[l.Period].SegmentCount, int64(a.Segments)
+			total, own = totals[l.Period].Segments, int64(a.Segments)
 		}
 		if total <= l.Value {
 			continue
