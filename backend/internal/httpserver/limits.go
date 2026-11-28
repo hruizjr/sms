@@ -36,6 +36,11 @@ type LimitMetrics interface {
 type problemWriter func(w http.ResponseWriter, r *http.Request, status int, slug, title, detail string)
 
 func publicProblem(w http.ResponseWriter, r *http.Request, status int, slug, title, detail string) {
+	if status == http.StatusServiceUnavailable {
+		// The public contract's 503 uses about:blank (contracts/openapi/README.md §5).
+		writeProblem(w, r, status, "The service is temporarily unavailable. Retry after the indicated delay.")
+		return
+	}
 	writePublicProblem(w, r, status, slug, title, detail, nil)
 }
 
@@ -54,8 +59,8 @@ func rateLimited(w http.ResponseWriter, r *http.Request, write problemWriter, re
 		"The request rate limit was exceeded. Retry after the indicated delay.")
 }
 
-// limitsBusy answers 503 service-unavailable with Retry-After: 1 (rate-limit or usage contention, G7-17,
-// G7-19). Nothing was stored.
+// limitsBusy answers 503 with Retry-After: 1 (rate-limit or usage contention, G7-17, G7-19): about:blank in
+// the public API, service-unavailable in the portal API. Nothing was stored.
 func limitsBusy(w http.ResponseWriter, r *http.Request, write problemWriter) {
 	w.Header().Set("Retry-After", "1")
 	write(w, r, http.StatusServiceUnavailable, "service-unavailable", "Service unavailable",

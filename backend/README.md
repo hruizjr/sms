@@ -42,7 +42,8 @@ backend/
 │   │                           users, traces
 │   └── healthcheck/main.go     Container health check: GET http://127.0.0.1:8080/readyz → exit 0/1
 ├── migrations/                 Versioned goose SQL migrations, embedded into cmd/migrate
-├── queries/                    SQL queries for sqlc, one file per module (tenancy, apikeys, messaging, portal)
+├── queries/                    SQL queries for sqlc, one file per module (tenancy, apikeys, messaging, portal,
+│                               audit, signinlimit, ratelimit, usage)
 └── internal/
     ├── config/                 Environment configuration: parsing, defaults, validation
     ├── database/               PostgreSQL pool (pgxpool): Open, Ping, InTx, InTenantTx, role checks, Close
@@ -54,6 +55,8 @@ backend/
     ├── tenancy/                Tenant registry: create, get, list, activate, suspend, reactivate (no HTTP)
     ├── apikey/                 API keys: issue (shown once, SHA-256 hash stored), authenticate, revoke
     ├── portal/                 Client portal accounts: Argon2id passwords, lockout, server-side sessions, CSRF
+    ├── ratelimit/              Public API request-rate limits per organization and API key (token buckets)
+    ├── usage/                  Usage metering of accepted messages, Asia/Manila counters, organization quotas
     ├── messaging/              Messaging engine: accept (idempotent), status model, segmentation, dispatcher,
     │   │                       receipts; every query inside the tenant's transaction-local context
     │   ├── provider/           PROVISIONAL provider interface, capability model, normalized results (ADR-0012)
@@ -156,10 +159,13 @@ report `503` when the pool is exhausted.
 | Application | `GET /portal/v1/sender-ids`, `POST /portal/v1/message-estimates` | The organization's approved sender IDs; encoding and segment estimate from the shared segmentation function. |
 | Application | `GET`, `POST /portal/v1/messages`, `GET /portal/v1/messages/{message_id}` | Portal list, submission (same engine and idempotency as `/v1`) and detail with customer-visible status history. |
 | Application | `GET`, `POST /portal/v1/api-keys`, `DELETE /portal/v1/api-keys/{api_key_id}` | Owners only: list the organization's API keys (metadata only), create one (the full key is in the `201` response only), revoke one (Phase 4 Group 4). |
+| Application | `GET /portal/v1/audit-events` | Owners only: the organization's security audit log (Phase 4 Group 6). |
+| Application | `GET /portal/v1/usage` | Every role (`usage:read`): accepted messages and segments by Asia/Manila day and month, and the configured quotas with their use (Phase 4 Group 7). |
 
 The `/v1` endpoints follow [`contracts/openapi/public-api-v1.yaml`](../contracts/openapi/public-api-v1.yaml)
-exactly. Not implemented (no decided values or features yet): rate limits (`429`), credit checks (`402`) and
-suppression lists (`recipient-opted-out`).
+exactly. Not implemented (no decided values or features yet): credit checks (`402`) and suppression lists
+(`recipient-opted-out`). Request-rate limits (`429 rate-limited`) and usage quotas (`429 quota-exceeded`) are
+implemented (Phase 4 Group 7, below).
 
 Errors use RFC 9457 problem documents (`application/problem+json`) with type `about:blank`, the
 HTTP status title, a fixed client-safe detail, and the request ID. Internal error text, panic values,
@@ -295,9 +301,80 @@ selected by `SMS_PROVIDER`. A future direct telco adapter adds a package and a c
 | `60` | accepted, no receipt | `provider_accepted`, then `unknown` after `SIMULATOR_REPORT_WINDOW` |
 
 **Local administration.** `smsctl` (development and test only; connects as `sms_app`) creates and activates
-tenants, approves sender IDs, issues API keys (printed once), revokes them, and prints a message's internal
-trace (history, attempts, receipts). With the Compose stack: `docker compose -f infra/local/compose.yaml run
+tenants, approves sender IDs, issues API keys (printed once), revokes them, prints a message's internal
+trace (history, attempts, receipts), and sets request-rate limits and quotas (Phase 4 Group 7, below). With the Compose stack: `docker compose -f infra/local/compose.yaml run
 --rm smsctl bootstrap --name "Demo Co" --sender-id EXAMPLECO` ([`infra/local/README.md`](../infra/local/README.md)).
+
+## Public API limits, quotas and usage metering (Phase 4 Group 7, decision log §24)
+
+Three separate controls; none replaces another.
+
+**Request-rate limits** (`internal/ratelimit`). Every organization and every API key has a token bucket per
+operation: *submit* (`POST /v1/messages`) and *read* (the `GET` operations). After a request's key is authenticated
+and authorized, and before its body is read, one call of the database function `take_rate_tokens` locks the key's
+bucket and then the organization's bucket, refills both from the elapsed time, and takes one token from each only if
+both have one; a refusal changes nothing. So an organization's limit is shared by all of its keys (more keys do not
+raise it), a misused key is limited on its own, and concurrent requests on any number of instances never take more
+than a bucket holds. A portal submission takes a token from the organization's submit bucket only; portal reads use
+no bucket. Refusal: `429 rate-limited` with `Retry-After`, the whole seconds until both buckets would allow the
+request (with whole-number rates, always 1 second); the response does not say which bucket refused, and successful
+responses carry no rate-limit headers. Invalid, revoked or wrongly scoped keys and suspended organizations are
+refused before the buckets and take nothing; a lock wait over 1 s answers `503 service-unavailable` with
+`Retry-After: 1`. The transaction runs with `synchronous_commit` off (a database crash can lose a fraction of a
+second of token use, never a message or usage).
+
+| Bucket | Submit | Read |
+| ------ | ------ | ---- |
+| Organization (shared by its keys; submit also by the portal) | 20 per second, capacity 100 | 20 per second, capacity 100 |
+| API key | 10 per second, capacity 50 | 10 per second, capacity 50 |
+
+These are the approved **development defaults** (G7-1), code constants used when an organization or key has no
+override, so every instance applies the same policy. Overrides are stored in PostgreSQL and set with `smsctl` (below):
+rates from 1 to 10,000 per second, capacities from 1 to 100,000; there is no unlimited value. Reviewing the defaults
+against measured production traffic is gate S-15.
+
+**Usage metering** (`internal/usage`). Every accepted message gets one record in `message_usage` (append-only:
+insert-only privileges and triggers): organization, message, API key or portal user, channel, acceptance time and
+its Asia/Manila date, encoding and segment count (the message's own, from the shared segmentation function), the
+SHA-256 of the idempotency scope and key (never the key), and the request ID. It is written, with the day and month
+counters of `usage_counters`, by one call of `record_message_usage` **inside the acceptance transaction**, last
+before the commit: a replay (found first), a rejected request or a rolled-back transaction leaves nothing. A message
+that later fails, expires, is rejected by the provider or has an uncertain outcome stays counted: this is
+operational metering, not billing, and nothing is refunded or reversed.
+
+**Quotas.** Optional per organization (none by default): accepted messages and/or accepted segments, per Asia/Manila
+calendar day and/or month. The counters are kept whether or not a quota is set, so a quota introduced during a
+period counts everything accepted since it began. The counter update locks the organization's day and month rows
+until the commit; if a total exceeds a quota the whole acceptance is rolled back (no message, idempotency record,
+usage record, dispatch job or counter change) and the API answers `429 quota-exceeded` with `Retry-After` until every
+exceeded quota's period has reset, or without `Retry-After` when the message alone is larger than a quota. Concurrent
+acceptances never exceed a quota; the cost is that one organization's acceptances are serialized on its two counter
+rows (measured in the Group 7 pull request; production measurement is gate S-15). A counter lock wait over 2 s
+answers `503 service-unavailable`.
+
+**Storage and cleanup.** Buckets: one row per organization or key and operation in use; deleted every 5 minutes, per
+organization, once full again under the policy they last used, and at once for revoked keys. Counters: day rows kept
+92 days, month rows 13 months. Both in batches of 1,000 rows chosen with `FOR UPDATE SKIP LOCKED` (cleanup never
+waits for a row a request or an acceptance holds, so it cannot deadlock with them), at most 50 batches per table and
+organization per cycle; metrics `sms_api_limits_cleanup_*`. Usage records are never deleted until a retention period
+is approved (S-4).
+
+**Administration** (`smsctl`, development and test only; every change is recorded in the organization's audit log as
+`rate_limit.update`, `rate_limit.reset` or `quota.update`, system actor, `via: smsctl`):
+
+```bash
+smsctl rate-limit show  --tenant TENANT_ID [--key-id KEY_ID]
+smsctl rate-limit set   --tenant TENANT_ID [--key-id KEY_ID] --operation submit|read --rate 5 --capacity 25
+smsctl rate-limit reset --tenant TENANT_ID [--key-id KEY_ID] --operation submit|read
+smsctl quota show --tenant TENANT_ID
+smsctl quota set  --tenant TENANT_ID --daily-messages 1000 --monthly-segments 25000   # "none" removes one
+smsctl usage show --tenant TENANT_ID
+```
+
+**Metrics** (no tenant, key or user labels): `sms_api_limits_rate_limit_refusals_total{operation,channel,layer}`,
+`sms_api_limits_quota_refusals_total{channel}`, and the cleanup metrics `sms_api_limits_cleanup_runs_total`,
+`_incomplete_runs_total`, `_duration_seconds`, `_deleted_rows_total{table}` and `_last_success_timestamp_seconds`
+(security baseline §9.1).
 
 ## Client portal API (Phase 4 Group 3)
 
@@ -871,9 +948,10 @@ govulncheck reports type errors in the standard library rather than results.
   per the Group 1 rule for status ≥ 500).
 - **Security, later groups:** audit tamper evidence (S-8), an audit retention period and expiry (S-4), an internal
   view of platform security events (needs the admin portal with MFA, D-021), auditing of the `smsctl` tenant
-  registry commands (S-14), per-tenant or per-key public API rate limits, and the production monitoring and alerting
-  of security baseline §9.1 (only the metrics marked implemented there exist) are not implemented.
-- **Messaging, later groups:** rate limits, credit reservation and billing, suppression lists, sender ID and API
+  registry commands (S-14), rate limiting of unauthenticated public API requests (edge, S-12), and the production
+  monitoring and alerting of security baseline §9.1 (only the metrics marked implemented there exist) are not
+  implemented. The public API limit defaults and quota capacity are development values (S-15).
+- **Messaging, later groups:** outbound per-provider throughput limits (D-101), credit reservation and billing, suppression lists, sender ID and API
   key management endpoints, webhooks, real provider adapters (after official specifications and approval), and
   retention expiry of message bodies are not implemented.
 - **Database roles, later groups:** a reporting role (cross-tenant reads, its own pool and credentials) and a

@@ -495,7 +495,7 @@ func TestQuotaExceeded(t *testing.T) {
 	}{
 		{"a quota with a period reset", &usage.QuotaExceededError{RetryAfter: 7200 * time.Second}, http.StatusTooManyRequests, "quota-exceeded", "7200"},
 		{"a message larger than a quota", &usage.QuotaExceededError{}, http.StatusTooManyRequests, "quota-exceeded", ""},
-		{"counter contention", usage.ErrBusy, http.StatusServiceUnavailable, "service-unavailable", "1"},
+		{"counter contention", usage.ErrBusy, http.StatusServiceUnavailable, "", "1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -504,7 +504,11 @@ func TestQuotaExceeded(t *testing.T) {
 			if rec.Code != tc.status || rec.Header().Get("Retry-After") != tc.retryAfter {
 				t.Fatalf("status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
 			}
-			if p := decodeProblem(t, rec, body); p.Type != "https://api.example.invalid/problems/"+tc.slug {
+			want := "about:blank"
+			if tc.slug != "" {
+				want = "https://api.example.invalid/problems/" + tc.slug
+			}
+			if p := decodeProblem(t, rec, body); p.Type != want {
 				t.Errorf("problem %+v", p)
 			}
 		})
