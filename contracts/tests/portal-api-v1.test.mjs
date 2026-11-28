@@ -90,6 +90,8 @@ test('every operation except the session declares the permission it requires', (
       ? 'api_keys:manage'
       : o.path.startsWith('/portal/v1/audit-events')
         ? 'audit_log:read'
+        : o.path === '/portal/v1/usage'
+        ? 'usage:read'
         : o.method === 'get'
         ? 'messages:read'
         : 'messages:send';

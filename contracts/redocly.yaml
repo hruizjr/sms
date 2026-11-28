@@ -6,10 +6,11 @@ apis:
   portal-api-v1:
     root: openapi/portal-api-v1.yaml
     rules:
-      # /portal/v1/session is a singleton resource (the caller's own session).
+      # /portal/v1/session and /portal/v1/usage are singleton resources (the caller's own session; the
+      # organization's usage summary).
       path-segment-plural:
         severity: error
-        exceptions: [v1, portal, session]
+        exceptions: [v1, portal, session, usage]
 
 extends:
   - recommended-strict
