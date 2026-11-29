@@ -124,6 +124,7 @@ or a cache.
 | Success (`2xx`) | Recorded and replayed | Core purpose |
 | Validation errors before any processing (`400`, `422` for invalid content) | Not recorded | Nothing happened; the client may fix and retry with the same key |
 | Business rejections (e.g. insufficient credit) | **Decision D-094c.** Recommendation: not recorded, so a retry after top-up succeeds | Recording would replay a stale failure |
+| Rate limiting and usage quotas (`429 rate-limited`, `429 quota-exceeded`; Phase 4 Group 7, decision log §24) | Not recorded: a rate-limited request is refused before it is processed, and a quota refusal rolls back the whole acceptance (message, idempotency record, usage record, dispatch job, counters) | The client waits and retries with the same key. A replay of an accepted message is found before any quota check and never counts against a quota again; it does count against the request-rate limits |
 | Server errors (`5xx`) | Not recorded **only if** the transaction rolled back (nothing committed) | Safe to retry |
 
 ### 3.8 Retention

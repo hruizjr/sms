@@ -24,8 +24,10 @@ import (
 	"github.com/hruizjr/sms/backend/internal/middleware"
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
+	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/signinlimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 // PortalSessionCookie is the name of the portal session cookie. The __Host- prefix makes browsers
@@ -87,6 +89,13 @@ type PortalDeps struct {
 	APIKeys       PortalAPIKeyService
 	Audit         PortalAuditService
 	SignInLimiter SignInLimiter
+	// RateLimiter enforces the organization's submit limit on portal message submissions (shared with
+	// its API keys; G7-3).
+	RateLimiter RequestRateLimiter
+	// Usage reads the organization's usage for the usage page.
+	Usage PortalUsageService
+	// Metrics counts limit refusals (optional).
+	Metrics LimitMetrics
 	// Now is the clock of the deduplication intervals of refusals recorded by the HTTP layer; nil
 	// uses time.Now. (Audit event times are assigned by the database.)
 	Now func() time.Time
@@ -104,8 +113,9 @@ func portalPrincipalFrom(ctx context.Context) portal.Principal {
 // session's CSRF token; each handler checks the permission its operation requires. The tenant is
 // taken from the session only.
 func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
-	if deps.Auth == nil || deps.Messages == nil || deps.APIKeys == nil || deps.Audit == nil || deps.SignInLimiter == nil {
-		panic("httpserver: every PortalDeps field is required") // programmer error at startup
+	if deps.Auth == nil || deps.Messages == nil || deps.APIKeys == nil || deps.Audit == nil || deps.SignInLimiter == nil ||
+		deps.RateLimiter == nil || deps.Usage == nil {
+		panic("httpserver: every PortalDeps service is required") // programmer error at startup
 	}
 	now := deps.Now
 	if now == nil {
@@ -113,7 +123,7 @@ func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 	}
 	api := &portalAPI{
 		auth: deps.Auth, svc: deps.Messages, keys: deps.APIKeys, audit: deps.Audit, limiter: deps.SignInLimiter,
-		now: now, logger: logger,
+		rates: deps.RateLimiter, usage: deps.Usage, metrics: deps.Metrics, now: now, logger: logger,
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(api.requireSession)
@@ -130,6 +140,9 @@ type portalAPI struct {
 	keys    PortalAPIKeyService
 	audit   PortalAuditService
 	limiter SignInLimiter
+	rates   RequestRateLimiter
+	usage   PortalUsageService
+	metrics LimitMetrics
 	now     func() time.Time
 	logger  *slog.Logger
 }
@@ -432,6 +445,22 @@ func (a *portalAPI) CreateMessage(w http.ResponseWriter, r *http.Request, params
 	if !ok {
 		return
 	}
+	// The organization's submit bucket, shared with its API keys, before the body is read (G7-3).
+	d, err := a.rates.TakeOrganization(r.Context(), p.TenantID, ratelimit.OperationSubmit)
+	switch {
+	case errors.Is(err, ratelimit.ErrBusy):
+		limitsBusy(w, r, portalProblem)
+		return
+	case err != nil:
+		a.serverError(w, r, "portal submission rate limit", err)
+		return
+	case !d.Allowed:
+		if a.metrics != nil {
+			a.metrics.ObserveRateLimitRefusal(string(ratelimit.OperationSubmit), string(usage.ChannelPortal), string(d.Layer))
+		}
+		rateLimited(w, r, portalProblem, d.RetryAfter)
+		return
+	}
 	key, ok := normalizeIdempotencyKey(params.IdempotencyKey)
 	if !ok {
 		writePortalProblem(w, r, http.StatusBadRequest, "idempotency-key-invalid", "Idempotency-Key header is invalid",
@@ -463,9 +492,17 @@ func (a *portalAPI) CreateMessage(w http.ResponseWriter, r *http.Request, params
 	}
 	req.ClientReference = nil
 	req.IdempotencyKey = key
+	req.Origin = usage.Origin{Channel: usage.ChannelPortal, PortalUserID: p.UserID, RequestID: middleware.RequestIDFromContext(r.Context())}
 
 	res, err := a.svc.Accept(r.Context(), p.TenantID, req)
 	switch {
+	case errors.Is(err, usage.ErrQuotaExceeded):
+		if a.metrics != nil {
+			a.metrics.ObserveQuotaRefusal(string(usage.ChannelPortal))
+		}
+		quotaExceeded(w, r, writePortalQuotaProblem, err, "organization")
+	case errors.Is(err, usage.ErrBusy):
+		limitsBusy(w, r, portalProblem)
 	case errors.Is(err, messaging.ErrIdempotencyKeyReused):
 		writePortalProblem(w, r, http.StatusUnprocessableEntity, "idempotency-key-reused", "Idempotency-Key reused with a different request",
 			"This Idempotency-Key was already used for a different message.", nil)

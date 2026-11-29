@@ -22,6 +22,18 @@
 //	smsctl portal-user list --tenant TENANT_ID
 //	smsctl portal-user unlock --tenant TENANT_ID --email EMAIL
 //	smsctl portal-user revoke-sessions --tenant TENANT_ID --email EMAIL
+//	smsctl rate-limit show --tenant TENANT_ID [--key-id KEY_ID]
+//	smsctl rate-limit set --tenant TENANT_ID [--key-id KEY_ID] --operation submit|read --rate N --capacity N
+//	smsctl rate-limit reset --tenant TENANT_ID [--key-id KEY_ID] --operation submit|read
+//	smsctl quota show --tenant TENANT_ID
+//	smsctl quota set --tenant TENANT_ID [--daily-messages N|none] [--monthly-messages N|none]
+//	                 [--daily-segments N|none] [--monthly-segments N|none]
+//	smsctl usage show --tenant TENANT_ID
+//
+// Request-rate policies and usage quotas (Phase 4 Group 7, decision log §24): "rate-limit set" overrides
+// the approved default policy of the organization (without --key-id) or of one API key for one operation;
+// "rate-limit reset" removes the override. "quota set" changes only the quotas named; "none" removes one.
+// Every change is recorded in the organization's audit log (system actor, via smsctl).
 //
 // Portal users (Phase 4 Group 3; owner decision G3-4): there is no self-registration and no user
 // management endpoint. "portal-user create" generates a random password and prints it once, or reads
@@ -40,6 +52,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -51,7 +64,9 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
 	"github.com/hruizjr/sms/backend/internal/portal"
+	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 const (
@@ -60,7 +75,7 @@ const (
 	exitUsage = 2
 )
 
-const usage = `usage:
+const usageText = `usage:
   smsctl bootstrap --name NAME --sender-id ID [--label LABEL]
   smsctl tenant create --name NAME
   smsctl tenant list
@@ -74,6 +89,13 @@ const usage = `usage:
   smsctl portal-user list --tenant TENANT_ID
   smsctl portal-user unlock --tenant TENANT_ID --email EMAIL
   smsctl portal-user revoke-sessions --tenant TENANT_ID --email EMAIL
+  smsctl rate-limit show --tenant TENANT_ID [--key-id KEY_ID]
+  smsctl rate-limit set --tenant TENANT_ID [--key-id KEY_ID] --operation submit|read --rate N --capacity N
+  smsctl rate-limit reset --tenant TENANT_ID [--key-id KEY_ID] --operation submit|read
+  smsctl quota show --tenant TENANT_ID
+  smsctl quota set --tenant TENANT_ID [--daily-messages N|none] [--monthly-messages N|none]
+                   [--daily-segments N|none] [--monthly-segments N|none]
+  smsctl usage show --tenant TENANT_ID
 `
 
 func main() {
@@ -88,13 +110,15 @@ type cli struct {
 	keys     *apikey.Service
 	messages *messaging.Service
 	portal   *portal.Service
+	rates    *ratelimit.Limiter
+	usage    *usage.Service
 	in       io.Reader
 	out      io.Writer
 }
 
 func run(ctx context.Context, args []string, lookup config.LookupFunc, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		say(stderr, usage)
+		say(stderr, usageText)
 		return exitUsage
 	}
 	env, explicit := config.ExplicitEnvironment(lookup)
@@ -126,13 +150,15 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, stdin io.
 		keys:     apikey.NewService(db),
 		messages: messaging.NewService(db, provider.Capabilities{}),
 		portal:   accounts,
+		rates:    ratelimit.New(db),
+		usage:    usage.NewService(db),
 		in:       stdin,
 		out:      stdout,
 	}
 	if err := c.dispatch(ctx, args); err != nil {
 		var u usageError
 		if errors.As(err, &u) {
-			say(stderr, "smsctl: %s\n%s", u.msg, usage)
+			say(stderr, "smsctl: %s\n%s", u.msg, usageText)
 			return exitUsage
 		}
 		sayln(stderr, "smsctl:", err)
@@ -166,6 +192,13 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 	email := fs.String("email", "", "portal user email address")
 	role := fs.String("role", "", "portal user role: owner, sender or viewer")
 	passwordStdin := fs.Bool("password-stdin", false, "read the portal user's password from standard input")
+	operation := fs.String("operation", "", "rate-limit operation: submit or read")
+	rate := fs.Int("rate", 0, "requests per second")
+	capacity := fs.Int("capacity", 0, "bucket capacity")
+	quotaFlags := map[string]*string{}
+	for _, n := range []string{"daily-messages", "monthly-messages", "daily-segments", "monthly-segments"} {
+		quotaFlags[n] = fs.String(n, "", "quota: a whole number, or none")
+	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return usageError{err.Error()}
 	}
@@ -177,6 +210,15 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 			return tenancy.ID{}, usageError{"--tenant is required"}
 		}
 		return tenancy.ParseID(*tenantFlag)
+	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if strings.HasPrefix(cmd, "rate-limit ") || strings.HasPrefix(cmd, "quota ") || cmd == "usage show" {
+		id, err := tenantID()
+		if err != nil {
+			return err
+		}
+		return c.limits(ctx, cmd, id, limitArgs{keyID: *keyID, operation: *operation, rate: *rate, capacity: *capacity, set: set, quota: quotaFlags})
 	}
 
 	switch cmd {
@@ -337,6 +379,135 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 
 // createPortalUser creates a portal user with a generated password (printed once) or a password read
 // from standard input.
+type limitArgs struct {
+	keyID, operation string
+	rate, capacity   int
+	set              map[string]bool
+	quota            map[string]*string
+}
+
+// limits runs the rate-limit, quota and usage commands.
+func (c *cli) limits(ctx context.Context, cmd string, tenantID tenancy.ID, a limitArgs) error {
+	var key *[16]byte
+	if a.keyID != "" {
+		kid, err := apikey.ParseKeyID(a.keyID)
+		if err != nil {
+			return err
+		}
+		key = &kid
+	}
+	op := ratelimit.Operation(a.operation)
+	scope := "organization"
+	if key != nil {
+		scope = "api key " + a.keyID
+	}
+	switch cmd {
+	case "rate-limit show":
+		p, err := c.rates.Policies(ctx, tenantID, key)
+		if err != nil {
+			return err
+		}
+		for _, o := range ratelimit.Operations {
+			source := "default"
+			if p[o].Override {
+				source = "override"
+			}
+			say(c.out, "%s\t%s\t%d/s\tcapacity %d\t%s\n", scope, o, p[o].RequestsPerSecond, p[o].Capacity, source)
+		}
+		return nil
+	case "rate-limit set", "rate-limit reset":
+		if !op.Valid() {
+			return usageError{"--operation must be submit or read"}
+		}
+		var changed bool
+		var err error
+		if cmd == "rate-limit set" {
+			if !a.set["rate"] || !a.set["capacity"] {
+				return usageError{"--rate and --capacity are required"}
+			}
+			changed, err = c.rates.SetPolicy(ctx, tenantID, key, op, ratelimit.Policy{RequestsPerSecond: a.rate, Capacity: a.capacity}, smsctlName)
+		} else {
+			changed, err = c.rates.ResetPolicy(ctx, tenantID, key, op, smsctlName)
+		}
+		if err != nil {
+			return err
+		}
+		if !changed {
+			say(c.out, "%s %s rate limit unchanged\n", scope, op)
+			return nil
+		}
+		say(c.out, "%s %s rate limit updated\n", scope, op)
+		return nil
+	case "quota show":
+		q, err := c.usage.Quota(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		printQuota(c.out, q)
+		return nil
+	case "quota set":
+		change, n := usage.QuotaChange{}, 0
+		for name, field := range map[string]*usage.Change{
+			"daily-messages": &change.DailyMessages, "monthly-messages": &change.MonthlyMessages,
+			"daily-segments": &change.DailySegments, "monthly-segments": &change.MonthlySegments,
+		} {
+			if !a.set[name] {
+				continue
+			}
+			n++
+			v := strings.TrimSpace(*a.quota[name])
+			if v == "none" {
+				*field = usage.Change{Set: true}
+				continue
+			}
+			i, err := strconv.ParseInt(v, 10, 64)
+			if err != nil {
+				return usageError{"--" + name + " must be a whole number or none"}
+			}
+			*field = usage.Change{Set: true, Value: &i}
+		}
+		if n == 0 {
+			return usageError{"name at least one quota to set"}
+		}
+		q, changed, err := c.usage.UpdateQuota(ctx, tenantID, change, smsctlName)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			sayln(c.out, "quotas unchanged")
+		} else {
+			sayln(c.out, "quotas updated")
+		}
+		printQuota(c.out, q)
+		return nil
+	case "usage show":
+		sum, err := c.usage.Summary(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		say(c.out, "today (%s, %s)\t%d messages\t%d segments\n", sum.Today.Start.Format(time.DateOnly), usage.TimeZone, sum.Today.Messages, sum.Today.Segments)
+		say(c.out, "this month (%s)\t%d messages\t%d segments\n", sum.ThisMonth.Start.Format("2006-01"), sum.ThisMonth.Messages, sum.ThisMonth.Segments)
+		for _, q := range sum.Quotas {
+			say(c.out, "quota %s per %s\t%d of %d\n", q.Metric, q.Period, q.Used, q.Value)
+		}
+		return nil
+	}
+	return usageError{"unknown command " + cmd}
+}
+
+func printQuota(w io.Writer, q usage.Quota) {
+	for _, f := range []struct {
+		name string
+		v    *int64
+	}{{"daily messages", q.DailyMessages}, {"monthly messages", q.MonthlyMessages}, {"daily segments", q.DailySegments}, {"monthly segments", q.MonthlySegments}} {
+		v := "none"
+		if f.v != nil {
+			v = strconv.FormatInt(*f.v, 10)
+		}
+		say(w, "%s\t%s\n", f.name, v)
+	}
+}
+
 func (c *cli) createPortalUser(ctx context.Context, tenantID tenancy.ID, email string, role portal.Role, fromStdin bool) error {
 	var password string
 	if fromStdin {

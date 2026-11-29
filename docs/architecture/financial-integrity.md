@@ -82,6 +82,10 @@ so the estimate the customer sees and the actual charge cannot diverge through d
 
 - Segments are computed by **one shared segmentation function** (encoding detection, GSM-7
   extended characters, UCS-2, concatenation overhead) used for estimate, reservation, usage records and charge.
+  *Phase 4 Group 7 (decision log §24):* operational usage records (`message_usage`) and Asia/Manila day and month
+  counters of accepted messages and segments exist, using the message's own segment count from that function. They
+  are metering, not a ledger: no amount, rate or charge, no reservation or settlement, and nothing is refunded or
+  reversed when a message later fails. A future ledger must decide its own events (D-080) and reconcile with them.
 - **Billing basis (EX-9 review, 2026-11-26, [decision log §17](../engineering/decision-log.md#17-owner-decisions--business-decisions-review-phase-2-ex-9-2026-11-26)):** clients are
   charged **per message** (partner-approved direction). The billable quantity of a message equal to its
   **segment count**, the charge on provider acceptance and the **PHP** balance are **owner proposals pending

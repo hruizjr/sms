@@ -33,6 +33,9 @@ export type AuditEventList = Schemas['AuditEventList'];
 export type AuditAction = Schemas['AuditAction'];
 export type AuditOutcome = Schemas['AuditOutcome'];
 export type AuditParty = Schemas['AuditParty'];
+export type UsageSummary = Schemas['UsageSummary'];
+export type UsagePeriod = Schemas['UsagePeriod'];
+export type UsageQuota = Schemas['UsageQuota'];
 export type Problem = Schemas['Problem'];
 export type FieldError = Schemas['FieldError'];
 
@@ -94,6 +97,7 @@ export type ApiClient = {
   createApiKey(request: ApiKeyCreateRequest): Promise<ApiKeyCreated>;
   revokeApiKey(id: string): Promise<ApiKey>;
   listAuditEvents(params?: AuditEventQuery): Promise<AuditEventList>;
+  getUsage(): Promise<UsageSummary>;
 };
 
 /** Filters and paging of the audit log; times are RFC 3339 (UTC). */
@@ -227,6 +231,9 @@ export function createApiClient({
       if (params.occurredBefore !== undefined) query.set('occurred_before', params.occurredBefore);
       const suffix = query.size > 0 ? `?${query.toString()}` : '';
       return (await request('GET', `/audit-events${suffix}`)).data as AuditEventList;
+    },
+    async getUsage() {
+      return (await request('GET', '/usage')).data as UsageSummary;
     },
   };
 }

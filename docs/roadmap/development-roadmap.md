@@ -200,7 +200,11 @@ credentials, network connectivity (VPN/IP allowlisting).
   baseline §9.1, and the monitoring not yet implemented there added (S-13, G6-23).
 - [ ] Platform administration audit (tenant creation, activation, suspension, reactivation; operator attribution)
   designed and implemented (S-14, G6-25).
-- [ ] Rate limits of the public API per tenant and API key (security baseline §7).
+- [x] Rate limits of the public API per organization and API key, organization usage quotas and durable usage
+  metering (Phase 4 Group 7, decision log §24; development defaults).
+- [ ] The public API limit defaults reviewed against measured traffic and telco throughput, per-organization row
+  contention measured on the production database, usage-record retention decided, and accepted usage reconciled
+  with telco records before production traffic (S-15, PG-3).
 
 ### Phase 10 — Controlled pilot
 **Acceptance criteria:**

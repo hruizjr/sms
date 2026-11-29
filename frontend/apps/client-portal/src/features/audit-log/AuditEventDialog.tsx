@@ -8,6 +8,9 @@ import {
   dedupIntervalText,
   eventTitle,
   outcomeBadge,
+  quotaText,
+  ratePolicyText,
+  rateLimitSubject,
   reasonText,
   targetText,
 } from './events';
@@ -96,6 +99,27 @@ function EventDetails({ event }: { event: AuditEvent }) {
         <DescriptionItem term="Repeats">
           Repeated refusals of this user and action within{' '}
           {dedupIntervalText(details.dedup_interval_seconds)} are recorded once.
+        </DescriptionItem>
+      )}
+      {details.rate_limit !== undefined && (
+        <DescriptionItem term="Rate limit">
+          <span className="block">{rateLimitSubject(event)}</span>
+          <span className="block">Now: {ratePolicyText(details.rate_limit)}</span>
+          {details.previous_rate_limit !== undefined && (
+            <span className="block text-text-muted">
+              Before: {ratePolicyText(details.previous_rate_limit)}
+            </span>
+          )}
+        </DescriptionItem>
+      )}
+      {details.quota !== undefined && (
+        <DescriptionItem term="Quotas">
+          <span className="block">Now: {quotaText(details.quota)}</span>
+          {details.previous_quota !== undefined && (
+            <span className="block text-text-muted">
+              Before: {quotaText(details.previous_quota)}
+            </span>
+          )}
         </DescriptionItem>
       )}
       {details.locked_until !== undefined && (

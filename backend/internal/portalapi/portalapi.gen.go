@@ -62,6 +62,9 @@ const (
 	AuditActionPortalUserCreate         AuditAction = "portal_user.create"
 	AuditActionPortalUserSessionsRevoke AuditAction = "portal_user.sessions_revoke"
 	AuditActionPortalUserUnlock         AuditAction = "portal_user.unlock"
+	AuditActionQuotaUpdate              AuditAction = "quota.update"
+	AuditActionRateLimitReset           AuditAction = "rate_limit.reset"
+	AuditActionRateLimitUpdate          AuditAction = "rate_limit.update"
 	AuditActionSenderIdApprove          AuditAction = "sender_id.approve"
 )
 
@@ -88,7 +91,49 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionPortalUserUnlock:
 		return true
+	case AuditActionQuotaUpdate:
+		return true
+	case AuditActionRateLimitReset:
+		return true
+	case AuditActionRateLimitUpdate:
+		return true
 	case AuditActionSenderIdApprove:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditDetailsRateLimitOperation.
+const (
+	Read   AuditDetailsRateLimitOperation = "read"
+	Submit AuditDetailsRateLimitOperation = "submit"
+)
+
+// Valid indicates whether the value is a known member of the AuditDetailsRateLimitOperation enum.
+func (e AuditDetailsRateLimitOperation) Valid() bool {
+	switch e {
+	case Read:
+		return true
+	case Submit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditDetailsRateLimitScope.
+const (
+	AuditDetailsRateLimitScopeApiKey       AuditDetailsRateLimitScope = "api_key"
+	AuditDetailsRateLimitScopeOrganization AuditDetailsRateLimitScope = "organization"
+)
+
+// Valid indicates whether the value is a known member of the AuditDetailsRateLimitScope enum.
+func (e AuditDetailsRateLimitScope) Valid() bool {
+	switch e {
+	case AuditDetailsRateLimitScopeApiKey:
+		return true
+	case AuditDetailsRateLimitScopeOrganization:
 		return true
 	default:
 		return false
@@ -206,6 +251,7 @@ const (
 	PermissionAuditLogRead  Permission = "audit_log:read"
 	PermissionMessagesRead  Permission = "messages:read"
 	PermissionMessagesSend  Permission = "messages:send"
+	PermissionUsageRead     Permission = "usage:read"
 )
 
 // Valid indicates whether the value is a known member of the Permission enum.
@@ -218,6 +264,8 @@ func (e Permission) Valid() bool {
 	case PermissionMessagesRead:
 		return true
 	case PermissionMessagesSend:
+		return true
+	case PermissionUsageRead:
 		return true
 	default:
 		return false
@@ -260,6 +308,57 @@ func (e StatusCategory) Valid() bool {
 	case InProgress:
 		return true
 	case Uncertain:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UsageQuotaMetric.
+const (
+	Messages UsageQuotaMetric = "messages"
+	Segments UsageQuotaMetric = "segments"
+)
+
+// Valid indicates whether the value is a known member of the UsageQuotaMetric enum.
+func (e UsageQuotaMetric) Valid() bool {
+	switch e {
+	case Messages:
+		return true
+	case Segments:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UsageQuotaPeriod.
+const (
+	Day   UsageQuotaPeriod = "day"
+	Month UsageQuotaPeriod = "month"
+)
+
+// Valid indicates whether the value is a known member of the UsageQuotaPeriod enum.
+func (e UsageQuotaPeriod) Valid() bool {
+	switch e {
+	case Day:
+		return true
+	case Month:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UsageSummaryTimeZone.
+const (
+	AsiaManila UsageSummaryTimeZone = "Asia/Manila"
+)
+
+// Valid indicates whether the value is a known member of the UsageSummaryTimeZone enum.
+func (e UsageSummaryTimeZone) Valid() bool {
+	switch e {
+	case AsiaManila:
 		return true
 	default:
 		return false
@@ -336,8 +435,11 @@ type ApiKeyScope string
 // `api_key.revoke`, `api_key.list` (recorded only when refused), `audit_log.list` (recorded only
 // when refused), and, performed by the platform's administration tool, `portal_user.create`,
 // `portal_user.unlock` (the account lockout was cleared), `portal_user.sessions_revoke` (the
-// user's sessions were ended) and `sender_id.approve` (a sender ID was approved for the
-// organization; `details.sender_id` names it).
+// user's sessions were ended), `sender_id.approve` (a sender ID was approved for the
+// organization; `details.sender_id` names it), `rate_limit.update` and `rate_limit.reset` (the
+// organization's or an API key's request-rate policy was set, or returned to the default; the
+// target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
+// changed).
 type AuditAction string
 
 // AuditDetails Structured, non-secret details. Only the fields that apply are present.
@@ -352,6 +454,24 @@ type AuditDetails struct {
 
 	// LockedUntil When the account lock ends.
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
+
+	// PreviousQuota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
+	PreviousQuota *AuditQuota `json:"previous_quota,omitempty"`
+
+	// PreviousRateLimit A request-rate policy (after or before a `rate_limit.*` change).
+	PreviousRateLimit *AuditRatePolicy `json:"previous_rate_limit,omitempty"`
+
+	// Quota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
+	Quota *AuditQuota `json:"quota,omitempty"`
+
+	// RateLimit A request-rate policy (after or before a `rate_limit.*` change).
+	RateLimit *AuditRatePolicy `json:"rate_limit,omitempty"`
+
+	// RateLimitOperation The operation of the changed policy (`rate_limit.*` only).
+	RateLimitOperation *AuditDetailsRateLimitOperation `json:"rate_limit_operation,omitempty"`
+
+	// RateLimitScope Whose request-rate policy changed (`rate_limit.*` only).
+	RateLimitScope *AuditDetailsRateLimitScope `json:"rate_limit_scope,omitempty"`
 
 	// Reason Why the action failed, was refused or locked the account: `invalid_password`,
 	// `account_locked`, `organization_not_active`, `insufficient_role` or `too_many_attempts`.
@@ -370,6 +490,12 @@ type AuditDetails struct {
 	Via *string `json:"via,omitempty"`
 }
 
+// AuditDetailsRateLimitOperation The operation of the changed policy (`rate_limit.*` only).
+type AuditDetailsRateLimitOperation string
+
+// AuditDetailsRateLimitScope Whose request-rate policy changed (`rate_limit.*` only).
+type AuditDetailsRateLimitScope string
+
 // AuditEvent One security event of the organization. Never contains passwords, session tokens, API keys or
 // their hashes, authorization headers or message text.
 type AuditEvent struct {
@@ -378,8 +504,11 @@ type AuditEvent struct {
 	// `api_key.revoke`, `api_key.list` (recorded only when refused), `audit_log.list` (recorded only
 	// when refused), and, performed by the platform's administration tool, `portal_user.create`,
 	// `portal_user.unlock` (the account lockout was cleared), `portal_user.sessions_revoke` (the
-	// user's sessions were ended) and `sender_id.approve` (a sender ID was approved for the
-	// organization; `details.sender_id` names it).
+	// user's sessions were ended), `sender_id.approve` (a sender ID was approved for the
+	// organization; `details.sender_id` names it), `rate_limit.update` and `rate_limit.reset` (the
+	// organization's or an API key's request-rate policy was set, or returned to the default; the
+	// target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
+	// changed).
 	Action AuditAction `json:"action"`
 
 	// Actor The actor or target of an event.
@@ -438,6 +567,31 @@ type AuditParty struct {
 // AuditPartyType Actor: `portal_user`, `anonymous` (not signed in) or `system` (the platform, or its local
 // administration tool). Target: `portal_user`, `portal_session` or `api_key`.
 type AuditPartyType string
+
+// AuditQuota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
+type AuditQuota struct {
+	// DailyMessages A quota, or `null` for no quota.
+	DailyMessages *QuotaValue `json:"daily_messages"`
+
+	// DailySegments A quota, or `null` for no quota.
+	DailySegments *QuotaValue `json:"daily_segments"`
+
+	// MonthlyMessages A quota, or `null` for no quota.
+	MonthlyMessages *QuotaValue `json:"monthly_messages"`
+
+	// MonthlySegments A quota, or `null` for no quota.
+	MonthlySegments *QuotaValue `json:"monthly_segments"`
+}
+
+// AuditRatePolicy A request-rate policy (after or before a `rate_limit.*` change).
+type AuditRatePolicy struct {
+	// Capacity The bucket's capacity (the requests a full bucket allows at once).
+	Capacity int `json:"capacity"`
+
+	// Default True for the platform's default policy, false for a policy set for this organization or key.
+	Default           bool `json:"default"`
+	RequestsPerSecond int  `json:"requests_per_second"`
+}
 
 // Encoding Encoding chosen by the platform from the message text.
 type Encoding string
@@ -593,6 +747,15 @@ type Problem struct {
 	// Errors Field-level validation errors (`validation-error` only).
 	Errors *[]FieldError `json:"errors,omitempty"`
 
+	// Reason Machine-readable reason (`quota-exceeded` only; ignore unknown values):
+	//
+	// - `quota_exhausted` — the usage already counted in the current period leaves no room for this
+	//   message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
+	// - `message_exceeds_quota` — the message alone is larger than a quota (for example more
+	//   segments than a daily segment quota), so it can never be accepted under the current quotas;
+	//   there is no `Retry-After`.
+	Reason *string `json:"reason,omitempty"`
+
 	// RequestId The request identifier.
 	RequestId *string `json:"request_id,omitempty"`
 
@@ -605,6 +768,9 @@ type Problem struct {
 	// Type Problem type URI. Compare it, not `title` or `detail`.
 	Type string `json:"type"`
 }
+
+// QuotaValue A quota, or `null` for no quota.
+type QuotaValue = int64
 
 // Role Client portal role (MVP-03). `owner` and `sender` may read and send messages; `viewer` may only
 // read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log. User
@@ -681,6 +847,55 @@ type StatusReason struct {
 	Description string `json:"description"`
 }
 
+// UsagePeriod Accepted messages and segments of one Asia/Manila calendar day or month.
+type UsagePeriod struct {
+	AcceptedMessages int64 `json:"accepted_messages"`
+	AcceptedSegments int64 `json:"accepted_segments"`
+
+	// PeriodStart The day, or the first day of the month (Asia/Manila calendar).
+	PeriodStart openapi_types.Date `json:"period_start"`
+}
+
+// UsageQuota One configured quota and the usage counted against it in its current period.
+type UsageQuota struct {
+	Limit  int64            `json:"limit"`
+	Metric UsageQuotaMetric `json:"metric"`
+	Period UsageQuotaPeriod `json:"period"`
+
+	// Used Accepted in the current period; can exceed `limit` if the quota was lowered during the period.
+	Used int64 `json:"used"`
+}
+
+// UsageQuotaMetric defines model for UsageQuota.Metric.
+type UsageQuotaMetric string
+
+// UsageQuotaPeriod defines model for UsageQuota.Period.
+type UsageQuotaPeriod string
+
+// UsageSummary defines model for UsageSummary.
+type UsageSummary struct {
+	// Days The last 31 days, oldest first.
+	Days []UsagePeriod `json:"days"`
+
+	// Months The last 12 months, oldest first.
+	Months []UsagePeriod `json:"months"`
+
+	// Quotas The configured quotas; empty when the organization has none (the default).
+	Quotas []UsageQuota `json:"quotas"`
+
+	// ThisMonth Accepted messages and segments of one Asia/Manila calendar day or month.
+	ThisMonth UsagePeriod `json:"this_month"`
+
+	// TimeZone The time zone of the calendar days and months (`Asia/Manila`).
+	TimeZone UsageSummaryTimeZone `json:"time_zone"`
+
+	// Today Accepted messages and segments of one Asia/Manila calendar day or month.
+	Today UsagePeriod `json:"today"`
+}
+
+// UsageSummaryTimeZone The time zone of the calendar days and months (`Asia/Manila`).
+type UsageSummaryTimeZone string
+
 // CsrfToken defines model for CsrfToken.
 type CsrfToken = string
 
@@ -711,6 +926,9 @@ type InternalError = Problem
 // InvalidCredentials RFC 9457 problem details; `detail` never contains internal error text.
 type InvalidCredentials = Problem
 
+// MessageCreateTooManyRequests RFC 9457 problem details; `detail` never contains internal error text.
+type MessageCreateTooManyRequests = Problem
+
 // NotFound RFC 9457 problem details; `detail` never contains internal error text.
 type NotFound = Problem
 
@@ -719,6 +937,9 @@ type PayloadTooLarge = Problem
 
 // ServiceBusy RFC 9457 problem details; `detail` never contains internal error text.
 type ServiceBusy = Problem
+
+// ServiceUnavailable RFC 9457 problem details; `detail` never contains internal error text.
+type ServiceUnavailable = Problem
 
 // TooManySignInAttempts RFC 9457 problem details; `detail` never contains internal error text.
 type TooManySignInAttempts = Problem
@@ -857,6 +1078,12 @@ type SignInParams struct {
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
+// GetUsageParams defines parameters for GetUsage.
+type GetUsageParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = ApiKeyCreateRequest
 
@@ -907,6 +1134,9 @@ type ServerInterface interface {
 	// SignIn Sign in
 	// (POST /portal/v1/session)
 	SignIn(w http.ResponseWriter, r *http.Request, params SignInParams)
+	// GetUsage Read the organization's usage
+	// (GET /portal/v1/usage)
+	GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -982,6 +1212,12 @@ func (_ Unimplemented) GetSession(w http.ResponseWriter, r *http.Request, params
 // SignIn Sign in
 // (POST /portal/v1/session)
 func (_ Unimplemented) SignIn(w http.ResponseWriter, r *http.Request, params SignInParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetUsage Read the organization's usage
+// (GET /portal/v1/usage)
+func (_ Unimplemented) GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1759,6 +1995,47 @@ func (siw *ServerInterfaceWrapper) SignIn(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// GetUsage operation middleware
+func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetUsageParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUsage(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1904,6 +2181,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/portal/v1/api-keys/{api_key_id}", wrapper.RevokeApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/usage", wrapper.GetUsage)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/portal/v1/audit-events", wrapper.ListAuditEvents)

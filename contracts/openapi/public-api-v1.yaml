@@ -5,7 +5,8 @@ info:
   summary: Client-facing REST API for submitting A2P SMS messages and reading their status.
   description: |
     **Status: draft contract (Phase 3 Group 3), implemented in Phase 4 Group 2 against the simulator provider
-    only (no real network). Rate limits, credit checks and suppression lists are not implemented yet.**
+    only (no real network). Request-rate limits, usage quotas and usage metering are implemented (Phase 4
+    Group 7); credit checks and suppression lists are not implemented yet.**
     Owner decisions recorded on 2026-11-25 are applied. Values still marked *provisional* depend on
     open owner decisions listed in `contracts/openapi/README.md` §7 and the discovery register; they may
     change before `v1` is published.
@@ -49,6 +50,36 @@ info:
     responses (including new `status` values and `status_reason.code` values), problem types, headers,
     and endpoints. Clients must ignore unknown response fields and handle unknown enum values gracefully
     (for example by treating an unknown `status` as in progress and reading `status_category`).
+
+    ## Rate limits and quotas
+
+    Three separate controls apply; they are not interchangeable.
+
+    - **Request-rate limits** (every operation). Each request is counted after it is authenticated and
+      authorized, before its body is read, against two token buckets: **your API key's** and **your
+      account's** (shared by all of your API keys, and for submissions also by the client portal). Both
+      must allow the request. `POST /v1/messages` uses the *submit* buckets; the `GET` operations use the
+      separate *read* buckets, so polling for status never uses up your sending allowance. Default
+      policies (per second, with the burst a full bucket allows): account submit 20 and burst 100, account
+      read 20 and burst 100; API key submit 10 and burst 50, API key read 10 and burst 50. Your account's
+      policies may differ. Exceeding a limit returns `429` with the problem type `rate-limited` and a
+      `Retry-After` header: the whole seconds until both buckets would accept the request. The response
+      does not say which limit was exceeded. Successful responses carry no rate-limit headers.
+    - **Usage quotas** (`POST /v1/messages` only, optional per account). Your account may have daily
+      and monthly quotas on accepted messages and on accepted SMS segments, over calendar days and months
+      in `Asia/Manila` time. No quota is configured by default. A message that would exceed a quota is
+      refused entirely with `429` and the problem type `quota-exceeded`: nothing is stored and the
+      idempotency key is not recorded. The problem's `reason` tells the two cases apart:
+      `quota_exhausted` (the usage already counted leaves no room; `Retry-After` is the seconds until
+      every exceeded quota's period has reset) and `message_exceeds_quota` (the message alone is larger
+      than a quota, for example more segments than a daily segment quota; there is no `Retry-After`,
+      because waiting cannot help).
+      Messages submitted through the client portal count towards the same quotas.
+    - **Idempotent replays** are requests too: they count against the request-rate limits, but a replay
+      of an accepted message never counts against a quota again.
+
+    Accepted messages and segments are counted at acceptance. They are operational usage, not delivered
+    messages and not charges; a message that later fails is still counted.
   contact:
     name: Platform owner (to be published)
 servers:
@@ -83,7 +114,9 @@ paths:
         exactly-once (see `submission_uncertain`).
 
         **Required permission:** `messages:send`.
-        **Rate limits:** per account and per API key; values are not yet set. Exceeding them returns `429`.
+        **Rate limits:** the *submit* buckets of the API key and the account (see *Rate limits and
+        quotas*); `429 rate-limited`. **Quotas:** the account's message and segment quotas, if any;
+        `429 quota-exceeded`.
       x-required-permission: messages:send
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -154,7 +187,7 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableMessage'
         '429':
-          $ref: '#/components/responses/RateLimited'
+          $ref: '#/components/responses/MessageCreateTooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -172,7 +205,8 @@ paths:
         messages may share one.
 
         **Required permission:** `messages:read`.
-        **Rate limits:** per account and per API key; values are not yet set.
+        **Rate limits:** the *read* buckets of the API key and the account (see *Rate limits and
+        quotas*); `429 rate-limited`. No quota applies.
       x-required-permission: messages:read
       parameters:
         - name: client_reference
@@ -257,7 +291,8 @@ paths:
         never reveals whether another account's message exists.
 
         **Required permission:** `messages:read`.
-        **Rate limits:** per account and per API key; values are not yet set.
+        **Rate limits:** the *read* buckets of the API key and the account (see *Rate limits and
+        quotas*); `429 rate-limited`. No quota applies.
       x-required-permission: messages:read
       parameters:
         - name: message_id
@@ -404,8 +439,9 @@ components:
           3. **Identical body, original completed:** the original `202` response and body are replayed,
              with `Idempotent-Replayed: true`. No second message or charge is created.
         - Requests rejected by validation (`400`, `422` other than `idempotency-key-reused`), by
-          authentication or authorization (`401`, `403`), for insufficient credit (`402`), or by rate
-          limiting (`429`) are not recorded, so you may correct the problem and retry with the same key.
+          authentication or authorization (`401`, `403`), for insufficient credit (`402`), by rate
+          limiting (`429 rate-limited`), or by a usage quota (`429 quota-exceeded`) are not recorded, so you
+          may correct the problem, or wait, and retry with the same key.
         - **Retention: seven days.** A recorded key is kept for seven days (168 hours) after the
           original request was accepted. Within that period every request with the key is handled as
           described above.
@@ -661,8 +697,62 @@ components:
                 status: 422
                 detail: The sender_id is not an approved sender ID for this account.
                 request_id: 9b2f4c1e7d3a5b6a
+    MessageCreateTooManyRequests:
+      description: |
+        The message was not accepted, and nothing was stored. Problem types:
+
+        - `rate-limited` — the request-rate limit of the API key or the account was exceeded.
+          `Retry-After` (always present) is the whole seconds until both would accept the request.
+        - `quota-exceeded` — accepting the message would exceed one of the account's usage quotas
+          (daily or monthly, messages or segments, in `Asia/Manila` calendar time). The `reason` member
+          says why:
+          - `quota_exhausted` — the usage already counted in the current period leaves no room for the
+            message. `Retry-After` (present) is the whole seconds until every exceeded quota's period has
+            reset.
+          - `message_exceeds_quota` — the message alone is larger than a quota. `Retry-After` is
+            **absent**: waiting cannot help; send a smaller message or ask for the quota to be changed.
+
+        In both cases the `Idempotency-Key` is not recorded: retry later with the same key and body.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            rateLimited:
+              summary: Request-rate limit exceeded
+              value:
+                type: https://api.example.invalid/problems/rate-limited
+                title: Too many requests
+                status: 429
+                detail: The request rate limit was exceeded. Retry after the indicated delay.
+                request_id: 9b2f4c1e7d3a5b6e
+            quotaExhausted:
+              summary: Usage quota exhausted for the current period (with Retry-After)
+              value:
+                type: https://api.example.invalid/problems/quota-exceeded
+                title: Usage quota exceeded
+                status: 429
+                detail: Accepting this message would exceed a usage quota of the account. Retry after the indicated delay.
+                reason: quota_exhausted
+                request_id: 9b2f4c1e7d3a5b6f
+            messageExceedsQuota:
+              summary: The message alone is larger than a quota (no Retry-After)
+              value:
+                type: https://api.example.invalid/problems/quota-exceeded
+                title: Usage quota exceeded
+                status: 429
+                detail: This message alone is larger than a usage quota of the account, so it cannot be accepted under the current quotas.
+                reason: message_exceeds_quota
+                request_id: 9b2f4c1e7d3a5b70
     RateLimited:
-      description: Too many requests. Wait for `Retry-After` seconds. For `POST /v1/messages`, retry with the same `Idempotency-Key`.
+      description: |
+        Too many requests (`rate-limited`): the request-rate limit of the API key or the account was
+        exceeded. `Retry-After` is the whole seconds until both would accept the request.
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
@@ -676,7 +766,7 @@ components:
             type: https://api.example.invalid/problems/rate-limited
             title: Too many requests
             status: 429
-            detail: The request rate limit was exceeded.
+            detail: The request rate limit was exceeded. Retry after the indicated delay.
             request_id: 9b2f4c1e7d3a5b6b
     InternalError:
       description: |
@@ -698,7 +788,8 @@ components:
             request_id: 9b2f4c1e7d3a5b6c
     ServiceUnavailable:
       description: |
-        The service is temporarily unavailable. Retry after `Retry-After` seconds if present; for
+        The service is temporarily unavailable, for example because the account's rate-limit or usage
+        state is under heavy concurrent use. Retry after `Retry-After` seconds if present; for
         `POST /v1/messages`, use the same `Idempotency-Key` and body.
       headers:
         Retry-After:
@@ -950,6 +1041,18 @@ components:
           type: string
           maxLength: 128
           description: The request identifier (same as the `X-Request-ID` response header).
+        reason:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          maxLength: 64
+          description: |
+            Machine-readable reason (`quota-exceeded` only; ignore unknown values):
+
+            - `quota_exhausted` — the usage already counted in the current period leaves no room for this
+              message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
+            - `message_exceeds_quota` — the message alone is larger than a quota (for example more
+              segments than a daily segment quota), so it can never be accepted under the current quotas;
+              there is no `Retry-After`.
         errors:
           type: array
           description: Field-level validation errors (`validation-error` only).

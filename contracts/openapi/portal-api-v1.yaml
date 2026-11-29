@@ -4,9 +4,10 @@ info:
   version: 0.1.0-draft
   summary: Session-authenticated API used only by the platform's own client portal.
   description: |
-    **Status: draft contract (Phase 4 Groups 3, 4 and 6), implemented against the simulator provider only
-    (no real network).** Owner decisions G3-1 to G3-6 (decision log §20, 2026-11-27), the Phase 4
-    Group 4 scope (decision log §21) and the Phase 4 Group 6 scope (decision log §23) apply.
+    **Status: draft contract (Phase 4 Groups 3, 4, 6 and 7), implemented against the simulator provider
+    only (no real network).** Owner decisions G3-1 to G3-6 (decision log §20, 2026-11-27), the Phase 4
+    Group 4 scope (decision log §21), the Phase 4 Group 6 scope (decision log §23) and the Phase 4
+    Group 7 scope (decision log §24) apply.
 
     This API serves the platform's own browser application (the client portal). It is **not** a
     developer API: integrations use the public API (`public-api-v1.yaml`) with API keys. The two are
@@ -45,6 +46,19 @@ info:
     in `public-api-v1.yaml` and `contracts/openapi/README.md`. A portal message and a public API message
     are the same kind of record. A `202` means only that the platform accepted and stored the message;
     the platform never promises exactly-once SMS delivery.
+
+    A portal submission counts against the organization's **submit** request-rate limit, the same one its
+    public API keys share (but against no API key's limit), and against the organization's usage
+    quotas, if any. Beyond them it answers `429` with the problem type `rate-limited` or
+    `quota-exceeded`, with the same `Retry-After` and `reason` semantics as the public API. Portal reads are not
+    rate-limited by the public API limits.
+
+    ## Usage
+
+    Every user of the organization can read its usage (`usage:read`): the messages and SMS segments the
+    platform **accepted** per `Asia/Manila` calendar day and month, and the configured quotas with their
+    use. Accepted is not delivered, and usage is not a charge: no prices, balances or costs are part of
+    this API.
 
     ## API keys
 
@@ -92,6 +106,8 @@ tags:
     description: Manage the organization's API keys for the public API (owners only).
   - name: Audit log
     description: Read the organization's security audit log (owners only).
+  - name: Usage
+    description: Read the organization's accepted-message usage and quotas (all roles).
 security:
   - portal_session: []
 paths:
@@ -271,7 +287,8 @@ paths:
         Accepts one SMS to one recipient (D-089: one recipient per portal send) through the same
         messaging engine as `POST /v1/messages`, with the same idempotency rules (ADR-0018): the portal
         generates one `Idempotency-Key` per intended send and reuses it on retries, so a repeated click
-        or a network retry cannot create a second message. Requires `messages:send`.
+        or a network retry cannot create a second message. Requires `messages:send`. Counts against the
+        organization's submit request-rate limit and usage quotas (see Messages).
       x-required-permission: messages:send
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -309,8 +326,12 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           $ref: '#/components/responses/UnprocessableMessage'
+        '429':
+          $ref: '#/components/responses/MessageCreateTooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     get:
       tags: [Messages]
       operationId: listMessages
@@ -498,6 +519,37 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /portal/v1/usage:
+    get:
+      tags: [Usage]
+      operationId: getUsage
+      summary: Read the organization's usage
+      description: |
+        Accepted messages and accepted SMS segments of the organization for today, this month, the last
+        31 days and the last 12 months (`Asia/Manila` calendar days and months, oldest first, the current
+        one last; a period without accepted messages has zero totals), and the organization's configured
+        quotas with the usage counted against each in its current period. Only the caller's organization
+        is ever returned. Usage counts messages at acceptance: a message that later fails is still
+        counted, and nothing here is a delivery statistic or a charge. Requires `usage:read` (all roles).
+      x-required-permission: usage:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The organization's usage.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageSummary'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
   /portal/v1/audit-events:
@@ -829,6 +881,74 @@ components:
             status: 500
             detail: An unexpected error occurred.
             request_id: 9b2f4c1e7d3a5b69
+    MessageCreateTooManyRequests:
+      description: |
+        The message was not accepted, and nothing was stored. Problem types:
+
+        - `rate-limited` — the organization's submission rate limit (shared with its API keys) was
+          exceeded. `Retry-After` (always present) is the whole seconds until it would accept the request.
+        - `quota-exceeded` — accepting the message would exceed one of the organization's usage quotas.
+          The `reason` member says why: `quota_exhausted` (the usage already counted leaves no room;
+          `Retry-After` is the whole seconds until every exceeded quota's period has reset) or
+          `message_exceeds_quota` (the message alone is larger than a quota; `Retry-After` is **absent**,
+          because waiting cannot help).
+
+        The `Idempotency-Key` is not recorded: a later retry with the same key and body is processed anew.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            rateLimited:
+              summary: Submission rate limit exceeded
+              value:
+                type: https://api.example.invalid/problems/rate-limited
+                title: Too many requests
+                status: 429
+                detail: The request rate limit was exceeded. Retry after the indicated delay.
+                request_id: 9b2f4c1e7d3a5b6c
+            quotaExhausted:
+              summary: Usage quota exhausted for the current period (with Retry-After)
+              value:
+                type: https://api.example.invalid/problems/quota-exceeded
+                title: Usage quota exceeded
+                status: 429
+                detail: Accepting this message would exceed a usage quota of the organization. Retry after the indicated delay.
+                reason: quota_exhausted
+                request_id: 9b2f4c1e7d3a5b6d
+            messageExceedsQuota:
+              summary: The message alone is larger than a quota (no Retry-After)
+              value:
+                type: https://api.example.invalid/problems/quota-exceeded
+                title: Usage quota exceeded
+                status: 429
+                detail: This message alone is larger than a usage quota of the organization, so it cannot be accepted under the current quotas.
+                reason: message_exceeds_quota
+                request_id: 9b2f4c1e7d3a5b71
+    ServiceUnavailable:
+      description: |
+        The organization's rate-limit or usage state is under heavy concurrent use (`service-unavailable`).
+        Nothing was stored. Retry after `Retry-After` seconds with the same `Idempotency-Key` and body.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.example.invalid/problems/service-unavailable
+            title: Service unavailable
+            status: 503
+            detail: The service is temporarily unavailable. Retry after the indicated delay.
+            request_id: 9b2f4c1e7d3a5b6e
     ServiceBusy:
       description: |
         The server's password-checking capacity is exhausted (`service-busy`). The password was not
@@ -875,7 +995,7 @@ components:
     Permission:
       type: string
       description: A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
-      enum: ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read']
+      enum: ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read']
     Session:
       type: object
       required: [user, organization, permissions, csrf_token, expires_at, idle_expires_at]
@@ -1204,8 +1324,11 @@ components:
         `api_key.revoke`, `api_key.list` (recorded only when refused), `audit_log.list` (recorded only
         when refused), and, performed by the platform's administration tool, `portal_user.create`,
         `portal_user.unlock` (the account lockout was cleared), `portal_user.sessions_revoke` (the
-        user's sessions were ended) and `sender_id.approve` (a sender ID was approved for the
-        organization; `details.sender_id` names it).
+        user's sessions were ended), `sender_id.approve` (a sender ID was approved for the
+        organization; `details.sender_id` names it), `rate_limit.update` and `rate_limit.reset` (the
+        organization's or an API key's request-rate policy was set, or returned to the default; the
+        target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
+        changed).
       enum:
         - portal.sign_in
         - portal.sign_out
@@ -1218,6 +1341,9 @@ components:
         - portal_user.unlock
         - portal_user.sessions_revoke
         - sender_id.approve
+        - rate_limit.update
+        - rate_limit.reset
+        - quota.update
     AuditOutcome:
       type: string
       description: |
@@ -1294,6 +1420,129 @@ components:
           description: |
             Set on a refused request: further refusals of the same user and action within the same
             interval of this many seconds are not recorded again.
+        rate_limit_scope:
+          type: string
+          description: Whose request-rate policy changed (`rate_limit.*` only).
+          enum: [organization, api_key]
+        rate_limit_operation:
+          type: string
+          description: The operation of the changed policy (`rate_limit.*` only).
+          enum: [submit, read]
+        rate_limit:
+          $ref: '#/components/schemas/AuditRatePolicy'
+        previous_rate_limit:
+          $ref: '#/components/schemas/AuditRatePolicy'
+        quota:
+          $ref: '#/components/schemas/AuditQuota'
+        previous_quota:
+          $ref: '#/components/schemas/AuditQuota'
+    AuditRatePolicy:
+      type: object
+      description: A request-rate policy (after or before a `rate_limit.*` change).
+      additionalProperties: false
+      required: [requests_per_second, capacity, default]
+      properties:
+        requests_per_second:
+          type: integer
+          minimum: 1
+        capacity:
+          type: integer
+          minimum: 1
+          description: The bucket's capacity (the requests a full bucket allows at once).
+        default:
+          type: boolean
+          description: True for the platform's default policy, false for a policy set for this organization or key.
+    AuditQuota:
+      type: object
+      description: The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
+      additionalProperties: false
+      required: [daily_messages, monthly_messages, daily_segments, monthly_segments]
+      properties:
+        daily_messages:
+          $ref: '#/components/schemas/QuotaValue'
+        monthly_messages:
+          $ref: '#/components/schemas/QuotaValue'
+        daily_segments:
+          $ref: '#/components/schemas/QuotaValue'
+        monthly_segments:
+          $ref: '#/components/schemas/QuotaValue'
+    QuotaValue:
+      description: A quota, or `null` for no quota.
+      oneOf:
+        - type: integer
+          format: int64
+          minimum: 1
+        - type: 'null'
+    UsagePeriod:
+      type: object
+      description: Accepted messages and segments of one Asia/Manila calendar day or month.
+      additionalProperties: false
+      required: [period_start, accepted_messages, accepted_segments]
+      properties:
+        period_start:
+          type: string
+          format: date
+          description: The day, or the first day of the month (Asia/Manila calendar).
+        accepted_messages:
+          type: integer
+          format: int64
+          minimum: 0
+        accepted_segments:
+          type: integer
+          format: int64
+          minimum: 0
+    UsageQuota:
+      type: object
+      description: One configured quota and the usage counted against it in its current period.
+      additionalProperties: false
+      required: [metric, period, limit, used]
+      properties:
+        metric:
+          type: string
+          enum: [messages, segments]
+        period:
+          type: string
+          enum: [day, month]
+        limit:
+          type: integer
+          format: int64
+          minimum: 1
+        used:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Accepted in the current period; can exceed `limit` if the quota was lowered during the period.
+    UsageSummary:
+      type: object
+      additionalProperties: false
+      required: [time_zone, today, this_month, days, months, quotas]
+      properties:
+        time_zone:
+          type: string
+          description: The time zone of the calendar days and months (`Asia/Manila`).
+          enum: [Asia/Manila]
+        today:
+          $ref: '#/components/schemas/UsagePeriod'
+        this_month:
+          $ref: '#/components/schemas/UsagePeriod'
+        days:
+          type: array
+          description: The last 31 days, oldest first.
+          maxItems: 31
+          items:
+            $ref: '#/components/schemas/UsagePeriod'
+        months:
+          type: array
+          description: The last 12 months, oldest first.
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/UsagePeriod'
+        quotas:
+          type: array
+          description: The configured quotas; empty when the organization has none (the default).
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/UsageQuota'
     AuditEvent:
       type: object
       description: |
@@ -1377,6 +1626,18 @@ components:
           type: string
           maxLength: 128
           description: The request identifier.
+        reason:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          maxLength: 64
+          description: |
+            Machine-readable reason (`quota-exceeded` only; ignore unknown values):
+
+            - `quota_exhausted` — the usage already counted in the current period leaves no room for this
+              message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
+            - `message_exceeds_quota` — the message alone is larger than a quota (for example more
+              segments than a daily segment quota), so it can never be accepted under the current quotas;
+              there is no `Retry-After`.
         errors:
           type: array
           description: Field-level validation errors (`validation-error` only).

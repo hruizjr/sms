@@ -574,3 +574,17 @@ test('MVP-11 saved contacts/groups and MVP-12 campaign scheduling are deferred (
   assert.match(d078, /Item remains open\./);
   assert.match(d078, /Staff numbers and turnaround remain open\. \|$/);
 });
+
+test('quota-exceeded distinguishes an exhausted quota from a message larger than a quota (G7-20)', () => {
+  const reason = spec.components.schemas.Problem.properties.reason;
+  assert.equal(reason.type, 'string');
+  assert.match(reason.description, /`quota_exhausted`/);
+  assert.match(reason.description, /`message_exceeds_quota`/);
+  const tooMany = resolve(createOp().responses['429']);
+  const examples = tooMany.content['application/problem+json'].examples;
+  assert.equal(examples.quotaExhausted.value.reason, 'quota_exhausted');
+  assert.equal(examples.messageExceedsQuota.value.reason, 'message_exceeds_quota');
+  assert.equal(examples.rateLimited.value.reason, undefined);
+  assert.match(tooMany.description, /`message_exceeds_quota`[^]*`Retry-After` is\s+\*\*absent\*\*/);
+  assert.match(spec.info.description, /`message_exceeds_quota`/);
+});

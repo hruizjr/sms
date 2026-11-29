@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — pending owner review (MFA, MVP roles and API key scopes in §3 updated for owner decisions of 2026-11-26; portal sessions and passwords in §3 for decision log §20, 2026-11-27; S-3 status for §21; S-3 and S-8 for G4-7 and G4-8, 2026-11-28; §3, §7, §9 and S-8 for Phase 4 Group 6, decision log §23, 2026-11-28; §3, §7, §9, S-8 and S-12 for the Group 6 security review remediation, G6-10 to G6-20, 2026-11-28; §3, §9, §9.1, S-12, S-13 and S-14 for the final remediation, G6-21 to G6-25, 2026-11-28) | Project owner | 2026-11-28 |
+| Draft — pending owner review (MFA, MVP roles and API key scopes in §3 updated for owner decisions of 2026-11-26; portal sessions and passwords in §3 for decision log §20, 2026-11-27; S-3 status for §21; S-3 and S-8 for G4-7 and G4-8, 2026-11-28; §3, §7, §9 and S-8 for Phase 4 Group 6, decision log §23, 2026-11-28; §3, §7, §9, S-8 and S-12 for the Group 6 security review remediation, G6-10 to G6-20, 2026-11-28; §3, §9, §9.1, S-12, S-13 and S-14 for the final remediation, G6-21 to G6-25, 2026-11-28; §7, S-12 and S-15 for the Group 7 owner decisions G7-20, G7-26 and G7-27, 2026-11-28) | Project owner | 2026-11-28 |
 
 This baseline sets the minimum security principles for all work. It is **not** a complete security
 program; §11 lists the security engineering still required. Nothing here is legal advice.
@@ -160,10 +160,20 @@ program; §11 lists the security engineering still required. Nothing here is leg
 - Request size limits, timeouts, and pagination limits.
 - Rate limiting per IP, per user, per tenant, per API key; stricter limits on authentication endpoints. *Status:*
   portal sign-in is limited per source in layers (failed-attempt budgets per IPv4 address, IPv6 /64 and /48; an
-  all-attempt token bucket; bounded password hashing — Phase 4 Group 6, G6-11, G6-12); per-user, per-tenant and
-  per-key limits of the public API are not implemented yet. Edge rate limiting or a WAF in front of the API is a
-  production gate (S-12): the application limits do not stop an attacker controlling many networks, and a
-  distributed flood can still make sign-in busy (`503`).
+  all-attempt token bucket; bounded password hashing — Phase 4 Group 6, G6-11, G6-12). The public API is limited per
+  organization and per API key (Phase 4 Group 7, decision log §24): separate submit and read token buckets in
+  PostgreSQL (organization 20 per second, capacity 100; key 10 per second, capacity 50; development defaults),
+  checked after authentication and authorization and before the request body is read; both buckets must allow a
+  request and are taken atomically; portal submissions share the organization's submit bucket; `429 rate-limited`
+  with `Retry-After`. Optional organization usage quotas (accepted messages and segments, daily and monthly,
+  `Asia/Manila`) refuse a message that would exceed them (`429 quota-exceeded`, with the `reason` `quota_exhausted`
+  and `Retry-After`, or `message_exceeds_quota` without it, G7-20). Unauthenticated requests (a missing, invalid or
+  unknown key) are not rate-limited by the application (owner decision G7-26 for this development group): each costs
+  one key lookup and is refused with `401`; edge rate limiting or a WAF must bound them (S-12), and the API origin must
+  not be publicly reachable in any way that bypasses those edge controls. Edge rate limiting or a WAF in front of the API is a production gate (S-12):
+  the application limits do not stop an attacker controlling many networks, and a distributed flood can still make
+  sign-in busy (`503`). Reviewing the API limit defaults and the quota capacity against measured production traffic
+  is gate S-15.
 - File imports: size and row limits, type checking, processing in background with progress, no execution
   of content; exported CSV/Excel cells sanitized against formula injection.
 - Outbound webhooks: HMAC signatures with timestamps (replay protection), URL validation against private,
@@ -207,7 +217,10 @@ program; §11 lists the security engineering still required. Nothing here is leg
   recorded as system actions. Sender ID approvals (`smsctl sender-id approve`, `bootstrap`) are recorded as
   `sender_id.approve` in the organization's log, in the same transaction as the approval (a repeated approval changes
   and records nothing). Each record holds the fields above except before/after values (no audited action changes a
-  value yet). The external immutable export (S-8) and the retention period (S-4) remain open; platform-wide events
+  value yet). Changes of request-rate policies (`rate_limit.update`, `rate_limit.reset`, with the organization's or
+  the API key's policy before and after) and of usage quotas (`quota.update`, with the quotas before and after) by
+  `smsctl` are recorded in the organization's log in the same transaction as the change (Phase 4 Group 7, G7-14). The
+  external immutable export (S-8) and the retention period (S-4) remain open; platform-wide events
   stay readable only by database administrators until an approved internal function exists.
 - *Limitations of system actions:* `smsctl` actions are recorded with the actor `system` and `via: smsctl`. The tool
   has no operator identity, so the record does not say which person acted. **Not audited:** `smsctl` tenant creation,
@@ -234,6 +247,10 @@ they are alert conditions, not rate limits.
 | Password-hashing `503` | `sms_http_requests_total{route=~"/portal/v1/session\|/portal/v1/api-keys",code="503"}` | Any for 5 min (warning); more than 10 % of sign-in requests for 10 min (critical): the hashing queue is saturated |
 | Effect on the messages API | `sms_http_request_duration_seconds{route=~"/v1/messages.*"}` | p99 above the agreed service level (to be set) for 10 min, especially during sign-in floods |
 | Audit-write failure, same transaction | `sms_http_requests_total{code="500"}` on the audited portal routes. When an event cannot be written, the change is rolled back and the request fails | Any sustained `500`. Confirm through the error log |
+| Public API rate-limit refusals (Group 7) | `sms_api_limits_rate_limit_refusals_total{operation,channel,layer}` (layer `organization`, `api_key` or `both`; never shown to clients) | No fixed alert; graph per operation. A sustained rise means a client over its limit (contact it) or limits too low for real traffic (S-15) |
+| Quota refusals (Group 7) | `sms_api_limits_quota_refusals_total{channel}` | Any increase is worth a look: an organization reached a configured quota |
+| Rate-limit or usage contention `503` | `sms_http_requests_total{route=~"/v1/messages.*\|/portal/v1/messages",code="503"}` (a bucket or counter row stayed locked over its lock timeout) | Any for 5 min: one organization's traffic is serialized on its rows beyond what the database sustains (S-15) |
+| Bucket and counter cleanup (Group 7) | `sms_api_limits_cleanup_last_success_timestamp_seconds{component}`, `_runs_total{component,result}`, `_incomplete_runs_total{component}`, `_duration_seconds{component}`, `_deleted_rows_total{table}` (components `rate_limit_buckets`, `usage_counters`) | `time() - ..._last_success_timestamp_seconds > 1200` (four 5-minute cycles missed); any `incomplete` increase |
 
 **Monitoring not implemented yet** (no metric exists):
 
@@ -268,6 +285,7 @@ they are alert conditions, not rate limits.
 | S-9 | Incident response and breach notification runbooks | Before production |
 | S-10 | Independent penetration test | Before production launch |
 | S-11 | Telco-specific security requirements (from telco checklist) | When telco specs received |
-| S-12 | Sign-in abuse controls at the edge, and production capacity measurements (G6-11, G6-12, G6-15, G6-24) | Before production (and edge limits before any public deployment): edge rate limiting or WAF in front of the API; the real `TRUSTED_PROXIES` of the hosting (D-145); Argon2 throughput, and the hashing concurrency, queue and wait, measured on the production hardware; database-pool contention tested during sign-in floods (effect on `/v1/messages`); the sign-in limit defaults reviewed against measured traffic (carrier-grade NAT); an evaluation of an aggregate all-attempt limit per IPv6 /48; an evaluation of fair or per-source hashing admission, so one source cannot monopolize the queue (valid-account sign-ins refund their failure slots, §3). No new threshold without a measured rationale and owner approval |
+| S-12 | Sign-in abuse controls at the edge, and production capacity measurements (G6-11, G6-12, G6-15, G6-24, G7-26) | Before production (and edge limits before any public deployment): edge rate limiting or WAF in front of the API, also bounding unauthenticated public API requests (missing or invalid API keys), which the application does not rate-limit; no public route to the API origin that bypasses the edge controls (direct origin address or port, an unprotected hostname); the real `TRUSTED_PROXIES` of the hosting (D-145); Argon2 throughput, and the hashing concurrency, queue and wait, measured on the production hardware; database-pool contention tested during sign-in floods (effect on `/v1/messages`); the sign-in limit defaults reviewed against measured traffic (carrier-grade NAT); an evaluation of an aggregate all-attempt limit per IPv6 /48; an evaluation of fair or per-source hashing admission, so one source cannot monopolize the queue (valid-account sign-ins refund their failure slots, §3). No new threshold without a measured rationale and owner approval |
 | S-13 | Production monitoring and alerting of the security controls (§9.1; G6-23) | Before production: collect the implemented metrics and configure the alerts of §9.1; implement the missing monitoring there (audit-write failure counter, hashing queue gauges, rate-limit table growth, database pool statistics) |
+| S-15 | Public API limits and usage quotas in production (Phase 4 Group 7, decision log §24) | Before production: the request-rate defaults (organization 20/s and 100, key 10/s and 50, submit and read) reviewed against measured customer traffic and the contracted telco throughput (D-101), with no new value without a measured rationale and owner approval; the per-organization serialization on the bucket and counter rows measured on the production database (the development measurement, with its rate-limit configuration, is G7-27: it is not production capacity); commercial quota policy (plans, defaults, notifications) decided with partner approval if quotas become part of the product; the retention period of usage records (S-4); reconciliation of accepted usage against actual telco records before production traffic (PG-3); per-operator attribution of policy changes (S-14); monitoring of §9.1 |
 | S-14 | Platform administration audit (G6-25) | Before admin features, and before production in any case: an audit design for platform-level administration, recording tenant creation, activation, suspension and reactivation (today unaudited `smsctl` commands). Its records cannot live in a tenant's log, and need a writer role and a reader policy (D-021); actions must be attributed to authenticated operators (MFA-protected internal admin accounts, D-021) instead of the `system` actor. Owner: the admin portal / platform administration group, when the owner authorizes it |

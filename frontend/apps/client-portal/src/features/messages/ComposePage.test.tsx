@@ -199,6 +199,58 @@ describe('compose page', () => {
     );
   });
 
+  it('explains rate limits, quotas and contention, keeping the request key for a safe retry', async () => {
+    const responses = [
+      problem(429, 'rate-limited', {}, { 'Retry-After': '3' }),
+      problem(429, 'quota-exceeded', { reason: 'quota_exhausted' }, { 'Retry-After': '3600' }),
+      problem(429, 'quota-exceeded', { reason: 'message_exceeds_quota' }),
+      problem(503, 'service-unavailable', {}, { 'Retry-After': '1' }),
+    ];
+    const { transport } = renderApp(
+      '/messages/new',
+      signedIn(
+        'owner',
+        routes({ [CREATE]: () => responses.shift() ?? problem(500, 'about:blank') }),
+      ),
+      keys(),
+    );
+    await fill('+639000000001', 'Hello');
+    fireEvent.click(screen.getByRole('button', { name: 'Review message' }));
+    const send = await screen.findByRole('button', { name: 'Send message' });
+
+    fireEvent.click(send);
+    let alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Too many messages at once');
+    expect(alert).toHaveTextContent('Wait 3 seconds');
+    expect(alert).toHaveTextContent('Nothing was sent');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Usage quota reached');
+    });
+    alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('You can send again from');
+    expect(alert).toHaveTextContent('PHT');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('larger than a usage quota');
+    });
+    expect(screen.getByRole('alert')).not.toHaveTextContent('send again from');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('The service is busy');
+    });
+    // Nothing was stored by any refusal, so every retry used the same key.
+    expect(creates(transport.calls).map((c) => c.headers['Idempotency-Key'])).toEqual([
+      'key-1',
+      'key-1',
+      'key-1',
+      'key-1',
+    ]);
+  });
+
   it('tells a viewer that their role cannot send, without showing the form', async () => {
     const { transport } = renderApp('/messages/new', signedIn('viewer', routes()));
     expect(await screen.findByText('Your role cannot send messages')).toBeInTheDocument();

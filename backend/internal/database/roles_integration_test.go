@@ -70,13 +70,16 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	owners := value[[]string](t, ctx, admin, `
 		SELECT array_agg(tablename || ' ' || tableowner ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public'`)
 	if want := []string{
+		"api_key_rate_buckets sms_migrator", "api_key_rate_limits sms_migrator",
 		"api_keys sms_migrator", "dispatch_jobs sms_migrator", "goose_db_version sms_migrator",
 		"idempotency_keys sms_migrator", "message_bodies sms_migrator", "message_receipts sms_migrator",
-		"message_status_history sms_migrator", "messages sms_migrator", "platform_security_events sms_migrator",
+		"message_status_history sms_migrator", "message_usage sms_migrator", "messages sms_migrator",
+		"organization_rate_buckets sms_migrator", "organization_rate_limits sms_migrator", "platform_security_events sms_migrator",
 		"portal_login_directory sms_migrator", "portal_sessions sms_migrator",
 		"portal_sign_in_failure_budgets sms_migrator", "portal_sign_in_request_buckets sms_migrator",
 		"portal_users sms_migrator", "provider_receipts sms_migrator", "security_audit_events sms_migrator",
 		"sender_ids sms_migrator", "submission_attempts sms_migrator", "tenants sms_migrator",
+		"usage_counters sms_migrator", "usage_quotas sms_migrator",
 	}; !slices.Equal(owners, want) {
 		t.Errorf("table owners = %v, want %v", owners, want)
 	}
@@ -150,6 +153,31 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	grant("portal_sign_in_request_buckets", []string{"SELECT", "DELETE"}, map[string][]string{
 		"INSERT": {"source", "tokens", "refilled_at", "last_allowed"},
 		"UPDATE": {"tokens", "refilled_at", "last_allowed", "last_reported", "refusal_reported_at"}})
+	// Request-rate limits, quotas and usage metering (Phase 4 Group 7). Usage records are insert-only and
+	// their record time is assigned by the database.
+	for _, t := range []string{"organization_rate_limits", "api_key_rate_limits"} {
+		cols := []string{"tenant_id", "operation", "requests_per_second", "capacity"}
+		if t == "api_key_rate_limits" {
+			cols = append(cols, "api_key_id")
+		}
+		grant(t, []string{"SELECT", "DELETE"}, map[string][]string{"INSERT": cols, "UPDATE": {"requests_per_second", "capacity", "updated_at"}})
+	}
+	for _, t := range []string{"organization_rate_buckets", "api_key_rate_buckets"} {
+		cols := []string{"tenant_id", "operation", "tokens", "refilled_at", "requests_per_second", "capacity"}
+		if t == "api_key_rate_buckets" {
+			cols = append(cols, "api_key_id")
+		}
+		grant(t, []string{"SELECT", "DELETE"}, map[string][]string{"INSERT": cols, "UPDATE": {"tokens", "refilled_at", "requests_per_second", "capacity"}})
+	}
+	grant("usage_quotas", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "daily_messages", "monthly_messages", "daily_segments", "monthly_segments"},
+		"UPDATE": {"daily_messages", "monthly_messages", "daily_segments", "monthly_segments", "updated_at"}})
+	grant("usage_counters", []string{"SELECT", "DELETE"}, map[string][]string{
+		"INSERT": {"tenant_id", "period", "period_start", "message_count", "segment_count"},
+		"UPDATE": {"message_count", "segment_count", "updated_at"}})
+	grant("message_usage", []string{"SELECT"}, map[string][]string{"INSERT": {
+		"tenant_id", "message_id", "channel", "api_key_id", "portal_user_id", "accepted_at", "usage_date", "encoding",
+		"segment_count", "idempotency_reference", "request_id"}})
 	slices.Sort(want)
 	if !slices.Equal(privileges, want) {
 		t.Errorf("sms_app privileges = %v, want %v", privileges, want)
@@ -227,6 +255,25 @@ func TestIntegrationApplicationRoleCannotCreateOrBypass(t *testing.T) {
 		`TRUNCATE portal_sign_in_request_buckets`,
 		`UPDATE api_keys SET created_at = created_at`,
 		`INSERT INTO security_audit_events (id, tenant_id, occurred_at, action, outcome, actor_type) VALUES (uuidv7(), uuidv7(), now(), 'portal.sign_in', 'success', 'system')`,
+		// Usage metering (Phase 4 Group 7): records are append-only, their time is the database's, and
+		// no limit or usage table can be truncated.
+		`UPDATE message_usage SET segment_count = segment_count`,
+		`DELETE FROM message_usage`,
+		`TRUNCATE message_usage`,
+		`ALTER TABLE message_usage DISABLE TRIGGER message_usage_append_only`,
+		`ALTER TABLE message_usage DISABLE ROW LEVEL SECURITY`,
+		`INSERT INTO message_usage (tenant_id, message_id, channel, accepted_at, usage_date, encoding, segment_count, idempotency_reference, recorded_at) VALUES (uuidv7(), uuidv7(), 'api', now(), current_date, 'gsm7', 1, '\x00', now())`,
+		`UPDATE usage_counters SET period_start = period_start`,
+		`UPDATE usage_counters SET tenant_id = tenant_id`,
+		`UPDATE usage_quotas SET tenant_id = tenant_id`,
+		`TRUNCATE usage_counters`,
+		`TRUNCATE usage_quotas`,
+		`DELETE FROM usage_quotas`,
+		`TRUNCATE organization_rate_buckets`,
+		`TRUNCATE api_key_rate_buckets`,
+		`TRUNCATE organization_rate_limits`,
+		`TRUNCATE api_key_rate_limits`,
+		`UPDATE api_key_rate_buckets SET api_key_id = api_key_id`,
 	}
 	for _, sql := range denied {
 		_, err := app.Pool().Exec(ctx, sql)
@@ -263,18 +310,24 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 	}{
 		{"bootstrap superuser", roles.Admin, []string{"is a superuser", "has BYPASSRLS", "has CREATEROLE"}},
 		{"migration role", roles.Migrator, []string{
-			"owns tables or other relations: api_keys, dispatch_jobs, goose_db_version, goose_db_version_id_seq, " +
-				"idempotency_keys, message_bodies, message_receipts, messages, message_status_history, platform_security_events, " +
+			"owns tables or other relations: api_key_rate_buckets, api_key_rate_limits, api_keys, dispatch_jobs, " +
+				"goose_db_version, goose_db_version_id_seq, " +
+				"idempotency_keys, message_bodies, message_receipts, messages, message_status_history, message_usage, " +
+				"organization_rate_buckets, organization_rate_limits, platform_security_events, " +
 				"portal_login_directory, portal_sessions, portal_sign_in_failure_budgets, portal_sign_in_request_buckets, " +
 				"portal_users, provider_receipts, " +
-				"security_audit_events, sender_ids, submission_attempts, tenants",
-			"owns functions: reject_audit_event_change()",
+				"security_audit_events, sender_ids, submission_attempts, tenants, usage_counters, usage_quotas",
+			"owns functions: record_message_usage(uuid,uuid,text,uuid,uuid,timestamp with time zone,date,date,text,integer,bytea,text), " +
+				"reject_audit_event_change(), reject_usage_record_change(), " +
+				"take_rate_tokens(uuid,uuid,text,timestamp with time zone,text,integer,integer,integer,integer)",
 			"may create objects in schemas: public",
-			"has TRUNCATE on: api_keys, dispatch_jobs, goose_db_version, idempotency_keys, message_bodies, message_receipts, " +
-				"messages, message_status_history, platform_security_events, portal_login_directory, portal_sessions, " +
+			"has TRUNCATE on: api_key_rate_buckets, api_key_rate_limits, api_keys, dispatch_jobs, goose_db_version, " +
+				"idempotency_keys, message_bodies, message_receipts, " +
+				"messages, message_status_history, message_usage, organization_rate_buckets, organization_rate_limits, " +
+				"platform_security_events, portal_login_directory, portal_sessions, " +
 				"portal_sign_in_failure_budgets, portal_sign_in_request_buckets, portal_users, provider_receipts, " +
 				"security_audit_events, sender_ids, " +
-				"submission_attempts, tenants"}},
+				"submission_attempts, tenants, usage_counters, usage_quotas"}},
 	}
 	for _, tc := range refused {
 		db, err := database.Open(ctx, tc.cfg, "sms-roleguard-test", database.RequireApplicationRole())
@@ -424,7 +477,7 @@ func TestIntegrationProvisioningUpgradesAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	runMigrations(t, ctx, migrator, migrations.FS)
-	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261128120000 {
+	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261128180000 {
 		t.Errorf("version after upgrade = %d", v)
 	}
 	if err := database.CheckApplicationRole(ctx, open(t, dbtest.RoleConfig(t, adminCfg, dbroles.App)).Pool()); err != nil {
@@ -471,5 +524,72 @@ func runMigrations(t *testing.T, ctx context.Context, db *database.DB, fsys fs.F
 	}
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatalf("migrate: %v", err)
+	}
+}
+
+// TestIntegrationLimitFunctionsAreInvoker checks the two Group 7 hot-path functions (owner decision G7-25,
+// decision log §24): SECURITY INVOKER, no function-level setting but a fixed search_path (no row_security
+// or role change), owned
+// by the migration role, EXECUTE for sms_app only (not PUBLIC), and row-level security still applied to
+// what they write: without a tenant context, or for another tenant, the write is refused.
+func TestIntegrationLimitFunctionsAreInvoker(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	roles := dbtest.NewMigratedDatabase(t)
+	admin := open(t, roles.Admin)
+	app := open(t, roles.App)
+
+	rows, err := admin.Pool().Query(ctx, `
+		SELECT p.proname, p.prosecdef, coalesce(array_to_string(p.proconfig, ','), ''), pg_get_userbyid(p.proowner),
+		       coalesce((SELECT string_agg(g.name, ',' ORDER BY g.name COLLATE "C")
+		                 FROM (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END AS name
+		                       FROM aclexplode(p.proacl) AS a WHERE a.privilege_type = 'EXECUTE') AS g), '')
+		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+		WHERE n.nspname = 'public' AND p.proname IN ('take_rate_tokens', 'record_message_usage')
+		ORDER BY p.proname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type fn struct {
+		name, config, owner, execute string
+		definer                      bool
+	}
+	var got []fn
+	for rows.Next() {
+		var f fn
+		if err := rows.Scan(&f.name, &f.definer, &f.config, &f.owner, &f.execute); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, f)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("functions %+v, want record_message_usage and take_rate_tokens", got)
+	}
+	for _, f := range got {
+		if f.definer || f.config != "search_path=pg_catalog, public" || f.owner != "sms_migrator" || f.execute != "sms_app,sms_migrator" {
+			t.Errorf("%s: SECURITY DEFINER %t, settings %q, owner %s, EXECUTE %q; want invoker, the search_path only, sms_migrator, sms_app and the owner",
+				f.name, f.definer, f.config, f.owner, f.execute)
+		}
+	}
+	if n := value[int64](t, ctx, admin, `SELECT count(*) FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+		WHERE n.nspname = 'public' AND p.prosecdef`); n != 0 {
+		t.Errorf("%d SECURITY DEFINER functions in public, want none", n)
+	}
+
+	// Row-level security applies inside the functions: they write as sms_app, so without a tenant context
+	// (and so for any tenant other than the context's) the insert is refused by the policies.
+	tenant := value[string](t, ctx, admin, `INSERT INTO tenants (display_name) VALUES ('Invoker check') RETURNING id::text`)
+	_, err = app.Pool().Exec(ctx, `SELECT * FROM take_rate_tokens($1::uuid, NULL, 'submit', now(), NULL, 0, 0, 20, 100)`, tenant)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Errorf("take_rate_tokens without a tenant context: %v, want a row-level security refusal (42501)", err)
+	}
+	_, err = app.Pool().Exec(ctx, `SELECT * FROM record_message_usage($1::uuid, uuidv7(), 'api', uuidv7(), NULL, now(),
+		current_date, date_trunc('month', current_date)::date, 'gsm7', 1, '\x00'::bytea, NULL)`, tenant)
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Errorf("record_message_usage without a tenant context: %v, want a row-level security refusal (42501)", err)
 	}
 }

@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only (no rate limits, credit checks or suppression lists yet); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-11-27 |
+| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7 (no credit checks or suppression lists yet); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-11-28 |
 
 The machine-readable source of truth is [`public-api-v1.yaml`](public-api-v1.yaml) (OpenAPI 3.1,
 ADR-0015). This guide explains the semantics behind it for reviewers and future implementers. The
@@ -107,7 +107,9 @@ accepted by the owner on 2026-11-25, with decisions D-094a–e and the clarifica
 
   The replay shows the **acceptance-time** state; use `GET` for the current status.
 - Not recorded (safe to fix and retry with the same key): `400`, `401`, `403`, `402` (D-094c, D-146), `413`,
-  `415`, `422` other than key reuse, `429`, and `5xx` where nothing was committed.
+  `415`, `422` other than key reuse, `429` (`rate-limited` and `quota-exceeded`; G7-11), and `5xx` where nothing
+  was committed. An idempotent replay is found before any quota check and is never counted against a quota again,
+  but it is a request and counts against the request-rate limits.
 - **Retention: seven days** (D-094d) after the original request was accepted.
 - **After retention expires** the key is forgotten: a request reusing it is processed as a **new**
   request (no fingerprint comparison, no `422`, no replay) and can create a second message, charge, and
@@ -145,9 +147,11 @@ decided (D-145).
 | `destination-not-supported` | 422 | Destination not served (initially non-Philippine numbers, D-043) |
 | `message-too-long` | 422 | Body needs more segments than product/provider policy allows (D-144) |
 | `recipient-opted-out` | 422 | Recipient is on a suppression list |
-| `rate-limited` | 429 | Rate limit exceeded; see `Retry-After` |
+| `rate-limited` | 429 | The request-rate limit of the API key or the account was exceeded (which one is not said); `Retry-After` is the whole seconds until both would allow the request (Phase 4 Group 7, G7-4) |
+| `quota-exceeded` | 429 | `POST /v1/messages` only: accepting the message would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored. The `reason` member says why: `quota_exhausted` (`Retry-After` until every exceeded quota's period has reset) or `message_exceeds_quota` (the message alone exceeds a quota; no `Retry-After`) (G7-10, G7-20). Not `402`, which remains reserved for insufficient credit |
 
-`404`, `405`, `500`, and `503` use `about:blank`. A message of another account always returns `404`.
+`404`, `405`, `500`, and `503` use `about:blank` (a `503` from rate-limit or usage contention carries
+`Retry-After: 1`). A message of another account always returns `404`.
 
 **Request identifier.** Every operation accepts an optional `X-Request-ID` request header and every
 response returns `X-Request-ID` (also `request_id` in problem details). This matches the Group 1

@@ -291,6 +291,15 @@ type Problem struct {
 	// Instance URI reference identifying this occurrence, if provided.
 	Instance *string `json:"instance,omitempty"`
 
+	// Reason Machine-readable reason (`quota-exceeded` only; ignore unknown values):
+	//
+	// - `quota_exhausted` — the usage already counted in the current period leaves no room for this
+	//   message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
+	// - `message_exceeds_quota` — the message alone is larger than a quota (for example more
+	//   segments than a daily segment quota), so it can never be accepted under the current quotas;
+	//   there is no `Retry-After`.
+	Reason *string `json:"reason,omitempty"`
+
 	// RequestId The request identifier (same as the `X-Request-ID` response header).
 	RequestId *string `json:"request_id,omitempty"`
 
@@ -385,6 +394,12 @@ type InsufficientCredit = Problem
 // and never contains internal error text. Provisional: the problem type URI base depends on the
 // public domain (D-145).
 type InternalError = Problem
+
+// MessageCreateTooManyRequests RFC 9457 Problem Details. `type` identifies the problem; `about:blank` is used for generic
+// HTTP errors whose meaning is given by `status` alone. `detail` is safe to show to developers
+// and never contains internal error text. Provisional: the problem type URI base depends on the
+// public domain (D-145).
+type MessageCreateTooManyRequests = Problem
 
 // NotFound RFC 9457 Problem Details. `type` identifies the problem; `about:blank` is used for generic
 // HTTP errors whose meaning is given by `status` alone. `detail` is safe to show to developers
@@ -481,8 +496,9 @@ type CreateMessageParams struct {
 	//   3. **Identical body, original completed:** the original `202` response and body are replayed,
 	//      with `Idempotent-Replayed: true`. No second message or charge is created.
 	// - Requests rejected by validation (`400`, `422` other than `idempotency-key-reused`), by
-	//   authentication or authorization (`401`, `403`), for insufficient credit (`402`), or by rate
-	//   limiting (`429`) are not recorded, so you may correct the problem and retry with the same key.
+	//   authentication or authorization (`401`, `403`), for insufficient credit (`402`), by rate
+	//   limiting (`429 rate-limited`), or by a usage quota (`429 quota-exceeded`) are not recorded, so you
+	//   may correct the problem, or wait, and retry with the same key.
 	// - **Retention: seven days.** A recorded key is kept for seven days (168 hours) after the
 	//   original request was accepted. Within that period every request with the key is handled as
 	//   described above.
@@ -971,6 +987,16 @@ type InternalErrorApplicationProblemPlusJSONResponse struct {
 	Headers InternalErrorResponseHeaders
 }
 
+type MessageCreateTooManyRequestsResponseHeaders struct {
+	RetryAfter *int
+	XRequestID *string
+}
+type MessageCreateTooManyRequestsApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers MessageCreateTooManyRequestsResponseHeaders
+}
+
 type NotFoundResponseHeaders struct {
 	XRequestID *string
 }
@@ -1392,7 +1418,7 @@ func (response CreateMessage422ApplicationProblemPlusJSONResponse) VisitCreateMe
 }
 
 type CreateMessage429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
+	MessageCreateTooManyRequestsApplicationProblemPlusJSONResponse
 }
 
 func (response CreateMessage429ApplicationProblemPlusJSONResponse) VisitCreateMessageResponse(w http.ResponseWriter) error {

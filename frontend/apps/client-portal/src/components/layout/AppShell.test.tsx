@@ -70,6 +70,6 @@ describe('small-screen menu', () => {
     await screen.findByRole('heading', { level: 1, name: 'Messages' });
     const menu = await openMenu();
     const nav = within(within(menu).getByRole('navigation', { name: 'Main' }));
-    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Messages']);
+    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Messages', 'Usage']);
   });
 });

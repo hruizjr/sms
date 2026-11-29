@@ -395,4 +395,55 @@ describe('manilaDayStart', () => {
     expect(manilaDayStart('28/11/2026')).toBeUndefined();
     expect(manilaDayStart('2026-13-01')).toBeUndefined();
   });
+
+  it('describes rate-limit and quota changes made by the administration tool', async () => {
+    const system = { type: 'system' as const, id: null, email: null };
+    const changes = [
+      auditEventFixture({
+        id: '0193f0a1-0000-7000-8000-000000000012',
+        action: 'rate_limit.update',
+        actor: system,
+        target: { type: 'api_key', id: '06h1wh346hsf13tppjr44p43zz', email: null },
+        details: {
+          via: 'smsctl',
+          rate_limit_scope: 'api_key',
+          rate_limit_operation: 'read',
+          rate_limit: { requests_per_second: 5, capacity: 25, default: false },
+          previous_rate_limit: { requests_per_second: 10, capacity: 50, default: true },
+        },
+      }),
+      auditEventFixture({
+        id: '0193f0a1-0000-7000-8000-000000000011',
+        action: 'quota.update',
+        actor: system,
+        target: null,
+        details: {
+          via: 'smsctl',
+          quota: {
+            daily_messages: 1000,
+            monthly_messages: null,
+            daily_segments: null,
+            monthly_segments: 25000,
+          },
+          previous_quota: {
+            daily_messages: null,
+            monthly_messages: null,
+            daily_segments: null,
+            monthly_segments: null,
+          },
+        },
+      }),
+    ];
+    renderApp(
+      '/audit-log',
+      withAudit('owner', () => page(changes)),
+    );
+    expect(await screen.findByText('Rate limit changed')).toBeInTheDocument();
+    expect(screen.getByText('Usage quotas changed')).toBeInTheDocument();
+    expect(
+      screen.getByText('Read requests of the API key: 5 per second, capacity 25'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Daily messages 1,000 · Monthly segments 25,000')).toBeInTheDocument();
+    expect(screen.getAllByText('System (smsctl)').length).toBeGreaterThan(0);
+  });
 });

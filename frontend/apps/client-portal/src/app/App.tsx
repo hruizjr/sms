@@ -11,6 +11,7 @@ import { SessionProvider, useSession } from '../features/auth/session';
 import { ComposePage } from '../features/messages/ComposePage';
 import { MessageDetailPage } from '../features/messages/MessageDetailPage';
 import { MessagesPage } from '../features/messages/MessagesPage';
+import { UsagePage } from '../features/usage/UsagePage';
 import { browserTransport, type Transport } from '../lib/api/client';
 import { Link, navigate, usePath } from '../lib/router';
 import { AppErrorBoundary } from './AppErrorBoundary';
@@ -23,7 +24,7 @@ export type AppProps = {
 };
 
 /**
- * The client portal (Phase 4 Groups 3 to 6): sign-in, the organization's messages, message details,
+ * The client portal (Phase 4 Groups 3 to 7): sign-in, the organization's messages, message details,
  * single-SMS composition, API key management and the security audit log, against the
  * session-authenticated portal API.
  * Routes:
@@ -33,6 +34,7 @@ export type AppProps = {
  *   /messages/{id}   message details and status history
  *   /api-keys        API keys of the public API (owners)
  *   /audit-log       the organization's security audit log (owners)
+ *   /usage           the organization's accepted-message usage and quotas (all roles)
  *
  * Without a valid session every route shows the sign-in page. All access control is enforced by the
  * server; hiding a link here is a convenience only.
@@ -104,6 +106,9 @@ function Portal({ newIdempotencyKey }: { newIdempotencyKey: (() => string) | und
   } else if (path === '/audit-log') {
     page = <AuditLogPage />;
     routeKey = 'audit-log';
+  } else if (path === '/usage') {
+    page = <UsagePage />;
+    routeKey = 'usage';
   } else if (detail?.[1] !== undefined) {
     const justSent = new URLSearchParams(window.location.search).has('sent');
     page = <MessageDetailPage id={detail[1]} justSent={justSent} />;

@@ -121,7 +121,8 @@ export interface paths {
          * @description Accepts one SMS to one recipient (D-089: one recipient per portal send) through the same
          *     messaging engine as `POST /v1/messages`, with the same idempotency rules (ADR-0018): the portal
          *     generates one `Idempotency-Key` per intended send and reuses it on retries, so a repeated click
-         *     or a network retry cannot create a second message. Requires `messages:send`.
+         *     or a network retry cannot create a second message. Requires `messages:send`. Counts against the
+         *     organization's submit request-rate limit and usage quotas (see Messages).
          */
         post: operations["createMessage"];
         delete?: never;
@@ -207,6 +208,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/portal/v1/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the organization's usage
+         * @description Accepted messages and accepted SMS segments of the organization for today, this month, the last
+         *     31 days and the last 12 months (`Asia/Manila` calendar days and months, oldest first, the current
+         *     one last; a period without accepted messages has zero totals), and the organization's configured
+         *     quotas with the usage counted against each in its current period. Only the caller's organization
+         *     is ever returned. Usage counts messages at acceptance: a message that later fails is still
+         *     counted, and nothing here is a delivery statistic or a charge. Requires `usage:read` (all roles).
+         */
+        get: operations["getUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -277,11 +303,14 @@ export interface components {
          *     `api_key.revoke`, `api_key.list` (recorded only when refused), `audit_log.list` (recorded only
          *     when refused), and, performed by the platform's administration tool, `portal_user.create`,
          *     `portal_user.unlock` (the account lockout was cleared), `portal_user.sessions_revoke` (the
-         *     user's sessions were ended) and `sender_id.approve` (a sender ID was approved for the
-         *     organization; `details.sender_id` names it).
+         *     user's sessions were ended), `sender_id.approve` (a sender ID was approved for the
+         *     organization; `details.sender_id` names it), `rate_limit.update` and `rate_limit.reset` (the
+         *     organization's or an API key's request-rate policy was set, or returned to the default; the
+         *     target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
+         *     changed).
          * @enum {string}
          */
-        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve";
+        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update";
         /** @description Structured, non-secret details. Only the fields that apply are present. */
         AuditDetails: {
             /** @description The name of the API key that was created or revoked. */
@@ -297,6 +326,20 @@ export interface components {
              * @description When the account lock ends.
              */
             locked_until?: string;
+            previous_quota?: components["schemas"]["AuditQuota"];
+            previous_rate_limit?: components["schemas"]["AuditRatePolicy"];
+            quota?: components["schemas"]["AuditQuota"];
+            rate_limit?: components["schemas"]["AuditRatePolicy"];
+            /**
+             * @description The operation of the changed policy (`rate_limit.*` only).
+             * @enum {string}
+             */
+            rate_limit_operation?: "submit" | "read";
+            /**
+             * @description Whose request-rate policy changed (`rate_limit.*` only).
+             * @enum {string}
+             */
+            rate_limit_scope?: "organization" | "api_key";
             /**
              * @description Why the action failed, was refused or locked the account: `invalid_password`,
              *     `account_locked`, `organization_not_active`, `insufficient_role` or `too_many_attempts`.
@@ -359,6 +402,21 @@ export interface components {
              * @enum {string}
              */
             type: "portal_user" | "anonymous" | "system" | "portal_session" | "api_key";
+        };
+        /** @description The organization's usage quotas (after or before a `quota.update`); `null` is no quota. */
+        AuditQuota: {
+            daily_messages: components["schemas"]["QuotaValue"];
+            daily_segments: components["schemas"]["QuotaValue"];
+            monthly_messages: components["schemas"]["QuotaValue"];
+            monthly_segments: components["schemas"]["QuotaValue"];
+        };
+        /** @description A request-rate policy (after or before a `rate_limit.*` change). */
+        AuditRatePolicy: {
+            /** @description The bucket's capacity (the requests a full bucket allows at once). */
+            capacity: number;
+            /** @description True for the platform's default policy, false for a policy set for this organization or key. */
+            default: boolean;
+            requests_per_second: number;
         };
         /**
          * @description Encoding chosen by the platform from the message text.
@@ -435,7 +493,7 @@ export interface components {
          * @description A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
          * @enum {string}
          */
-        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read";
+        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read";
         /**
          * @description E.164 phone number. Only Philippine mobile numbers (`+639…`) are served.
          * @example +639000000001
@@ -447,6 +505,16 @@ export interface components {
             detail?: string;
             /** @description Field-level validation errors (`validation-error` only). */
             errors?: components["schemas"]["FieldError"][];
+            /**
+             * @description Machine-readable reason (`quota-exceeded` only; ignore unknown values):
+             *
+             *     - `quota_exhausted` — the usage already counted in the current period leaves no room for this
+             *       message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
+             *     - `message_exceeds_quota` — the message alone is larger than a quota (for example more
+             *       segments than a daily segment quota), so it can never be accepted under the current quotas;
+             *       there is no `Retry-After`.
+             */
+            reason?: string;
             /** @description The request identifier. */
             request_id?: string;
             /** @description HTTP status code. */
@@ -459,6 +527,8 @@ export interface components {
              */
             type: string;
         };
+        /** @description A quota, or `null` for no quota. */
+        QuotaValue: number | null;
         /**
          * @description Client portal role (MVP-03). `owner` and `sender` may read and send messages; `viewer` may only
          *     read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log. User
@@ -524,6 +594,47 @@ export interface components {
             code: string;
             /** @description Human-readable explanation in English. */
             description: string;
+        };
+        /** @description Accepted messages and segments of one Asia/Manila calendar day or month. */
+        UsagePeriod: {
+            /** Format: int64 */
+            accepted_messages: number;
+            /** Format: int64 */
+            accepted_segments: number;
+            /**
+             * Format: date
+             * @description The day, or the first day of the month (Asia/Manila calendar).
+             */
+            period_start: string;
+        };
+        /** @description One configured quota and the usage counted against it in its current period. */
+        UsageQuota: {
+            /** Format: int64 */
+            limit: number;
+            /** @enum {string} */
+            metric: "messages" | "segments";
+            /** @enum {string} */
+            period: "day" | "month";
+            /**
+             * Format: int64
+             * @description Accepted in the current period; can exceed `limit` if the quota was lowered during the period.
+             */
+            used: number;
+        };
+        UsageSummary: {
+            /** @description The last 31 days, oldest first. */
+            days: components["schemas"]["UsagePeriod"][];
+            /** @description The last 12 months, oldest first. */
+            months: components["schemas"]["UsagePeriod"][];
+            /** @description The configured quotas; empty when the organization has none (the default). */
+            quotas: components["schemas"]["UsageQuota"][];
+            this_month: components["schemas"]["UsagePeriod"];
+            /**
+             * @description The time zone of the calendar days and months (`Asia/Manila`).
+             * @enum {string}
+             */
+            time_zone: "Asia/Manila";
+            today: components["schemas"]["UsagePeriod"];
         };
     };
     responses: {
@@ -641,6 +752,29 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /**
+         * @description The message was not accepted, and nothing was stored. Problem types:
+         *
+         *     - `rate-limited` — the organization's submission rate limit (shared with its API keys) was
+         *       exceeded. `Retry-After` (always present) is the whole seconds until it would accept the request.
+         *     - `quota-exceeded` — accepting the message would exceed one of the organization's usage quotas.
+         *       The `reason` member says why: `quota_exhausted` (the usage already counted leaves no room;
+         *       `Retry-After` is the whole seconds until every exceeded quota's period has reset) or
+         *       `message_exceeds_quota` (the message alone is larger than a quota; `Retry-After` is **absent**,
+         *       because waiting cannot help).
+         *
+         *     The `Idempotency-Key` is not recorded: a later retry with the same key and body is processed anew.
+         */
+        MessageCreateTooManyRequests: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description No such message or API key in this organization. */
         NotFound: {
             headers: {
@@ -697,6 +831,29 @@ export interface components {
                  *       "status": 503,
                  *       "detail": "The service is busy. Try again in a moment.",
                  *       "request_id": "9b2f4c1e7d3a5b6b"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description The organization's rate-limit or usage state is under heavy concurrent use (`service-unavailable`).
+         *     Nothing was stored. Retry after `Retry-After` seconds with the same `Idempotency-Key` and body.
+         */
+        ServiceUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.example.invalid/problems/service-unavailable",
+                 *       "title": "Service unavailable",
+                 *       "status": 503,
+                 *       "detail": "The service is temporarily unavailable. Retry after the indicated delay.",
+                 *       "request_id": "9b2f4c1e7d3a5b6e"
                  *     }
                  */
                 "application/problem+json": components["schemas"]["Problem"];
@@ -1088,7 +1245,9 @@ export interface operations {
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             422: components["responses"]["UnprocessableMessage"];
+            429: components["responses"]["MessageCreateTooManyRequests"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getMessage: {
@@ -1241,6 +1400,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getUsage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's usage. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageSummary"];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
