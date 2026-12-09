@@ -22,7 +22,9 @@ adds the working messaging backend: the public API v1 (`POST /v1/messages`, `GET
 `GET /v1/messages/{message_id}`) with Bearer API keys, the `dispatcher` executable that hands messages to the
 configured provider through the provider-independent interface, the **simulator** provider (the only one;
 no real telco adapter, no SMS is ever sent), delivery receipts, and the local administration tool `smsctl`.
-See [Messaging](#messaging-phase-4-group-2).
+See [Messaging](#messaging-phase-4-group-2). **Phase 4 Group 9** ([decision log §27](../docs/engineering/decision-log.md#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)) adds the **M360
+adapter** and the **M360-compatible simulator** `m360sim`; the adapter never connects to M360 (see
+[M360 adapter](#m360-adapter-phase-4-group-9)).
 
 ## Layout
 
@@ -60,7 +62,9 @@ backend/
     ├── messaging/              Messaging engine: accept (idempotent), status model, segmentation, dispatcher,
     │   │                       receipts; every query inside the tenant's transaction-local context
     │   ├── provider/           PROVISIONAL provider interface, capability model, normalized results (ADR-0012)
-    │   │   └── simulator/      Simulated provider (in-process, synthetic, deterministic scenarios)
+    │   │   ├── simulator/      Simulated provider (in-process, synthetic, deterministic scenarios)
+    │   │   └── m360/           M360 adapter (Group 9): send API, outcome classification, DLR webhook
+    │   │       └── m360sim/    M360-compatible simulator: local fake of M360's documented SMS API
     │   └── providers/          Builds the configured adapter (SMS_PROVIDER); the only place naming adapters
     ├── migration/              goose runner: advisory lock, one transaction per migration
     ├── httpserver/             Router, /healthz and /readyz, problem responses, listeners, shutdown;
@@ -220,7 +224,13 @@ Messaging (Phase 4 Group 2; `api` reads `SMS_PROVIDER` for the provider's capabi
 
 | Variable | Default | Rules |
 | -------- | ------- | ----- |
-| `SMS_PROVIDER` | `simulator`; **none** in production | Only `simulator` exists. It is **refused in production** (decision S6, PG-6); the dispatcher refuses to start without a provider. |
+| `SMS_PROVIDER` | `simulator`; **none** in production | `simulator` or `m360`. Both are **refused in production** (decision S6, PG-6; G9-5); the dispatcher refuses to start without a provider. |
+| `M360_BASE_URL` | none (required with `m360`) | `http(s)://host[:port]`, no path. **Refused if it points at `m360.com.ph`** until production use is approved; use the M360-compatible simulator |
+| `M360_APP_KEY`, `M360_APP_SECRET` | none (required with `m360`) | Secrets: never logged. Synthetic values only (simulator) |
+| `M360_DLR_LISTEN_ADDR` | `127.0.0.1:8091` | Listen address of the delivery-report webhook, run by the dispatcher |
+| `M360_DLR_TOKEN` | none (required with `m360`) | Secret path token of the webhook (`/m360/dlr/<token>`): at least 32 characters, no `/ ? # %` or spaces |
+| `M360_DLR_ALLOWED_SOURCES` | empty (any source) | Optional comma-separated IP addresses or CIDR ranges allowed to call the webhook (checked against the TCP peer) |
+| `M360_REPORT_WINDOW` | `0` (disabled) | Reporting window after which a submitted message without a final report becomes `unknown`; M360 documents none |
 | `SIMULATOR_RECEIPT_DELAY` | `1s` | Synthetic delay before the simulated receipt (`0` allowed) |
 | `SIMULATOR_MAX_SEGMENTS` | `0` (unknown, not enforced) | 0–1000; a synthetic segment limit enforced at acceptance (`422 message-too-long`) |
 | `SIMULATOR_REPORT_WINDOW` | `0` (disabled) | Synthetic reporting window: a submitted message without a final report after it becomes `unknown`. There is no universal default. |
@@ -307,6 +317,35 @@ selected by `SMS_PROVIDER`. A future direct telco adapter adds a package and a c
 | `40` / `41` | accepted, undelivered / expired receipt | `undelivered` |
 | `50` | accepted, the same receipt twice | `delivered` (the duplicate changes nothing) |
 | `60` | accepted, no receipt | `provider_accepted`, then `unknown` after `SIMULATOR_REPORT_WINDOW` |
+
+### M360 adapter (Phase 4 Group 9)
+
+Built from M360's official documentation (*One API Technical Documentation*, M360-L3-AP-001 rev. 1.2.3; summary
+in the [M360 integration note](../docs/integrations/m360/integration-note.md)); decisions G9-1 to G9-10 in the
+[decision log §27](../docs/engineering/decision-log.md#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09). It is used **only against the M360-compatible simulator** until M360 approves the
+service application and the owner approves production use. Results are "verified against the M360-compatible
+simulator", never against M360.
+
+- **Submission:** `POST {M360_BASE_URL}/v4/sms/send`, one recipient per request, `request_id` = the attempt's UUID
+  without hyphens, `dcs` 0 (GSM-7) or 8 (UCS-2). Outcomes: per-recipient `201` accepted; sender ID not provisioned
+  or inactive, invalid number, content too long: rejected; insufficient credits, HTTP 401, 404, 410, 503 and other
+  4xx: not sent, retried; undocumented 5xx, unreadable answers and timeouts after sending: **uncertain, never
+  resent**.
+- **Delivery reports:** the dispatcher serves `POST /m360/dlr/<token>` on `M360_DLR_LISTEN_ADDR`. SMS status
+  **8 ("acknowledged by the telco") is shown as `delivered`** (owner decision G9-2; M360 does not report handset
+  delivery), 16 as `undelivered`, 34 as `undelivered` (expired). JSON only, at most 64 KiB; a report that cannot be
+  stored is answered `503` so that M360 retries; reports for other channels or unknown codes are acknowledged
+  and counted, not stored.
+- **Limit:** M360's documented 10 segments are declared as `MaxSegments`, so longer messages get
+  `422 message-too-long` at acceptance (G9-3).
+- **Simulator scenarios** (`m360sim`, by the last two digits of `+6390000000xx`; any other valid Philippine number
+  is accepted with report 8): `10` invalid number (rejected), `15` insufficient credits (not sent, retried until
+  `failed`), `20` service deactivated `503` (not sent), `30` no answer (uncertain), `35` `502` (uncertain), `40`
+  report 16, `41` report 34, `50` report 8 twice, `60` no report, `70` report 16 then 8 (conflict).
+- **Run it natively:** `go run ./cmd/m360sim` with `M360SIM_APP_KEY`, `M360SIM_APP_SECRET`, `M360SIM_SENDER_IDS`
+  and `M360SIM_REPORT_URL=http://127.0.0.1:8091/m360/dlr/<token>`, then the API and dispatcher with
+  `SMS_PROVIDER=m360` and the matching `M360_*` values (synthetic). With Compose: the `m360` profile
+  ([`infra/local/README.md`](../infra/local/README.md)).
 
 **Local administration.** `smsctl` (development and test only; connects as `sms_app`) creates and activates
 tenants, approves sender IDs, issues API keys (printed once), revokes them, prints a message's internal

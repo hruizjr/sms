@@ -497,9 +497,10 @@ test('ADR-0018 is accepted, ADR-0021 and ADR-0012 are accepted with a limited sc
   const index = log.slice(log.indexOf('## 4. Index'), log.indexOf('## 5. Review summary'));
   const accepted = [...index.matchAll(/^\| (\d{4}) \| [^|]+ \| \*\*Accepted/gm)].map((m) => m[1]);
   // ADR-0010 accepted by the owner on 2026-11-26 (decision log §12.1, RLS-1 to RLS-5).
-  // ADR-0012 accepted by the owner on 2026-11-26 with a limited scope (decision log §15, EX-3 simulator-only).
+  // ADR-0012 accepted by the owner on 2026-11-26 with a limited scope (decision log §15, EX-3 simulator-only),
+  // extended on 2026-12-09 to one M360 HTTP adapter (decision log §27).
   assert.deepEqual(accepted, ['0002', '0003', '0004', '0005', '0010', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0021']);
-  assert.match(index, /^\| 0012 \| [^|]+ \| \*\*Accepted — limited scope\*\* \(owner, 2026-11-26\): option B limited to the provisional interface, capability declarations, adapter abstraction and simulator; no SMPP library or real adapter \|$/m);
+  assert.match(index, /^\| 0012 \| [^|]+ \| \*\*Accepted — limited scope\*\* \(owner, 2026-11-26\): option B limited to the provisional interface, capability declarations, adapter abstraction and simulator; no SMPP library or real adapter(; \*\*extended 2026-12-09\*\* to one HTTP adapter for M360[^|]*)? \|$/m);
   const adr12 = flat(log.slice(log.indexOf('### ADR-0012'), log.indexOf('### ADR-0013')));
   assert.match(adr12, /\*\*Status:\*\* \*\*Accepted — limited scope\*\* \(by owner, 2026-11-26\)/);
   assert.match(adr12, /does \*\*not\*\* cover, and these remain \*\*separate decisions\*\*: the \*\*SMPP client library\*\* selection/);

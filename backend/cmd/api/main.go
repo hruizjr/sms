@@ -97,7 +97,7 @@ func run() error {
 	// limit); it never calls the provider. Without a provider every capability is unknown.
 	var caps provider.Capabilities
 	if cfg.Provider.Name != "" {
-		p, err := providers.New(cfg.Provider)
+		p, err := providers.New(cfg.Provider, logger)
 		if err != nil {
 			return err
 		}

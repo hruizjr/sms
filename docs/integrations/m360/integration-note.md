@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — reference summary of M360's SMS API documentation. **Owner decision 2026-12-09 ([decision log §26](../../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)):** M360 is the upstream aggregator (pending partner ratification); until M360 approves the service application, the simulator mimics M360's documented API (§10). **No implementation group is authorized yet.** Every open item in §8 is unanswered | Project owner | 2026-12-09 |
+| Draft — reference summary of M360's SMS API documentation. **Owner decision 2026-12-09 ([decision log §26](../../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)):** M360 is the upstream aggregator (pending partner ratification); until M360 approves the service application, the simulator mimics M360's documented API (§10). **Phase 4 Group 9 ([decision log §27](../../engineering/decision-log.md#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)) implements the adapter and the M360-compatible simulator** (§10); the adapter never connects to M360. Every open item in §8 is unanswered | Project owner | 2026-12-09 |
 
 ## 1. Source document (reference only)
 
@@ -149,7 +149,7 @@ Our implemented transitions allow `submitted → delivered | undelivered | unkno
 | M360 event | Proposed internal state | Customer status and reason |
 | ---------- | ----------------------- | -------------------------- |
 | Per-recipient 201 | `SUBMITTED` | `provider_accepted` |
-| DLR 8, acknowledged by the telco | **Owner decision**, one of the options below | — |
+| DLR 8, acknowledged by the telco | `DELIVERED` (**owner decision G9-2: option A**) | `delivered`, meaning "acknowledged by the mobile network" for M360 |
 | DLR 16, rejected by the telco | `UNDELIVERED` | `undelivered`, `provider_reported_undelivered` |
 | DLR 34, expired | `UNDELIVERED` | `undelivered`, `provider_reported_expired` |
 | No report within the reporting window | `UNKNOWN` | `unknown`, `no_final_report_received` |
@@ -229,32 +229,40 @@ works for the 95 % target.
    - The provisioning process and turnaround.
    - Per-network registration.
    - Whether M360 can share a sender ID between our customers (G8-69).
-8. **Encoding.**
+8. **Numbers.** Appendix B gives numbers starting with 8 as 10 digits after the country code, except one example
+   (`827240057`) with 9. How long are they? (The simulator accepts 10 digits.)
+9. **Encoding.**
    - How characters from the GSM extension table (for example `€`, `[`, `]`) are counted.
    - What `message_count` counts.
    - Whether `dcs` 0 behaves as GSM 03.38.
-9. **Test environment.** Is there a sandbox or test credits, and how are they used without real recipients?
-10. **Commercial.**
+10. **Test environment.** Is there a sandbox or test credits, and how are they used without real recipients?
+11. **Commercial.**
     - Prices.
     - Acceptance and uptime commitments, needed for D-164.
     - Support hours and escalation.
-11. **Data protection.**
+12. **Data protection.**
     - A data-processing agreement.
     - Where data is stored.
     - Retention of message text and numbers at M360.
-12. **Opt-out.** Does M360 maintain or enforce recipient blocklists for SMS? Opt-out appears in the document only
+13. **Opt-out.** Does M360 maintain or enforce recipient blocklists for SMS? Opt-out appears in the document only
     for failover.
 
 ## 9. Decisions still needed
 
 1. **Partner ratification** of the operating model (M360-1) and of the blast scope (M360-6).
-2. **Authorization of the implementation group** for the M360 adapter and the M360-compatible simulator, including
-   the extension of ADR-0012's scope (owner).
-3. **DLR 8 mapping.** Option A or B of §5 (owner; B changes the public API contract).
-4. **Length limits.** Align them with M360: the provider maximum of 10 segments (D-144).
-5. **The 95 % commitment.** Measurement and commitment (D-164; owner and business partner).
+2. **Production use** of the adapter: M360's approval, real credentials in a secret manager, the webhook
+   authentication of §8 item 1, and owner approval (gates PG-1, PG-9).
+3. **The 95 % commitment.** Measurement and commitment (D-164; owner and business partner).
 
-## 10. M360-compatible simulator (decision M360-2)
+Decided on 2026-12-09 (decision log §27): Group 9 authorized and ADR-0012 extended (G9-1, G9-6); DLR 8 shown as
+`delivered` (G9-2); the 10-segment limit enforced at acceptance (G9-3); the webhook protected by a secret path
+token and an optional source allowlist until M360 documents its own mechanism (G9-4).
+
+## 10. M360-compatible simulator (decision M360-2; implemented in Phase 4 Group 9)
+
+Implemented as `backend/internal/messaging/provider/m360/m360sim` and the executable `backend/cmd/m360sim` (optional
+`m360` profile of the local Compose stack). The adapter is `backend/internal/messaging/provider/m360`. How to run
+both, and the scenario list, are in `backend/README.md` ("M360 adapter").
 
 Until M360 approves the service application, the simulator reproduces M360's **documented** SMS behaviour, so the
 M360 adapter can be built and tested without M360:
