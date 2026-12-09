@@ -6,6 +6,11 @@
 #   migrate   one-off: applies database migrations as the migration role sms_migrator, then exits
 #   api       Go API, connected as the application role sms_app; started only after migrate has
 #             completed successfully
+#   dispatcher  messaging engine; provider SMS_PROVIDER (default: the in-process simulator)
+#   m360sim   profile "m360" only: the M360-compatible simulator (Phase 4 Group 9, decision log §27).
+#             Set SMS_PROVIDER=m360 and the M360_* values in .env, then
+#             `docker compose -f infra/local/compose.yaml --profile m360 up -d --build --wait`.
+#             It never connects to M360 and never sends an SMS.
 #
 # Roles: on a FRESH volume, postgres-init/10-sms-roles.sh creates sms_migrator and sms_app during the
 # image's first initialisation. An EXISTING volume (created before role separation) is upgraded
@@ -43,6 +48,20 @@ x-backend-database: &backend-database
   DB_NAME: ${DB_NAME:-sms}
   DB_SSLMODE: disable
   LOG_FORMAT: text
+
+# Provider settings shared by the api (capabilities only) and the dispatcher. The default is the
+# in-process simulator. With SMS_PROVIDER=m360 the dispatcher talks to the m360sim service (profile
+# "m360") and receives its delivery reports on port 8091 of the internal network. The M360_* values
+# are synthetic local placeholders from .env; they have no defaults here and are validated by the
+# services that use them.
+x-provider: &provider
+  SMS_PROVIDER: ${SMS_PROVIDER:-simulator}
+  M360_BASE_URL: http://m360sim:8090
+  M360_APP_KEY: ${M360_APP_KEY:-}
+  M360_APP_SECRET: ${M360_APP_SECRET:-}
+  M360_DLR_LISTEN_ADDR: ":8091"
+  M360_DLR_TOKEN: ${M360_DLR_TOKEN:-}
+  M360_REPORT_WINDOW: ${M360_REPORT_WINDOW:-10m}
 
 services:
   postgres:
@@ -94,7 +113,7 @@ services:
   api:
     <<: *backend
     environment:
-      <<: *backend-database
+      <<: [*backend-database, *provider]
       DB_USER: sms_app
       DB_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set; add it to infra/local/.env}
       # Listen on all interfaces inside the container; the host publishes it on 127.0.0.1 only.
@@ -119,16 +138,16 @@ services:
     stop_grace_period: 20s
 
   # Messaging engine (Phase 4 Group 2): hands accepted messages to the provider and applies receipts.
-  # The provider is the in-process SIMULATOR (decision log §15): nothing leaves the container and no
-  # SMS is sent. Its settings are synthetic. It publishes no port.
+  # The default provider is the in-process SIMULATOR (decision log §15): nothing leaves the container
+  # and no SMS is sent. With SMS_PROVIDER=m360 it uses the M360 adapter against the m360sim service
+  # (profile "m360"), which also stays inside this stack. Settings are synthetic. It publishes no port.
   dispatcher:
     <<: *backend
     entrypoint: ["/usr/local/bin/dispatcher"]
     environment:
-      <<: *backend-database
+      <<: [*backend-database, *provider]
       DB_USER: sms_app
       DB_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set; add it to infra/local/.env}
-      SMS_PROVIDER: simulator
       SIMULATOR_RECEIPT_DELAY: ${SIMULATOR_RECEIPT_DELAY:-2s}
       SIMULATOR_REPORT_WINDOW: ${SIMULATOR_REPORT_WINDOW:-10m}
     depends_on:
@@ -138,6 +157,24 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     stop_grace_period: 20s
+
+  # M360-compatible simulator (profile "m360"; Phase 4 Group 9, decision log §27): a local fake of
+  # M360's documented SMS API. The dispatcher sends to it; it posts delivery reports back to the
+  # dispatcher's webhook. Internal network only: it publishes no port and never connects to M360.
+  m360sim:
+    <<: *backend
+    profiles: ["m360"]
+    entrypoint: ["/usr/local/bin/m360sim"]
+    environment:
+      APP_ENV: development
+      M360SIM_LISTEN_ADDR: ":8090"
+      M360SIM_APP_KEY: ${M360_APP_KEY:-}
+      M360SIM_APP_SECRET: ${M360_APP_SECRET:-}
+      M360SIM_SENDER_IDS: ${M360SIM_SENDER_IDS:-EXAMPLECO}
+      M360SIM_REPORT_URL: http://dispatcher:8091/m360/dlr/${M360_DLR_TOKEN:-}
+      M360SIM_REPORT_DELAY: ${M360SIM_REPORT_DELAY:-2s}
+    restart: unless-stopped
+    stop_grace_period: 15s
 
   # Local administration tool (not started by `up`): create a tenant and an API key, revoke keys,
   # trace a message. Run it with:

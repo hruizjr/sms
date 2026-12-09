@@ -157,9 +157,11 @@ endpoints) and the RLS catalog guard. Each later group was approved separately:
 **Proposed groups after the 2026-12-09 owner decisions ([decision log §26](../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09); not authorized; the owner orders
 them relative to Group 8):**
 
-1. **M360 adapter and M360-compatible simulator:** the adapter behind the provider interface, the simulator mimicking
-   M360's documented SMS API, the authenticated delivery-report endpoint, status mapping (DLR 8 option, §5 of the
-   [M360 integration note](../integrations/m360/integration-note.md)), length and sender ID limits (M360-7).
+1. **M360 adapter and M360-compatible simulator — authorized 2026-12-09 as Group 9**
+   ([decision log §27](../engineering/decision-log.md#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)):
+   the adapter behind the provider interface, the simulator mimicking M360's documented SMS API, the token-protected
+   delivery-report endpoint, DLR 8 shown as `delivered`, the 10-segment limit. Sender ID limits (11 characters,
+   M360 provisioning) belong to the sender ID lifecycle (Group 8).
 2. **SMS blasts:** blast records, recipient-file upload and batch API submission, validation, review and confirmation,
    asynchronous creation of one message per recipient, progress, per-blast report and CSV export.
 3. **Status callbacks (webhooks)** to API clients: signed, retried, deduplicated (`AGENTS.md` §12).

@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Living document — thirteen ADRs accepted (2026-11-25; ADR-0010 and ADR-0012 (limited scope) on 2026-11-26); others Proposed | Project owner | 2026-12-09 |
+| Living document — thirteen ADRs accepted (2026-11-25; ADR-0010 and ADR-0012 (limited scope) on 2026-11-26; ADR-0012 scope extended 2026-12-09); others Proposed | Project owner | 2026-12-09 |
 
 ## 1. What an ADR is and why we use them
 
@@ -100,6 +100,8 @@ approval and no ADR status changed.
 the simulator until M360 approves the service application (see
 [§26](#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)). The
 operating-model and product-scope parts are pending business-partner ratification; no ADR status changed.
+**On 2026-12-09 the owner authorized Phase 4 Group 9, the M360 adapter and M360-compatible simulator** (see
+[§27](#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)), extending ADR-0012's limited scope to that one adapter.
 
 | ADR | Title | Status |
 | --- | ----- | ------ |
@@ -114,7 +116,7 @@ operating-model and product-scope parts are pending business-partner ratificatio
 | 0009 | Logical control/data plane separation | Proposed |
 | 0010 | Multi-tenancy: shared schema with `tenant_id`; RLS as evaluated defense-in-depth | **Accepted** (owner, 2026-11-26): option B for tenant-owned control-plane tables; high-volume data-plane tables **deferred** (RLS-5) |
 | 0011 | Credit ledger model | Proposed (revised 2026-11-24) |
-| 0012 | Provider abstraction, capabilities, and simulator adapter | **Accepted — limited scope** (owner, 2026-11-26): option B limited to the provisional interface, capability declarations, adapter abstraction and simulator; no SMPP library or real adapter |
+| 0012 | Provider abstraction, capabilities, and simulator adapter | **Accepted — limited scope** (owner, 2026-11-26): option B limited to the provisional interface, capability declarations, adapter abstraction and simulator; no SMPP library or real adapter; **extended 2026-12-09** to one HTTP adapter for M360, built and tested against the M360-compatible simulator only ([§27](#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)) |
 | 0013 | Frontend application structure and component strategy | **Accepted** (owner, 2026-11-25) |
 | 0014 | Database access and migration tooling | **Accepted** (owner, 2026-11-25) |
 | 0015 | API contracts: OpenAPI-first | **Accepted** (owner, 2026-11-25) |
@@ -527,6 +529,10 @@ payment model, refunds, pricing structure); ADR-0019.
 ### ADR-0012: Provider abstraction, capabilities, and simulator adapter
 
 - **Status:** **Accepted — limited scope** (by owner, 2026-11-26) — **option B, limited to the provisional
+
+**Extension (owner, 2026-12-09, [§27](#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)):** the accepted scope also covers **one HTTP adapter for M360**, built
+from M360's official documentation and tested only against the M360-compatible simulator. It never connects to M360
+until the owner separately approves production use (PG-1, PG-9). No SMPP library and no other real adapter.
   provider interface, capability declarations, adapter abstraction and simulator** · **Date proposed:** 2026-11-24
   · **Revised:** 2026-11-24 (provider capabilities and receipt normalization added)
 
@@ -2092,3 +2098,24 @@ partner approval is recorded. No ADR status changed.
 **Unchanged:** the public API's status model and contract (no change until a group proposes one); Group 8's
 authorization and its pending Batch 3 closure ([closure specification](../architecture/platform-administration-batch3-closure.md));
 destinations limited to the Philippines (D-043); all security, tenant-isolation and messaging-reliability rules.
+
+## 27. Phase 4 Group 9 — M360 adapter and M360-compatible simulator (2026-12-09)
+
+On 2026-12-09 the owner authorized this group ("start with the M360 adapter and simulator group") and answered its four
+design questions. It implements decisions M360-2 and M360-7 of [§26](#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)
+from M360's official documentation (M360-L3-AP-001 rev. 1.2.3; summary in the
+[M360 integration note](../integrations/m360/integration-note.md)). Results are "verified against the M360-compatible
+simulator", never against M360.
+
+| # | Decision |
+| - | -------- |
+| G9-1 | **Scope.** (1) An M360 adapter behind the provider interface (`internal/messaging/provider/m360`): submission over M360's documented SMS send API, classification of every outcome, and a delivery-report webhook receiver run by the adapter inside the dispatcher process (`Provider.Run`), storing reports through the existing receipt inbox. (2) An **M360-compatible simulator**: a local fake M360 server reproducing the documented send API, errors and delivery-report webhook (`internal/messaging/provider/m360/m360sim`, executable `cmd/m360sim`). (3) Configuration (`SMS_PROVIDER=m360` and `M360_*` settings), an optional `m360` profile in the local Compose stack, tests and documentation. **Excluded:** any connection to M360, real M360 credentials, production use, SMS blasts, client webhooks, database or public API contract changes, and Group 8 work |
+| G9-2 | **M360 SMS status 8 maps to `delivered`** (owner, option A of the integration note §5). For M360, `delivered` means "acknowledged by the mobile network (M360 SMS status 8)"; M360 does not report handset delivery. Status 16 maps to `undelivered` / `provider_reported_undelivered`, status 34 to `undelivered` / `provider_reported_expired`. No contract change |
+| G9-3 | **10-segment limit** (owner). The M360 adapter declares M360's documented maximum (1,530 characters with `dcs` 0, 670 with `dcs` 8, which is 10 segments) as its `MaxSegments` capability, so the existing acceptance rule refuses longer messages with `422 message-too-long` when M360 is the provider. Applies D-144's deferral to provider policy; no contract change |
+| G9-4 | **Webhook authentication until M360 documents its own** (owner). The delivery-report endpoint requires a secret token of at least 32 characters in its URL path, compared in constant time, and optionally a source-address allowlist (CIDR list); `POST` with JSON only, at most 64 KiB, answered within M360's 10-second limit. `TODO(telco-confirm): M360's webhook authentication and source addresses`. Production stays blocked until M360 answers (G9-5) |
+| G9-5 | **No route to M360 (S6, M360-2).** Configuration refuses `SMS_PROVIDER=m360` in production, and refuses an M360 base URL whose host is `m360.com.ph` or one of its subdomains, until the owner approves production use (gates PG-1, PG-9). The app key and secret are secrets (no defaults, never logged); only synthetic values exist, for the simulator |
+| G9-6 | **ADR-0012 scope extended** (owner) to this one HTTP adapter (ADR-0012 status line and extension note). No SMPP library and no other real adapter |
+| G9-7 | **Ordering** (owner instruction to start now). The group starts before PR #25 (Group 8 documentation and §26) is merged: its branch is stacked on that PR and its pull request targets that branch until #25 merges. Group 8 implementation still waits for the Batch 3 closure approval |
+| G9-8 | **Request mapping** (from the documentation): one recipient per request; `request_id` is the submission attempt's UUID without hyphens (32 hexadecimal characters; `TODO(telco-confirm)` on the allowed characters and length); `dcs` 0 for GSM-7 and 8 for UCS-2; credentials are body fields, so request bodies are never logged |
+| G9-9 | **Classification** (integration note §5): per-recipient 201 accepted; sender ID not provisioned or inactive, or invalid number, rejected; insufficient credits, HTTP 401, 404, 410 and 503 not sent and retryable, with an operator-visible log; other HTTP 4xx answers not sent, retryable (a request the platform built wrongly is not the message's fault); undocumented 5xx answers, an unreadable answer and a timeout or connection loss after the request was written are **uncertain** and never resubmitted; a failure before the request was written is not sent, retryable |
+| G9-10 | **Receipt details.** Duplicate key `transid:status_code`. The report time is not used until M360 confirms its time zone (`TODO(telco-confirm)`). Reports for other channels or unknown status codes are acknowledged and counted but not stored as receipts (they cannot be mapped) |

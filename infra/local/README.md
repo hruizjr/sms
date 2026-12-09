@@ -496,3 +496,19 @@ report the result in the pull request or to the owner:
 > **Phase 4 Group 2 changed the Compose file again** (the `dispatcher` service and the `smsctl` tool, same image).
 > That change has **not** been validated on Windows; it is verified on Linux by the local stack check in CI, and
 > the Windows CI job checks the Compose model (roles, simulator, no published port).
+
+## M360-compatible simulator (optional profile `m360`, Phase 4 Group 9)
+
+The dispatcher normally uses the in-process simulator. To try the **M360 adapter** end to end instead, against
+the local **M360-compatible simulator** (`m360sim`, a fake of M360's documented SMS API; decision log §27):
+
+1. In `infra/local/.env`, set `SMS_PROVIDER=m360` and the synthetic `M360_*` values shown in `.env.example`
+   (never real M360 credentials).
+2. Start the stack with the profile:
+   `docker compose -f infra/local/compose.yaml --profile m360 up -d --build --wait`
+3. Create an organization with a sender ID provisioned in `M360SIM_SENDER_IDS` (default `EXAMPLECO`):
+   `docker compose -f infra/local/compose.yaml run --rm smsctl bootstrap --name "Demo Co" --sender-id EXAMPLECO`
+
+`m360sim` publishes no port and never connects to M360; no SMS is sent. Scenarios by destination are listed in
+[`backend/README.md`](../../backend/README.md#m360-adapter-phase-4-group-9). Remove `SMS_PROVIDER` from `.env` to go
+back to the in-process simulator.

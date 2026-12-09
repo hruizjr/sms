@@ -1,18 +1,32 @@
 package config
 
 import (
+	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 )
 
 // Messaging environment variables (Phase 4 Group 2). Documented in backend/README.md and
 // backend/.env.example.
+//
+//nolint:gosec // G101 false positive: these are environment variable names, not credentials.
 const (
 	EnvSMSProvider = "SMS_PROVIDER"
 
 	EnvSimulatorReceiptDelay = "SIMULATOR_RECEIPT_DELAY"
 	EnvSimulatorMaxSegments  = "SIMULATOR_MAX_SEGMENTS"
 	EnvSimulatorReportWindow = "SIMULATOR_REPORT_WINDOW"
+
+	// M360 adapter (Phase 4 Group 9, decision log §27). Used only against the M360-compatible
+	// simulator until the owner approves production use.
+	EnvM360BaseURL           = "M360_BASE_URL"
+	EnvM360AppKey            = "M360_APP_KEY"
+	EnvM360AppSecret         = "M360_APP_SECRET"
+	EnvM360DLRListenAddr     = "M360_DLR_LISTEN_ADDR"
+	EnvM360DLRToken          = "M360_DLR_TOKEN"
+	EnvM360DLRAllowedSources = "M360_DLR_ALLOWED_SOURCES"
+	EnvM360ReportWindow      = "M360_REPORT_WINDOW"
 
 	EnvDispatchPollInterval   = "DISPATCH_POLL_INTERVAL"
 	EnvDispatchBatchSize      = "DISPATCH_BATCH_SIZE"
@@ -25,9 +39,19 @@ const (
 	EnvDispatchMaxMessageAge  = "DISPATCH_MAX_MESSAGE_AGE"
 )
 
-// ProviderSimulator is the only provider that exists (simulator-only development, decision log
-// §15). Real provider adapters are added under their own approval, with their own settings.
+// ProviderSimulator is the in-process simulator (simulator-only development, decision log §15).
 const ProviderSimulator = "simulator"
+
+// ProviderM360 is the M360 adapter (decision log §27). Until the owner approves production use it is
+// refused in production and may not point at M360's own hosts (G9-5): it runs against the
+// M360-compatible simulator.
+const ProviderM360 = "m360"
+
+// DefaultM360DLRListenAddr is the delivery-report webhook's default listen address (loopback).
+const DefaultM360DLRListenAddr = "127.0.0.1:8091"
+
+// m360MinTokenLength mirrors m360.MinDLRTokenLength (config does not import adapters).
+const m360MinTokenLength = 32
 
 // Defaults. The simulator values are synthetic. The dispatch values are engineering defaults for
 // local development, not telco terms (real limits come from provider agreements, AGENTS.md §11.4).
@@ -51,6 +75,23 @@ type ProviderConfig struct {
 	// real adapter is approved).
 	Name      string
 	Simulator SimulatorConfig
+	// M360 is set only when Name is ProviderM360.
+	M360 *M360Config
+}
+
+// M360Config configures the M360 adapter. The app key, app secret and webhook token are secrets.
+type M360Config struct {
+	BaseURL   string
+	AppKey    Secret
+	AppSecret Secret
+	// DLRListenAddr is the delivery-report webhook's listen address; DLRToken its secret path token.
+	DLRListenAddr string
+	DLRToken      Secret
+	// DLRAllowedSources optionally restricts the webhook to these source address ranges.
+	DLRAllowedSources []netip.Prefix
+	// ReportWindow is the reporting window after which a submitted message without a final report
+	// becomes unknown; 0 disables it. M360 documents none (TODO(telco-confirm)).
+	ReportWindow time.Duration
 }
 
 // SimulatorConfig configures the simulated provider. Every value is synthetic.
@@ -78,8 +119,11 @@ type DispatchConfig struct {
 
 // ReportWindow returns the reporting window of the configured provider.
 func (c ProviderConfig) ReportWindow() time.Duration {
-	if c.Name == ProviderSimulator {
+	switch {
+	case c.Name == ProviderSimulator:
 		return c.Simulator.ReportWindow
+	case c.Name == ProviderM360 && c.M360 != nil:
+		return c.M360.ReportWindow
 	}
 	return 0
 }
@@ -100,8 +144,14 @@ func (r *reader) provider(env Environment) ProviderConfig {
 		if env == EnvironmentProduction {
 			r.fail(EnvSMSProvider, "the simulator cannot be used in production")
 		}
+	case ProviderM360:
+		// No production use until the owner approves it (decision log §27, G9-5; gates PG-1, PG-9).
+		if env == EnvironmentProduction {
+			r.fail(EnvSMSProvider, "M360 cannot be used in production until the owner approves production use (decision log §27)")
+		}
+		cfg.M360 = r.m360()
 	default:
-		r.fail(EnvSMSProvider, "must be %q (the only provider available); got %q", ProviderSimulator, cfg.Name)
+		r.fail(EnvSMSProvider, "must be %q or %q; got %q", ProviderSimulator, ProviderM360, cfg.Name)
 	}
 	cfg.Simulator = SimulatorConfig{
 		ReceiptDelay: r.optionalDuration(EnvSimulatorReceiptDelay, DefaultSimulatorReceiptDelay),
@@ -147,4 +197,55 @@ func (r *reader) optionalDuration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+// m360 reads the M360 adapter settings. Secrets have no defaults (AGENTS.md §7.7) and never appear in
+// error messages.
+func (r *reader) m360() *M360Config {
+	c := &M360Config{
+		BaseURL:       r.str(EnvM360BaseURL, ""),
+		AppKey:        Secret(r.str(EnvM360AppKey, "")),
+		AppSecret:     Secret(r.str(EnvM360AppSecret, "")),
+		DLRListenAddr: r.str(EnvM360DLRListenAddr, DefaultM360DLRListenAddr),
+		DLRToken:      Secret(r.str(EnvM360DLRToken, "")),
+		ReportWindow:  r.optionalDuration(EnvM360ReportWindow, 0),
+	}
+	if c.BaseURL == "" {
+		r.fail(EnvM360BaseURL, "is required with %s=%s", EnvSMSProvider, ProviderM360)
+	} else if u, err := url.Parse(c.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		r.fail(EnvM360BaseURL, "must be an http or https URL with a host and no path, such as http://127.0.0.1:8090; got %q", c.BaseURL)
+	} else if host := strings.ToLower(u.Hostname()); host == "m360.com.ph" || strings.HasSuffix(host, ".m360.com.ph") {
+		// No connection to M360 itself until production use is approved (S6, G9-5).
+		r.fail(EnvM360BaseURL, "must not point at M360 (%s) until the owner approves production use; use the M360-compatible simulator", host)
+	}
+	if c.AppKey == "" {
+		r.fail(EnvM360AppKey, "is required with %s=%s", EnvSMSProvider, ProviderM360)
+	}
+	if c.AppSecret == "" {
+		r.fail(EnvM360AppSecret, "is required with %s=%s", EnvSMSProvider, ProviderM360)
+	}
+	if c.DLRListenAddr != "" {
+		r.address(EnvM360DLRListenAddr, c.DLRListenAddr)
+		if len(c.DLRToken) < m360MinTokenLength || strings.ContainsAny(string(c.DLRToken), "/?#% ") {
+			r.fail(EnvM360DLRToken, "must have at least %d characters and no '/', '?', '#', '%%' or spaces", m360MinTokenLength)
+		}
+	}
+	for _, raw := range strings.Split(r.str(EnvM360DLRAllowedSources, ""), ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(raw)
+		if err != nil {
+			addr, aerr := netip.ParseAddr(raw)
+			if aerr != nil {
+				r.fail(EnvM360DLRAllowedSources, "must be a comma-separated list of IP addresses or CIDR ranges; got %q", raw)
+				continue
+			}
+			p = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		c.DLRAllowedSources = append(c.DLRAllowedSources, p.Masked())
+	}
+	return c
 }
