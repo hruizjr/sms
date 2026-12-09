@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — pending owner review; §1 and §4 updated for the EX-9 business-decisions review (2026-11-26) | Project owner | 2026-11-26 |
+| Draft — pending owner review; §1 and §4 updated for the EX-9 business-decisions review (2026-11-26); §5 note for the M360 and SMS blast decisions (2026-12-09) | Project owner | 2026-12-09 |
 
 > This brief describes **intent**, not confirmed facts. Items requiring verification are tracked in the
 > [discovery register](../requirements/discovery-register.md).
@@ -70,6 +70,13 @@ The competitive landscape (existing aggregators, pricing, differentiators) has n
 | Taxes | Unknown | VAT treatment, official receipts/invoicing requirements |
 
 ## 5. Initial product scope
+
+> **Update 2026-12-09 ([decision log §26](../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09), pending partner ratification):**
+> the platform will send through **M360** as its upstream aggregator, and its main use case is **SMS blasts**:
+> organizations send one message to many recipients and need a status for every SMS ("sent" is enough; handset
+> delivery is not required). Bulk sending, blast reports and status callbacks therefore move into scope; the texts
+> below on single-recipient sending stay in force until the blast implementation group is authorized and updates
+> them.
 
 The owner's initial capability list (see `AGENTS.md` §3.2) is treated as **product expectations, not an
 SRS**. The proposed approach is to define a **Minimum Viable Product (MVP)** after discovery. A candidate

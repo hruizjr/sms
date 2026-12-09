@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| **Owner-approved, pending partner ratification (PR)** — product scope and pricing need business-partner approval under governance rule G1 ([decision log §17](../engineering/decision-log.md#17-owner-decisions--business-decisions-review-phase-2-ex-9-2026-11-26)); none has been ratified yet. All 34 capabilities decided by the owner (21 MVP, 8 Post-MVP, 5 Deferred) with production gates PG-1 to PG-8 (PG-9 added 2026-11-26 with the EX-3 simulator-only decision; PG-10 with the EX-2 provisional traffic targets); launch customers TBD until pilot discovery (D-061, EX-1 amended). Earlier decisions: MVP-01, 05, 08, 09, 13, 29, 30 (2026-11-25); MVP-11, 12 (2026-11-26) | Project owner | 2026-11-26 |
+| **Owner-approved, pending partner ratification (PR)** — product scope and pricing need business-partner approval under governance rule G1 ([decision log §17](../engineering/decision-log.md#17-owner-decisions--business-decisions-review-phase-2-ex-9-2026-11-26)); none has been ratified yet. All 34 capabilities decided by the owner (21 MVP, 8 Post-MVP, 5 Deferred) with production gates PG-1 to PG-8 (PG-9 added 2026-11-26 with the EX-3 simulator-only decision; PG-10 with the EX-2 provisional traffic targets); launch customers TBD until pilot discovery (D-061, EX-1 amended). Earlier decisions: MVP-01, 05, 08, 09, 13, 29, 30 (2026-11-25); MVP-11, 12 (2026-11-26). MVP-14 implementation status noted (not implemented, 2026-11-29) | Project owner | 2026-11-29 |
 
 This worksheet helps the owner decide what launches first (D-089, D-020). Every capability from the
 original product expectations (D-007) is listed and classified:
@@ -38,7 +38,7 @@ The approved scope, the production gates and the decisions that remain open are 
 | MVP-11 | Contact book, groups, and segmentation | Client user | Deferrable | **Deferrable** — saved contacts and contact groups deferred from the MVP; the MVP portal takes a manually entered mobile number per single-recipient message (owner, 2026-11-26) |
 | MVP-12 | Campaign scheduling | Client user | Deferrable* | **Deferrable** — campaign scheduling deferred with campaign approval and bulk sending; a separate scheduled-single-message feature is not ruled out (owner, 2026-11-26) |
 | MVP-13 | Campaign approval by admin (policy-based) | Admin | ~~Essential~~ **Deferrable** | **Deferred beyond the MVP** — no bulk sending or campaign-sending workflow in the MVP; essential abuse controls stay (MVP-01, MVP-05, MVP-29, MVP-30) (owner, 2026-11-25); counted as **Deferred** in the approved scope (owner, 2026-11-26) |
-| MVP-14 | Opt-out / suppression enforcement | System, admin | Essential | **MVP (manual lists)** — platform-wide and tenant-specific suppression lists checked for every outbound message before dispatch (owner, 2026-11-26) |
+| MVP-14 | Opt-out / suppression enforcement | System, admin | Essential | **MVP (manual lists)** — platform-wide and tenant-specific suppression lists checked for every outbound message before dispatch (owner, 2026-11-26); **not implemented** (2026-11-29) |
 | MVP-15 | Inbound messages (replies, keywords) | Client | Deferrable | **Post-MVP** — the MVP is one-way transactional messaging (owner, 2026-11-26) |
 | MVP-16 | Per-message delivery status and history | Client user, developer | Essential | **MVP (API and portal)** — append-only history; masked numbers; uncertain kept distinct; no message content by default (owner, 2026-11-26) |
 | MVP-17 | Delivery report export (CSV) | Client user | Essential | **Post-MVP** — API listing and portal history suffice initially (owner, 2026-11-26) |
@@ -328,6 +328,12 @@ Choosing a capability for the MVP does not make it buildable. These decisions or
 - **Owner decision (2026-11-26, EX-1 review):** **MVP (manual lists).** Platform-wide and tenant-specific suppression lists are maintained
   and every outbound message is checked before dispatch. Changes are audited and tenant isolation is preserved.
   Keyword opt-out waits for inbound messages (MVP-15). Legal obligations stay open (D-122).
+- **Implementation status (2026-11-29):** **not implemented.** No suppression list exists and no recipient is checked
+  at acceptance or before dispatch. The public API contract reserves the names `422 recipient-opted-out` and
+  `recipient_opted_out`; neither is returned today. The exact enforcement point and the resulting API response and
+  message status are **undecided** until this capability is designed. Refusing a request before acceptance and
+  changing the status of an accepted message are possible approaches, not approved behaviour. The owner decision
+  above is unchanged ([decision log §25.9](../engineering/decision-log.md#259-public-api-contract-recipient-suppression-wording-2026-11-29), G8-80 and G8-81).
 
 ### MVP-15 — Inbound messages
 - **Problem:** replies and keyword opt-outs require inbound handling.

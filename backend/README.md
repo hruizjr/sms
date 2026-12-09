@@ -163,9 +163,17 @@ report `503` when the pool is exhausted.
 | Application | `GET /portal/v1/usage` | Every role (`usage:read`): accepted messages and segments by Asia/Manila day and month, and the configured quotas with their use (Phase 4 Group 7). |
 
 The `/v1` endpoints follow [`contracts/openapi/public-api-v1.yaml`](../contracts/openapi/public-api-v1.yaml)
-exactly. Not implemented (no decided values or features yet): credit checks (`402`) and suppression lists
-(`recipient-opted-out`). Request-rate limits (`429 rate-limited`) and usage quotas (`429 quota-exceeded`) are
-implemented (Phase 4 Group 7, below).
+exactly. Not implemented (no features yet):
+
+- **Billing and credit enforcement.** No credit is checked or reserved; `402 insufficient-credit` is reserved in
+  the contract and never returned.
+- **Recipient suppression and opt-out enforcement.** No recipient is checked against a suppression list;
+  `422 recipient-opted-out` and the status reason `recipient_opted_out` are reserved in the contract and never
+  produced (the reason constant exists in `internal/messaging/status.go` but is not assigned). The enforcement
+  point and resulting behaviour are undecided.
+
+Request-rate limits (`429 rate-limited`) and usage quotas (`429 quota-exceeded`) are implemented (Phase 4 Group 7,
+below). A quota refusal is a `429`, never a `402`.
 
 Errors use RFC 9457 problem documents (`application/problem+json`) with type `about:blank`, the
 HTTP status title, a fixed client-safe detail, and the request ID. Internal error text, panic values,

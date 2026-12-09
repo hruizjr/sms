@@ -4,6 +4,11 @@
 | ------ | ----- | ------------ |
 | Draft — no telco information received yet; technical discovery formally deferred during simulator-only development (owner decision 2026-11-26, EX-3/EX-7). **No question below has been answered** | Project owner | 2026-11-26 |
 
+> **Update 2026-12-09 ([decision log §26](../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)):**
+> the owner decided to use **M360** as the upstream aggregator (pending partner ratification). The questions for M360
+> are in the [M360 integration note](m360/integration-note.md) §8. The direct-telco questions below are on hold; they
+> stay unanswered and are kept in case direct integration is pursued later.
+
 ## Purpose and rules
 
 This checklist lists what we must learn from each telco before designing or building its integration.
@@ -139,6 +144,10 @@ Legend: `—` not asked · `Asked` · `Partial` · `Confirmed` (with evidence) �
 - [ ] Behaviour when an unregistered sender ID is used (rejection, replacement, blocking).
 - [ ] Availability and process for short codes and long numbers; two-way support. **[Business]**
 - [ ] Any regulatory rules on sender identification. **[Regulatory]**
+- [ ] Can one sender ID be registered for more than one customer (sharing)? If so, what authorization does the telco
+      require, and does it treat sender IDs case-sensitively? (Asked for Phase 4 Group 8: the platform allows one
+      organization per sender ID by default, and sharing only with documented authorization and carrier or partner
+      approval, owner decision G8-69. `TODO(telco-confirm)`.)
 
 ## 10. Message encoding and segmentation
 - [ ] Supported character sets; GSM-7 extension table support; national language shift tables.

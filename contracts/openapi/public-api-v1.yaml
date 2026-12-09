@@ -6,7 +6,17 @@ info:
   description: |
     **Status: draft contract (Phase 3 Group 3), implemented in Phase 4 Group 2 against the simulator provider
     only (no real network). Request-rate limits, usage quotas and usage metering are implemented (Phase 4
-    Group 7); credit checks and suppression lists are not implemented yet.**
+    Group 7); billing and credit enforcement and recipient suppression (opt-out) enforcement are not
+    implemented yet.**
+
+    - **Credit:** no credit is checked or reserved. `402 insufficient-credit` is **reserved and not
+      currently returned**. It is not the usage-quota response: a message over a configured usage quota
+      is refused with `429 quota-exceeded`, which is implemented (see *Rate limits and quotas*).
+    - **Suppression:** recipients are not currently checked against any suppression or opt-out list,
+      neither when a request is accepted nor before a message is handed to a provider. The
+      `422 recipient-opted-out` response and the status reason `recipient_opted_out` are **reserved and
+      not currently returned**. Where suppression would be enforced, and the resulting API response and
+      message status, are **undecided** until suppression is designed.
     Owner decisions recorded on 2026-11-25 are applied. Values still marked *provisional* depend on
     open owner decisions listed in `contracts/openapi/README.md` §7 and the discovery register; they may
     change before `v1` is published.
@@ -578,6 +588,12 @@ components:
             request_id: 9b2f4c1e7d3a5b63
     InsufficientCredit:
       description: |
+        **Reserved; not currently returned.** Billing and credit enforcement are not implemented, so
+        no request is refused for insufficient credit today. The meaning below is the owner-approved
+        definition that applies once credit enforcement is implemented. This is not the usage-quota
+        response: a message that would exceed a configured usage quota is refused with
+        `429 quota-exceeded` (implemented), never with `402`.
+
         The account does not have enough available credit to accept this message. Nothing was
         processed and the idempotency key was not recorded, so the same request can be retried with
         the same key after a top-up (owner decisions D-094c and D-146, 2026-11-25: not recorded;
@@ -670,9 +686,13 @@ components:
         - `sender-id-not-approved` — `sender_id` is not an approved sender ID of the account.
         - `destination-not-supported` — the platform does not serve this destination.
         - `message-too-long` — the body needs more segments than the platform allows.
-        - `recipient-opted-out` — the recipient is on the account's or the platform's suppression
-          list. Suppression is checked again before hand-off, so an accepted message can still end
-          as `rejected` with reason `recipient_opted_out`.
+        - `recipient-opted-out` — **reserved; not currently returned.** Recipient suppression and
+          opt-out enforcement are not implemented, so no request is refused for this reason today.
+          Where suppression would be enforced, and the resulting API response and message status,
+          are **undecided** until suppression is designed; this entry does not define that
+          behaviour. Possible design approaches include refusing a request before it is accepted, or
+          changing the status of a message after it was accepted; **neither is an approved part of
+          this contract**.
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestID'

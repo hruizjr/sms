@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — pending owner review | Project owner | 2026-11-26 |
+| Draft — pending owner review | Project owner | 2026-12-09 |
 
 This roadmap sequences the work and defines **acceptance criteria** for each milestone. It deliberately
 contains **no dates**: timing depends on telco, regulatory, and business inputs that are not yet known.
@@ -134,7 +134,41 @@ before or alongside the first tenant-owned table; the API must not use the boots
 tables follow the adopted RLS conditions (ADR-0010).
 **Group 1 (authorized 2026-11-26, [decision log §18](../engineering/decision-log.md#18-owner-decisions--database-role-separation-and-tenant-registry-phase-4-group-1-2026-11-26)):**
 database role separation, the tenant-context helper, the platform-owned tenant registry (repository only, no
-endpoints) and the RLS catalog guard. Later groups need separate approval.
+endpoints) and the RLS catalog guard. Each later group was approved separately:
+- **Groups 2–7 (merged):** messaging backend and simulator (§19), first client portal (§20), portal redesign and API key
+  management (§21), portal UI (§22), security audit log and sign-in limits (§23), public API limits, quotas and usage
+  metering (§24). Some of their work is also listed under Phases 6 and 9 (simulator, idempotent submission, rate
+  limiting, audit log); those checkboxes are not updated here.
+- **Group 8 (authorized 2026-11-29, [decision log §25](../engineering/decision-log.md#25-phase-4-group-8--platform-administration-foundation-2026-11-29); not implemented):**
+  platform administration foundation: internal administrators with mandatory MFA, the Super Admin, Operations and Finance
+  roles, admin sessions, `admin-portal`, tenant lifecycle, platform administration audit, sender ID and limit/quota
+  administration, restricted platform security-event access; added on 2026-11-29: internal administrator management by
+  Super Admins (G8-23) and the sender ID request and review lifecycle (G8-25). Design batches 1 (RBAC, deployment; G8-11 to G8-22) and 2
+  (MFA, sessions, throttling, bootstrap and invitations; G8-26 to G8-49) approved, and the QR-code library `uqr@0.1.3`
+  approved subject to source review (G8-50); batch 3 (platform audit, security events, cross-tenant boundaries, sender
+  ID lifecycle and sharing rule; G8-51 to G8-75, corrected by G8-76 to G8-79) approved; the Batch 3 closure of the remaining
+  technical decisions is accepted in architectural direction and pending final approval
+  ([closure specification](../architecture/platform-administration-batch3-closure.md)); batch 4 (frontend, DG-9) still open; implementation starts after the owner approves the remaining design decisions
+  ([platform administration design](../architecture/platform-administration-design.md)). Production admin functionality
+  stays disabled until the external immutable audit export is verified (G8-24). It addresses the admin parts of the
+  criteria below (administrators and organizations); client user management by organization Owners is excluded (G8-10),
+  so the client-user part of the first criterion stays open after Group 8.
+
+**Proposed groups after the 2026-12-09 owner decisions ([decision log §26](../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09); not authorized; the owner orders
+them relative to Group 8):**
+
+1. **M360 adapter and M360-compatible simulator:** the adapter behind the provider interface, the simulator mimicking
+   M360's documented SMS API, the authenticated delivery-report endpoint, status mapping (DLR 8 option, §5 of the
+   [M360 integration note](../integrations/m360/integration-note.md)), length and sender ID limits (M360-7).
+2. **SMS blasts:** blast records, recipient-file upload and batch API submission, validation, review and confirmation,
+   asynchronous creation of one message per recipient, progress, per-blast report and CSV export.
+3. **Status callbacks (webhooks)** to API clients: signed, retried, deduplicated (`AGENTS.md` §12).
+4. **Prepaid credits** (MVP-20; needs ADR-0019, D-080 and D-083 decided).
+5. **Fair sending and capacity:** throughput limit at M360's contracted rate, fair sharing between organizations,
+   partitioning and retention of message tables, several dispatchers, load tests at 1.5 million SMS per day
+   (D-165, PG-10). Opt-out lists (MVP-14) are scheduled with or before the first promotional blasts.
+
+Later groups need separate approval.
 **Acceptance criteria:**
 - [ ] Admin can create tenants and users; users can log in; MFA enforced for admins.
 - [ ] Permission checks on every endpoint; authorization matrix tests pass.
@@ -190,7 +224,14 @@ credentials, network connectivity (VPN/IP allowlisting).
 - [x] Durable, append-only security audit log for portal authentication and API key lifecycle (owner decision G4-8;
   Phase 4 Group 6, decision log §23).
 - [ ] External immutable audit export or externally anchored integrity evidence (S-8, G6-19), and retention periods
-  with automated expiry (S-4, PG-4) decided and implemented.
+  with automated expiry (S-4, PG-4) decided and implemented. Production admin functionality is not enabled before the
+  export is operational and verified (G8-24), with the activation conditions of G8-75, validated by the release process
+  through a signed, independently verifiable attestation (G8-77).
+- [ ] Production administrator access behind a trusted access layer (VPN or identity-aware proxy; G8-21), a
+  separately approved break-glass procedure for Super Admin access (G8-44), at least two active Super Admins before
+  normal production administration (G8-45, enforced by a restricted mode, G8-49), the bootstrap credentials issued and
+  removed per environment (G8-42, G8-48), and the TOTP
+  encryption key in a secret manager with a rotation procedure (G8-27, S-6).
 - [ ] `TRUSTED_PROXIES` set to the production load balancer's or reverse proxy's actual addresses (the API refuses to
   start in production without it, G6-15), edge rate limiting or a WAF in front of the API, the password-hashing
   limits measured on the production hardware, database-pool contention tested during sign-in floods, the sign-in
