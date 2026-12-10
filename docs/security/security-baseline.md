@@ -313,17 +313,19 @@ they are alert conditions, not rate limits.
 | Rate-limit table growth | Rows can be counted in PostgreSQL; no metric | Live rows and size of `portal_sign_in_failure_budgets` and `portal_sign_in_request_buckets` from the database monitoring, for example the PostgreSQL statistics views; alert above about 500,000 rows each (ten cycles' work of one process; initial value) |
 | Database pool pressure during sign-in floods | No pool metric | pgx pool statistics: acquired connections, acquire wait time, empty acquires; alert when acquire waits rise with sign-in traffic |
 
-**Admin sign-in throttling (Phase 4 Group 8, G8-38 and G8-47; approved, not implemented).** These metrics are to be
-implemented with the admin sign-in. Labels never contain an email, address or account, and the thresholds are initial
-recommendations.
+**Admin sign-in throttling (Phase 4 Group 8, G8-38 and G8-47; implemented in pull request 8.1).** The admin process
+(`cmd/admin`) exports these metrics on its own loopback metrics listener. Labels never contain an email, address or
+account, and the thresholds are initial recommendations. Delivering the alerts is S-13.
 
-| Concern | Metric (planned) | Recommended alert |
-| ------- | ---------------- | ----------------- |
+| Concern | Metric | Recommended alert |
+| ------- | ------ | ----------------- |
 | Account under an account-wide delay | `sms_admin_signin_account_delay_active` (gauge: number of accounts currently under the 30-second rule) | Any value above 0: a distributed guessing attempt against an administrator |
 | Sustained failures | `sms_admin_signin_failures_total{factor}` (`password`, `totp`, `recovery_code`) | More than 20 in 15 minutes across all accounts |
 | Throttled attempts | `sms_admin_signin_throttled_total{layer}` (`source`, `account_source`, `account`) | No fixed alert; graph it. A sustained rise means an attack, or a limit that is too strict |
 | Recovery-code use | `sms_admin_recovery_code_uses_total` | Any increase: confirm with the administrator that it was them |
-| Throttling cleanup | The Group 6 cleanup metrics, for the admin tables | As for the sign-in limit cleanup above |
+| Throttling cleanup | `sms_admin_signin_cleanup_runs_total{result}`, `sms_admin_signin_cleanup_deleted_rows_total{table}`, `sms_admin_signin_cleanup_duration_seconds`, `sms_admin_signin_cleanup_last_success_timestamp_seconds` | As for the sign-in limit cleanup above |
+| Platform audit write failures | `sms_admin_audit_write_failures_total` (records of refusals and sign-in events that could not be written; a refused action stays refused) | Any increase |
+| Two-Super-Admin mode | `sms_admin_restricted_mode` (1 while production has fewer than two active, MFA-enrolled Super Admins, G8-49) | Value 1 after the initial setup |
 
 ## 10. Infrastructure and supply chain (when infrastructure exists)
 

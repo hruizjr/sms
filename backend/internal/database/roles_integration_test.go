@@ -52,7 +52,7 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	roles := dbtest.NewMigratedDatabase(t)
 	admin := open(t, roles.Admin)
 
-	for _, role := range []string{dbroles.Migrator, dbroles.App} {
+	for _, role := range []string{dbroles.Migrator, dbroles.App, dbroles.Admin, dbroles.AdminBootstrap} {
 		got := value[string](t, ctx, admin, `
 			SELECT format('super=%s bypassrls=%s createrole=%s createdb=%s replication=%s inherit=%s login=%s',
 			              rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolinherit, rolcanlogin)
@@ -70,6 +70,10 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	owners := value[[]string](t, ctx, admin, `
 		SELECT array_agg(tablename || ' ' || tableowner ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public'`)
 	if want := []string{
+		"admin_bootstrap sms_migrator", "admin_recovery_codes sms_migrator", "admin_sessions sms_migrator",
+		"admin_setup_tokens sms_migrator", "admin_sign_in_account_source_throttles sms_migrator",
+		"admin_sign_in_account_throttles sms_migrator", "admin_sign_in_source_throttles sms_migrator",
+		"admin_users sms_migrator",
 		"api_key_rate_buckets sms_migrator", "api_key_rate_limits sms_migrator",
 		"api_keys sms_migrator", "billing_balances sms_migrator", "billing_ledger_entries sms_migrator",
 		"billing_rates sms_migrator", "blast_bodies sms_migrator", "blast_recipients sms_migrator", "blasts sms_migrator",
@@ -77,7 +81,8 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"idempotency_keys sms_migrator", "message_bodies sms_migrator", "message_charges sms_migrator",
 		"message_receipts sms_migrator",
 		"message_status_history sms_migrator", "message_usage sms_migrator", "messages sms_migrator", "opt_outs sms_migrator",
-		"organization_rate_buckets sms_migrator", "organization_rate_limits sms_migrator", "platform_opt_outs sms_migrator",
+		"organization_rate_buckets sms_migrator", "organization_rate_limits sms_migrator",
+		"platform_admin_audit_events sms_migrator", "platform_opt_outs sms_migrator",
 		"platform_security_events sms_migrator",
 		"portal_login_directory sms_migrator", "portal_sessions sms_migrator",
 		"portal_sign_in_failure_budgets sms_migrator", "portal_sign_in_request_buckets sms_migrator",
@@ -87,6 +92,11 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"webhook_deliveries sms_migrator", "webhook_endpoints sms_migrator", "webhook_events sms_migrator",
 	}; !slices.Equal(owners, want) {
 		t.Errorf("table owners = %v, want %v", owners, want)
+	}
+	for _, role := range []string{dbroles.Admin, dbroles.AdminBootstrap} {
+		if n := value[int](t, ctx, admin, `SELECT count(*) FROM pg_class WHERE relowner = $1::regrole`, role); n != 0 {
+			t.Errorf("%s owns %d relations, want 0", role, n)
+		}
 	}
 	if n := value[int](t, ctx, admin, `SELECT count(*) FROM pg_class WHERE relowner = 'sms_app'::regrole`); n != 0 {
 		t.Errorf("sms_app owns %d relations, want 0", n)
@@ -355,24 +365,29 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 	}{
 		{"bootstrap superuser", roles.Admin, []string{"is a superuser", "has BYPASSRLS", "has CREATEROLE"}},
 		{"migration role", roles.Migrator, []string{
-			"owns tables or other relations: api_key_rate_buckets, api_key_rate_limits, api_keys, " +
+			"owns tables or other relations: admin_bootstrap, admin_recovery_codes, admin_sessions, admin_setup_tokens, " +
+				"admin_sign_in_account_source_throttles, admin_sign_in_account_throttles, admin_sign_in_source_throttles, " +
+				"admin_users, api_key_rate_buckets, api_key_rate_limits, api_keys, " +
 				"billing_balances, billing_ledger_entries, billing_rates, blast_bodies, blast_recipients, blasts, dispatch_jobs, " +
 				"goose_db_version, goose_db_version_id_seq, " +
 				"idempotency_keys, message_bodies, message_charges, message_receipts, messages, message_status_history, message_usage, " +
-				"opt_outs, organization_rate_buckets, organization_rate_limits, platform_opt_outs, platform_security_events, " +
+				"opt_outs, organization_rate_buckets, organization_rate_limits, platform_admin_audit_events, " +
+				"platform_admin_audit_events_seq_seq, platform_opt_outs, platform_security_events, " +
 				"portal_login_directory, portal_sessions, portal_sign_in_failure_budgets, portal_sign_in_request_buckets, " +
 				"portal_users, provider_rate_buckets, provider_receipts, " +
 				"security_audit_events, sender_ids, submission_attempts, tenants, usage_counters, usage_quotas, " +
 				"webhook_deliveries, webhook_endpoints, webhook_events",
 			"owns functions: record_message_usage(uuid,uuid,text,uuid,uuid,timestamp with time zone,date,date,text,integer,bytea,text), " +
-				"reject_audit_event_change(), reject_usage_record_change(), " +
+				"reject_audit_event_change(), reject_usage_record_change(), restrict_bootstrap_audit_event(), " +
 				"take_rate_tokens(uuid,uuid,text,timestamp with time zone,text,integer,integer,integer,integer)",
 			"may create objects in schemas: public",
-			"has TRUNCATE on: api_key_rate_buckets, api_key_rate_limits, api_keys, " +
+			"has TRUNCATE on: admin_bootstrap, admin_recovery_codes, admin_sessions, admin_setup_tokens, " +
+				"admin_sign_in_account_source_throttles, admin_sign_in_account_throttles, admin_sign_in_source_throttles, " +
+				"admin_users, api_key_rate_buckets, api_key_rate_limits, api_keys, " +
 				"billing_balances, billing_ledger_entries, billing_rates, blast_bodies, blast_recipients, blasts, dispatch_jobs, goose_db_version, " +
 				"idempotency_keys, message_bodies, message_charges, message_receipts, " +
 				"messages, message_status_history, message_usage, opt_outs, organization_rate_buckets, organization_rate_limits, " +
-				"platform_opt_outs, platform_security_events, portal_login_directory, portal_sessions, " +
+				"platform_admin_audit_events, platform_opt_outs, platform_security_events, portal_login_directory, portal_sessions, " +
 				"portal_sign_in_failure_budgets, portal_sign_in_request_buckets, portal_users, provider_rate_buckets, provider_receipts, " +
 				"security_audit_events, sender_ids, " +
 				"submission_attempts, tenants, usage_counters, usage_quotas, webhook_deliveries, webhook_endpoints, webhook_events"}},
@@ -454,6 +469,75 @@ func TestIntegrationCheckMigrationRole(t *testing.T) {
 	}
 }
 
+// The platform administration roles (Phase 4 Group 8, G8-19, G8-48) pass their own checks and refuse
+// each other's purpose: cmd/admin never runs as sms_app or sms_admin_bootstrap, and the bootstrap never
+// runs as sms_admin.
+func TestIntegrationCheckAdministrationAndBootstrapRoles(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	roles := dbtest.NewMigratedDatabase(t)
+	adminRole := open(t, dbtest.RoleConfig(t, roles.Admin, dbroles.Admin))
+	bootstrap := open(t, dbtest.RoleConfig(t, roles.Admin, dbroles.AdminBootstrap))
+	app := open(t, roles.App)
+	super := open(t, roles.Admin)
+
+	if err := database.CheckAdministrationRole(ctx, adminRole.Pool()); err != nil {
+		t.Errorf("CheckAdministrationRole() as sms_admin = %v, want nil", err)
+	}
+	if err := database.CheckBootstrapRole(ctx, bootstrap.Pool()); err != nil {
+		t.Errorf("CheckBootstrapRole() as sms_admin_bootstrap = %v, want nil", err)
+	}
+	if err := database.CheckApplicationRole(ctx, adminRole.Pool()); err != nil {
+		t.Errorf("CheckApplicationRole() as sms_admin = %v, want nil (the same limits)", err)
+	}
+	for _, tc := range []struct {
+		name  string
+		check func(context.Context, database.Querier) error
+		db    *database.DB
+		want  string
+	}{
+		{"administration as sms_app", database.CheckAdministrationRole, app, "is not sms_admin"},
+		{"administration as sms_admin_bootstrap", database.CheckAdministrationRole, bootstrap, "is not sms_admin"},
+		{"administration as the superuser", database.CheckAdministrationRole, super, "is a superuser"},
+		{"bootstrap as sms_admin", database.CheckBootstrapRole, adminRole, "is not sms_admin_bootstrap"},
+		{"bootstrap as sms_app", database.CheckBootstrapRole, app, "is not sms_admin_bootstrap"},
+		{"bootstrap as the superuser", database.CheckBootstrapRole, super, "is a superuser"},
+	} {
+		err := tc.check(ctx, tc.db.Pool())
+		var unsafe *database.UnsafeRoleError
+		if !errors.As(err, &unsafe) || !slices.Contains(unsafe.Problems, tc.want) {
+			t.Errorf("%s: %v, want a refusal with %q", tc.name, err, tc.want)
+		}
+	}
+
+	// Every new connection is checked.
+	cfg := dbtest.RoleConfig(t, roles.Admin, dbroles.Admin)
+	ok, err := database.Open(ctx, cfg, "sms-roleguard-test", database.RequireAdministrationRole())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ok.Close)
+	if err := ok.Ping(ctx); err != nil {
+		t.Errorf("Ping() as sms_admin with RequireAdministrationRole: %v", err)
+	}
+	wrong, err := database.Open(ctx, roles.App, "sms-roleguard-test", database.RequireAdministrationRole())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(wrong.Close)
+	if err := wrong.Ping(ctx); !errors.Is(err, database.ErrUnsafeRole) {
+		t.Errorf("Ping() as sms_app with RequireAdministrationRole = %v, want ErrUnsafeRole", err)
+	}
+	boot, err := database.Open(ctx, cfg, "sms-roleguard-test", database.RequireBootstrapRole())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(boot.Close)
+	if err := boot.Ping(ctx); !errors.Is(err, database.ErrUnsafeRole) {
+		t.Errorf("Ping() as sms_admin with RequireBootstrapRole = %v, want ErrUnsafeRole", err)
+	}
+}
+
 // aclSnapshot returns the privileges and owners provisioning manages, to compare runs.
 func aclSnapshot(t *testing.T, ctx context.Context, admin *database.DB) string {
 	t.Helper()
@@ -525,7 +609,7 @@ func TestIntegrationProvisioningUpgradesAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	runMigrations(t, ctx, migrator, migrations.FS)
-	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261210235000 {
+	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261211090000 {
 		t.Errorf("version after upgrade = %d", v)
 	}
 	if err := database.CheckApplicationRole(ctx, open(t, dbtest.RoleConfig(t, adminCfg, dbroles.App)).Pool()); err != nil {

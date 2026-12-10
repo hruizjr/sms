@@ -534,6 +534,31 @@ the local **M360-compatible simulator** (`m360sim`, a fake of M360's documented 
 [`backend/README.md`](../../backend/README.md#m360-adapter-phase-4-group-9). Remove `SMS_PROVIDER` from `.env` to go
 back to the in-process simulator.
 
+## Platform administration (optional profile `admin`, Phase 4 Group 8)
+
+`admin` is the platform administration API (`cmd/admin`, [decision log §25](../../docs/engineering/decision-log.md#25-phase-4-group-8--platform-administration-foundation-2026-11-29)):
+a separate process that connects as `sms_admin` and listens on `127.0.0.1:${ADMIN_PORT:-8081}`. It is for
+development only; with `APP_ENV=production` it refuses to start (G8-24). The admin portal that uses it comes in a
+later pull request; until then, use it with `curl` or the integration tests.
+
+1. In `infra/local/.env`, set your own random values for `DB_ADMIN_PASSWORD` and `DB_ADMIN_BOOTSTRAP_PASSWORD`, and
+   `ADMIN_MFA_ENCRYPTION_KEY` to the output of `openssl rand -hex 32` (the placeholder in `.env.example` is not
+   valid on purpose).
+2. **A volume created before Group 8** has the two admin roles without passwords (or not at all). Recreate the
+   postgres container so that it sees the new passwords, then run the provisioning command of section 9 (it is
+   idempotent and keeps your data):
+   `docker compose -f infra/local/compose.yaml up -d --wait postgres`, then
+   `docker compose -f infra/local/compose.yaml exec postgres bash /docker-entrypoint-initdb.d/10-sms-roles.sh`
+3. Start it: `docker compose -f infra/local/compose.yaml --profile admin up -d --build --wait admin`
+4. Create the first Super Admin once (it uses `sms_admin_bootstrap`, never `sms_admin`, and is refused once any
+   administrator exists):
+   `docker compose -f infra/local/compose.yaml run --rm admin-bootstrap --email you@example.invalid`
+   It prints a single-use setup link valid for 24 hours. Treat it as a password: it is shown only once.
+
+State-changing requests must carry `Origin: ${ADMIN_ORIGIN:-http://127.0.0.1:5174}` (the admin portal's
+development origin) and, inside a session, the `X-CSRF-Token` of the session. `admin` stops with the stack
+(`docker compose ... --profile admin down`).
+
 ## Status callbacks (Phase 4 Group 12)
 
 Status callbacks are signed `POST` requests that the dispatcher sends to an organization's endpoints for every

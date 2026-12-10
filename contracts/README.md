@@ -5,16 +5,17 @@ versioned independently of any one implementation.
 
 | Planned sub-folder | Contents | Consumers |
 | ------------------ | -------- | --------- |
-| `openapi/` | OpenAPI 3.x specifications for the portal API and the public developer API | Go server (types and routes generated into `backend/internal/publicapi` and `backend/internal/portalapi`), generated TypeScript types for the client portal, public API documentation, contract tests |
+| `openapi/` | OpenAPI 3.x specifications for the portal API and the public developer API | Go server (types and routes generated into `backend/internal/publicapi`, `backend/internal/portalapi` and `backend/internal/adminapi`), generated TypeScript types for the client portal, public API documentation, contract tests |
 | `events/`  | Schemas for internal asynchronous events (e.g. *message accepted*, *delivery receipt received*) | Producers and consumers in the data plane |
 | `webhooks/`| Schemas of the payloads we send to customer webhooks | Public documentation, contract tests |
 
-Current contents (Phase 3 Group 3; portal API added in Phase 4 Group 3 and extended in Groups 4 and 6):
+Current contents (Phase 3 Group 3; portal API added in Phase 4 Group 3 and extended in Groups 4 and 6; admin API added in Phase 4 Group 8):
 
 | Path | Contents |
 | ---- | -------- |
 | `openapi/public-api-v1.yaml` | **Draft** public developer API v1: message submission and status (implemented in Phase 4 Group 2, simulator provider only) |
 | `openapi/portal-api-v1.yaml` | **Draft** client portal API v1 (`/portal/v1`): session sign-in and sign-out, the organization's messages, single-SMS submission, segment estimate, and (Phase 4 Group 4) owner-only API key management: list, create (with the owner's current password; full key returned once), revoke; (Phase 4 Group 6) the owner-only security audit log (`GET /portal/v1/audit-events`), each key's `last_used_at`, `429` on sign-in for the layered per-source limits, `503 service-busy` on sign-in and key creation, the audit outcome `enforced` for account locks (decision log §23.1), and the audit action `sender_id.approve` with `details.sender_id` (§23.2, additive). Cookie session plus CSRF token; used only by the platform's own client portal (decision log §20, §21, §23) |
+| `openapi/admin-api-v1.yaml` | **Draft** platform administration API v1 (`/admin/v1`; Phase 4 Group 8, pull request 8.1): administrator sign-in with a second factor, MFA enrolment, step-up, setup links, one's own sessions, password and recovery codes, administrator management (Super Admin only), and the platform administration audit. Each operation declares `x-required-permission`, `x-session-stage` and `x-step-up-required`, which the server's access table must match (tested). Cookie session (`__Host-sms_admin_session`) plus CSRF token, on the admin application's own origin; served only by `cmd/admin` (decision log §25) |
 | `openapi/README.md` | Semantics of the public API, status reference, problem types, and open owner decisions |
 | `tests/` | Contract tests (Node.js built-in test runner, no extra dependencies) |
 | `redocly.yaml` | OpenAPI lint rules (`@redocly/cli`, approved in decision log §7.2) |

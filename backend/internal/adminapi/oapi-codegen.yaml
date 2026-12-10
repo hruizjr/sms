@@ -1,0 +1,9 @@
+# oapi-codegen configuration for the platform administration API v1 (Phase 4 Group 8, G8-18).
+# Input: contracts/openapi/admin-api-v1.yaml (passed by the go:generate directive in generate.go).
+# Output: data types (models) and Chi routes with parameter binding (chi-server). Regenerate from
+# backend/: go generate ./internal/adminapi/...
+package: adminapi
+generate:
+  models: true
+  chi-server: true
+output: adminapi.gen.go

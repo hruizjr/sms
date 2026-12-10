@@ -198,7 +198,7 @@ func TestIntegrationBusyHasherChecksNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := len(f.events(t, "security_audit_events"))
-	if err := svc.hasher.acquire(f.ctx); err != nil { // the only slot is taken; the queue holds nobody
+	if err := svc.hasher.Acquire(f.ctx); err != nil { // the only slot is taken; the queue holds nobody
 		t.Fatal(err)
 	}
 	for range 10 {
@@ -212,7 +212,7 @@ func TestIntegrationBusyHasherChecksNothing(t *testing.T) {
 			t.Fatalf("Reauthenticate() while busy = %v, want ErrBusy", err)
 		}
 	}
-	svc.hasher.release()
+	svc.hasher.Release()
 	if n := len(f.events(t, "security_audit_events")); n != before {
 		t.Errorf("%d events recorded while busy", n-before)
 	}

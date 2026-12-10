@@ -1,0 +1,1525 @@
+openapi: 3.1.1
+info:
+  title: SMS Platform Administration API
+  version: 0.1.0-draft
+  summary: Session-authenticated API used only by the platform's own admin application.
+  description: |
+    **Status: draft contract (Phase 4 Group 8, pull request 8.1 of G8-85): internal administrator identity,
+    MFA, sessions, administrator management and the platform administration audit.** Design decisions G8-11
+    to G8-85 (decision log §25) apply. Tenant, sender ID, rate-limit, quota and security-event operations are
+    added by later pull requests.
+
+    This API is served by `cmd/admin` only, under `/admin/v1`, on the admin origin (G8-18, G8-20). The client
+    API process never serves it, and this process serves neither `/v1` nor `/portal/v1`. Production admin
+    functionality is not enabled until the external immutable audit export is verified (G8-24, G8-77):
+    `cmd/admin` refuses to start in production without a valid verification attestation.
+
+    ## Sessions, MFA and CSRF
+
+    - `POST /admin/v1/session` checks an email address and a password. A correct password starts a
+      **pre-MFA session** (5 minutes) that reaches only the second-factor and enrolment operations and
+      `GET`/`DELETE /admin/v1/session`. The cookie is `__Host-sms_admin_session` (`HttpOnly`, `Secure`,
+      `SameSite=Strict`, `Path=/`, no `Domain`).
+    - `POST /admin/v1/session/second-factor` with a TOTP code (RFC 6238, SHA-1, 6 digits, 30 seconds, one
+      step of tolerance) or a single-use recovery code completes the sign-in: the pre-MFA session is
+      discarded and a new full session is issued (rotation). A code is accepted once (replay protection).
+    - An administrator without a confirmed second factor (after an MFA reset) enrols inside the pre-MFA
+      session; every other operation answers `403 mfa-enrolment-required`.
+    - A full session ends after 15 minutes without a request, 8 hours after sign-in, at sign-out, or when
+      revoked (disable, role change, MFA reset, credential reset, another administrator's revocation, the
+      administrator's own password change for the other sessions).
+    - **Fresh MFA.** Operations marked `x-step-up-required: true` need a TOTP code entered in the last
+      5 minutes in this session (`POST /admin/v1/session/step-up`) and a `reason` of 10 to 500 characters.
+      Without it they answer `403 step-up-required`. A recovery code never opens this window.
+    - Every state-changing request needs the session's `X-CSRF-Token` and an `Origin` header equal to the
+      admin origin. This API never answers CORS preflights.
+    - **Throttling.** Password, second-factor, enrolment, step-up and setup codes are throttled per source,
+      per account and source, and per account with progressive, bounded delays (G8-47). A refused attempt
+      answers `429 too-many-attempts` with `Retry-After` before anything is checked. Throttling never locks
+      an account.
+
+    ## Permissions
+
+    Each operation declares `x-required-permission`: a value of `AdminPermission`, `self` (any signed-in
+    administrator, own data only) or `public` (no session). Roles hold fixed permissions (G8-11, G8-12,
+    G8-82); deny by default. A refused permission answers `403 forbidden` and is recorded in the platform
+    administration audit once per administrator, permission and five minutes.
+
+    In production, until two active, MFA-enrolled Super Admins exist, only sign-in, enrolment, self-service
+    and administrator management are allowed; everything else answers `403 restricted-mode` (G8-49).
+
+    ## Setup links
+
+    Invitations, credential resets and the bootstrap issue a **setup link**: a 256-bit token, valid for
+    24 hours, single use, stored only as a hash. The token is returned once to the issuer, handed over out
+    of band, and placed in the admin application's URL fragment (`/setup#<token>`), so it never appears in a
+    request line, a log or a `Referer`. The setup page sends it in the request body.
+
+    ## Platform administration audit
+
+    Every administrative change is recorded in the same transaction as the change; refusals, failed
+    credentials and throttling are recorded and deduplicated; reading the audit is itself recorded first and
+    fails closed. Records are append-only for the application. Source addresses are masked (IPv4 /24,
+    IPv6 /48); the audited reveal is added in a later pull request.
+
+    ## Conventions
+
+    JSON with `snake_case` fields, RFC 3339 UTC timestamps, opaque identifiers, RFC 9457 problem details
+    (`application/problem+json`), cursor pagination, and an `X-Request-ID` response header.
+  contact:
+    name: Platform owner (to be published)
+servers:
+  - url: https://admin.example.invalid
+    description: Placeholder. The admin application and this API share the admin origin; the host is not decided (D-145).
+tags:
+  - name: Session
+    description: Sign in, second factor, enrolment, step-up and sign-out.
+  - name: Setup
+    description: Accept a setup link (invitation, credential reset or bootstrap).
+  - name: Self
+    description: The signed-in administrator's own sessions, password and recovery codes.
+  - name: Administrators
+    description: Internal administrator management (Super Admin only).
+  - name: Platform audit
+    description: The platform administration audit.
+security:
+  - admin_session: []
+paths:
+  /admin/v1/session:
+    post:
+      tags: [Session]
+      operationId: signIn
+      summary: Sign in with email and password
+      description: |
+        A correct password of an active administrator starts a pre-MFA session and sets the cookie. Unknown
+        addresses, wrong passwords, invited and disabled accounts all receive the same `401`
+        (`invalid-credentials`).
+      x-required-permission: public
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInRequest'
+      responses:
+        '201':
+          description: Password accepted; a pre-MFA session was started.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+    get:
+      tags: [Session]
+      operationId: getSession
+      summary: Read the current session
+      description: The signed-in administrator, the session's stage, permissions, CSRF token and fresh-MFA window.
+      x-required-permission: self
+      x-session-stage: any
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The current session.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Session]
+      operationId: signOut
+      summary: Sign out
+      description: Ends the current session (pre-MFA or full) and clears the session cookie. Recorded as `admin.sign_out`.
+      x-required-permission: self
+      x-session-stage: any
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Signed out. The response clears the cookie.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/session/second-factor:
+    post:
+      tags: [Session]
+      operationId: completeSignIn
+      summary: Complete the sign-in with a TOTP code or a recovery code
+      description: |
+        Exactly one of `totp_code` and `recovery_code`. Success discards the pre-MFA session and sets the
+        cookie of a new full session. A wrong, reused or malformed code receives `401 invalid-credentials`.
+      x-required-permission: self
+      x-session-stage: pre_mfa
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecondFactorRequest'
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/session/mfa-enrolment:
+    post:
+      tags: [Session]
+      operationId: startMfaEnrolment
+      summary: Start TOTP enrolment (after an MFA reset)
+      description: Generates a new pending TOTP secret, shown once. Only for an administrator without a confirmed factor.
+      x-required-permission: self
+      x-session-stage: pre_mfa
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '201':
+          description: The secret to add to an authenticator application.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpEnrolment'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/session/mfa-enrolment/confirmation:
+    post:
+      tags: [Session]
+      operationId: confirmMfaEnrolment
+      summary: Confirm TOTP enrolment and complete the sign-in
+      description: |
+        A valid code confirms the pending secret, issues ten new recovery codes (shown once) and completes the
+        sign-in with a new full session.
+      x-required-permission: self
+      x-session-stage: pre_mfa
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpCodeRequest'
+      responses:
+        '200':
+          description: Enrolled and signed in.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrolmentResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/session/step-up:
+    post:
+      tags: [Session]
+      operationId: stepUp
+      summary: Open the fresh-MFA window with a TOTP code
+      description: |
+        Opens a 5-minute fresh-MFA window in this session. A recovery code is not accepted. A code already used
+        (for example at sign-in) is refused: wait for the next one.
+      x-required-permission: self
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpCodeRequest'
+      responses:
+        '200':
+          description: The window is open.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidCode'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/setup/start:
+    post:
+      tags: [Setup]
+      operationId: startSetup
+      summary: Open a setup link
+      description: |
+        Returns the account's email and role and a new TOTP secret to enrol (replacing any earlier pending
+        one). An unknown, used, revoked or expired link receives `404 setup-link-invalid`.
+      x-required-permission: public
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupTokenRequest'
+      responses:
+        '200':
+          description: The account and the secret to enrol.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupStart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SetupLinkInvalid'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/setup/completion:
+    post:
+      tags: [Setup]
+      operationId: completeSetup
+      summary: Accept a setup link
+      description: |
+        Sets the password, confirms the TOTP secret from `startSetup` with a valid code, activates the account
+        and returns ten recovery codes, shown once. No session is created: sign in afterwards.
+      x-required-permission: public
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteSetupRequest'
+      responses:
+        '200':
+          description: The account is active.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SetupLinkInvalid'
+        '422':
+          $ref: '#/components/responses/InvalidCode'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/me/sessions:
+    get:
+      tags: [Self]
+      operationId: listOwnSessions
+      summary: List my sessions
+      description: The caller's own unexpired, unrevoked sessions, newest first, with masked source addresses.
+      x-required-permission: self
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The administrator's usable sessions.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnSessionList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/me/sessions/{session_id}:
+    delete:
+      tags: [Self]
+      operationId: revokeOwnSession
+      summary: End one of my sessions
+      description: Revokes one of the caller's own sessions. Ending the current session this way is the same as signing out.
+      x-required-permission: self
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: The session was ended.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/me/password:
+    post:
+      tags: [Self]
+      operationId: changeOwnPassword
+      summary: Change my password
+      description: Needs the current password, fresh MFA and a reason. The administrator's other sessions are ended.
+      x-required-permission: self
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: The password was changed.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/me/recovery-codes:
+    get:
+      tags: [Self]
+      operationId: getRecoveryCodeStatus
+      summary: Count my usable recovery codes
+      description: The number of unused recovery codes; a warning is shown at two or fewer (DG-2.6). The codes themselves are never shown again.
+      x-required-permission: self
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The number of usable codes.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodeStatus'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Self]
+      operationId: regenerateRecoveryCodes
+      summary: Replace my recovery codes
+      description: Ten new codes, shown once; every earlier code stops working.
+      x-required-permission: self
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: The new codes.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/admin-users:
+    get:
+      tags: [Administrators]
+      operationId: listAdminUsers
+      summary: List administrators
+      description: Every administrator record (invited, active and disabled), without secrets. Disabled records are kept; an email is never reused (TD-7).
+      x-required-permission: admin_users:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Every administrator, by email.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Administrators]
+      operationId: inviteAdminUser
+      summary: Invite an administrator
+      description: |
+        Creates an invited administrator and returns its setup link (24 hours, single use), shown once. An
+        email already used by any administrator, whatever its status, receives `409 email-in-use` (emails are
+        never reused).
+      x-required-permission: admin_users:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteRequest'
+      responses:
+        '201':
+          description: Invited.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/admin-users/{admin_user_id}/role-change:
+    post:
+      tags: [Administrators]
+      operationId: changeAdminUserRole
+      summary: Change an administrator's role
+      description: Ends the administrator's sessions. Not on one's own account; the last active Super Admin cannot be demoted.
+      x-required-permission: admin_users:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AdminUserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleChangeRequest'
+      responses:
+        '204':
+          $ref: '#/components/responses/Done'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/admin-users/{admin_user_id}/disable:
+    post:
+      tags: [Administrators]
+      operationId: disableAdminUser
+      summary: Disable an administrator
+      description: Ends the administrator's sessions and setup links. Not on one's own account; the last active Super Admin cannot be disabled.
+      x-required-permission: admin_users:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AdminUserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '204':
+          $ref: '#/components/responses/Done'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/admin-users/{admin_user_id}/enable:
+    post:
+      tags: [Administrators]
+      operationId: enableAdminUser
+      summary: Re-enable an administrator
+      description: Active again if the administrator had completed setup; otherwise invited (a credential reset then issues a setup link).
+      x-required-permission: admin_users:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AdminUserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: Re-enabled.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/admin-users/{admin_user_id}/mfa-reset:
+    post:
+      tags: [Administrators]
+      operationId: resetAdminUserMfa
+      summary: Reset an administrator's MFA
+      description: Removes the second factor and recovery codes and ends the sessions; the administrator enrols again at the next sign-in.
+      x-required-permission: admin_users:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AdminUserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '204':
+          $ref: '#/components/responses/Done'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/admin-users/{admin_user_id}/credential-reset:
+    post:
+      tags: [Administrators]
+      operationId: resetAdminUserCredentials
+      summary: Reset an administrator's credentials
+      description: Removes the password, second factor and recovery codes, ends the sessions and returns a new setup link, shown once.
+      x-required-permission: admin_users:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AdminUserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: The new setup link.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/admin-users/{admin_user_id}/invitation-revocation:
+    post:
+      tags: [Administrators]
+      operationId: revokeAdminUserInvitation
+      summary: Revoke an invitation
+      description: Disables an administrator who has not completed setup and revokes the setup links.
+      x-required-permission: admin_users:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AdminUserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '204':
+          $ref: '#/components/responses/Done'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/admin-users/{admin_user_id}/session-revocation:
+    post:
+      tags: [Administrators]
+      operationId: revokeAdminUserSessions
+      summary: End another administrator's sessions
+      description: Revokes every session of the target administrator. Needs a fresh-MFA window and a reason (G8-37); recorded as `admin.sessions_revoke`.
+      x-required-permission: admin_users:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AdminUserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '204':
+          $ref: '#/components/responses/Done'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/platform-audit-events:
+    get:
+      tags: [Platform audit]
+      operationId: listPlatformAuditEvents
+      summary: List platform administration audit records
+      description: |
+        Newest first. The read is recorded before any record is returned, once per administrator and filter set
+        per five minutes; if it cannot be recorded the request fails (`500`). Source addresses are masked.
+      x-required-permission: platform_audit:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: actor_admin_id
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: action
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AuditAction'
+        - name: outcome
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AuditOutcome'
+        - name: target_tenant_id
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: from
+          in: query
+          required: false
+          description: Records at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: before
+          in: query
+          required: false
+          description: Records before this time.
+          schema:
+            type: string
+            format: date-time
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: A page of records.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    admin_session:
+      type: apiKey
+      in: cookie
+      name: __Host-sms_admin_session
+      description: |
+        Server-side session cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`). Opaque;
+        only the hash of its secret is stored. State-changing requests also need `X-CSRF-Token` and the admin
+        `Origin`.
+  parameters:
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Optional correlation identifier, handled as in the public API.
+      schema:
+        type: string
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    AdminUserIdPath:
+      name: admin_user_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+  headers:
+    XRequestID:
+      description: Request identifier for support and troubleshooting.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9._-]{1,128}$'
+    SessionCookie:
+      description: The session cookie `__Host-sms_admin_session` (`HttpOnly; Secure; SameSite=Strict; Path=/`).
+      schema:
+        type: string
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    Done:
+      description: Done.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+    BadRequest:
+      description: |
+        Malformed or invalid (`malformed-request`, `validation-error` with field `errors`; a weak password,
+        an invalid email, role or reason are field errors).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthenticated:
+      description: No valid session (`unauthenticated`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidCredentials:
+      description: Wrong credentials or code (`invalid-credentials`), or no valid session (`unauthenticated`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidCode:
+      description: The TOTP code is wrong or was already used (`invalid-code`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: |
+        Refused: `forbidden` (permission), `mfa-required` (pre-MFA session), `mfa-enrolment-required`,
+        `step-up-required`, `restricted-mode`, `csrf-token-invalid` or `origin-not-allowed`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: No such resource (`not-found`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    SetupLinkInvalid:
+      description: The setup link is unknown, used, revoked or expired (`setup-link-invalid`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: |
+        Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin` or `invalid-state`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: The request body is too large (`payload-too-large`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: The body is not `application/json` (`unsupported-media-type`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyAttempts:
+      description: Throttled (`too-many-attempts`); nothing was checked.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceBusy:
+      description: The password could not be checked now (`service-busy`).
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Unexpected error (`internal-error`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      description: Opaque identifier.
+    AdminRole:
+      type: string
+      enum: [super_admin, operations, finance]
+    AdminStatus:
+      type: string
+      enum: [invited, active, disabled]
+    AdminPermission:
+      type: string
+      description: The admin permission matrix (G8-12, amended by G8-82).
+      enum:
+        - tenants:read
+        - tenants:create
+        - tenants:change_status
+        - sender_ids:read
+        - sender_ids:approve
+        - sender_ids:authorize_sharing
+        - rate_limits:read
+        - rate_limits:manage
+        - quotas:read
+        - quotas:manage
+        - security_events:read
+        - security_events:reveal_source_ip
+        - platform_audit:read
+        - platform_audit:reveal_source_ip
+        - admin_users:read
+        - admin_users:manage
+    Reason:
+      type: string
+      minLength: 10
+      maxLength: 500
+      description: The internal reason, 10–500 characters, no control characters (G8-15).
+    SignInRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+        password:
+          type: string
+          maxLength: 1024
+    SecondFactorRequest:
+      type: object
+      additionalProperties: false
+      description: Exactly one of the two.
+      properties:
+        totp_code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        recovery_code:
+          type: string
+          maxLength: 64
+    TotpCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [totp_code]
+      properties:
+        totp_code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    ReasonRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          $ref: '#/components/schemas/Reason'
+    SetupTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+    CompleteSetupRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password, totp_code]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+        password:
+          type: string
+          maxLength: 1024
+          description: At least 12 characters and at most 128 bytes, as for client portal passwords (G8-39).
+        totp_code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password, reason]
+      properties:
+        current_password:
+          type: string
+          maxLength: 1024
+        new_password:
+          type: string
+          maxLength: 1024
+        reason:
+          $ref: '#/components/schemas/Reason'
+    InviteRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role, reason]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+        role:
+          $ref: '#/components/schemas/AdminRole'
+        reason:
+          $ref: '#/components/schemas/Reason'
+    RoleChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [role, reason]
+      properties:
+        role:
+          $ref: '#/components/schemas/AdminRole'
+        reason:
+          $ref: '#/components/schemas/Reason'
+    Session:
+      type: object
+      required: [admin_user_id, email, role, stage, mfa_enrolled, permissions, csrf_token, expires_at, idle_expires_at, restricted_mode]
+      properties:
+        admin_user_id:
+          $ref: '#/components/schemas/Id'
+        email:
+          type: string
+        role:
+          $ref: '#/components/schemas/AdminRole'
+        stage:
+          type: string
+          enum: [pre_mfa, full]
+          description: '`pre_mfa`: only the second factor or enrolment is possible.'
+        mfa_enrolled:
+          type: boolean
+        mfa_method:
+          type: string
+          enum: [totp, recovery_code]
+          description: How the sign-in was completed (full sessions).
+        permissions:
+          type: array
+          description: The role's permissions (empty for a pre-MFA session).
+          items:
+            $ref: '#/components/schemas/AdminPermission'
+        csrf_token:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        idle_expires_at:
+          type: string
+          format: date-time
+        fresh_mfa_until:
+          type: string
+          format: date-time
+          description: End of the fresh-MFA window, when open.
+        restricted_mode:
+          type: boolean
+          description: Production is restricted until two active, MFA-enrolled Super Admins exist (G8-49).
+        recovery_codes_remaining:
+          type: integer
+          description: Usable recovery codes (full sessions); the application warns at 2 or fewer.
+    TotpEnrolment:
+      type: object
+      required: [secret, otpauth_uri]
+      properties:
+        secret:
+          type: string
+          description: Base32 secret for manual entry. Shown once; never stored by the browser.
+        otpauth_uri:
+          type: string
+          description: The `otpauth://` URI, rendered as a QR code by the admin application.
+    EnrolmentResult:
+      type: object
+      required: [session, recovery_codes]
+      properties:
+        session:
+          $ref: '#/components/schemas/Session'
+        recovery_codes:
+          type: array
+          items:
+            type: string
+    StepUpResult:
+      type: object
+      required: [fresh_mfa_until]
+      properties:
+        fresh_mfa_until:
+          type: string
+          format: date-time
+    SetupStart:
+      type: object
+      required: [email, role, enrolment, expires_at]
+      properties:
+        email:
+          type: string
+        role:
+          $ref: '#/components/schemas/AdminRole'
+        enrolment:
+          $ref: '#/components/schemas/TotpEnrolment'
+        expires_at:
+          type: string
+          format: date-time
+    RecoveryCodes:
+      type: object
+      required: [recovery_codes]
+      properties:
+        recovery_codes:
+          type: array
+          description: Ten single-use codes, shown once.
+          items:
+            type: string
+    RecoveryCodeStatus:
+      type: object
+      required: [remaining]
+      properties:
+        remaining:
+          type: integer
+    SetupLink:
+      type: object
+      required: [token, expires_at]
+      properties:
+        token:
+          type: string
+          description: Shown once. The admin application builds `/setup#<token>`.
+        expires_at:
+          type: string
+          format: date-time
+    Invitation:
+      type: object
+      required: [admin_user, setup_link]
+      properties:
+        admin_user:
+          $ref: '#/components/schemas/AdminUser'
+        setup_link:
+          $ref: '#/components/schemas/SetupLink'
+    StatusResult:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/AdminStatus'
+    AdminUser:
+      type: object
+      required: [id, email, role, status, mfa_enrolled, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        email:
+          type: string
+        role:
+          $ref: '#/components/schemas/AdminRole'
+        status:
+          $ref: '#/components/schemas/AdminStatus'
+        mfa_enrolled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        activated_at:
+          type: string
+          format: date-time
+        disabled_at:
+          type: string
+          format: date-time
+        last_sign_in_at:
+          type: string
+          format: date-time
+        setup_link_expires_at:
+          type: string
+          format: date-time
+          description: Expiry of a usable setup link of an invited administrator (never the link).
+    AdminUserList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+    OwnSession:
+      type: object
+      required: [id, current, created_at, last_seen_at, expires_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        current:
+          type: boolean
+        mfa_method:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        source_ip:
+          type: string
+          description: Masked (IPv4 /24, IPv6 /48).
+        user_agent:
+          type: string
+    OwnSessionList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OwnSession'
+    AuditAction:
+      type: string
+      enum:
+        - admin.bootstrap
+        - admin.invite
+        - admin.invite_revoke
+        - admin.setup_complete
+        - admin.credential_reset
+        - admin.disable
+        - admin.enable
+        - admin.role_change
+        - admin.mfa_reset
+        - admin.sessions_revoke
+        - admin.sign_in
+        - admin.sign_out
+        - admin.mfa_enrol
+        - admin.mfa_failure
+        - admin.recovery_code_use
+        - admin.recovery_codes_regenerate
+        - admin.password_change
+        - admin.throttled
+        - admin.step_up
+        - platform_audit.list
+        - admin.production_enabled
+    AuditOutcome:
+      type: string
+      enum: [success, failure, denied, enforced]
+    AuditEvent:
+      type: object
+      required: [id, occurred_at, actor_type, action, outcome, fresh_mfa, details]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        occurred_at:
+          type: string
+          format: date-time
+        actor_type:
+          type: string
+          enum: [admin, bootstrap, anonymous, system]
+        actor_admin_id:
+          $ref: '#/components/schemas/Id'
+        actor_email:
+          type: string
+        actor_role:
+          $ref: '#/components/schemas/AdminRole'
+        action:
+          type: string
+          description: An `AuditAction`; later pull requests add values, so clients must accept unknown ones.
+        outcome:
+          $ref: '#/components/schemas/AuditOutcome'
+        target_type:
+          type: string
+        target_id:
+          type: string
+        target_tenant_id:
+          $ref: '#/components/schemas/Id'
+        fresh_mfa:
+          type: boolean
+        reason:
+          type: string
+        request_id:
+          type: string
+        source_ip:
+          type: string
+          description: Masked (IPv4 /24, IPv6 /48).
+        user_agent:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+          description: Closed, non-secret details (at most 4 KiB).
+    AuditEventList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        next_cursor:
+          type: string
+    Problem:
+      type: object
+      description: RFC 9457 problem details; `detail` never contains internal error text.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        request_id:
+          type: string
+          maxLength: 128
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      required: [code, detail]
+      properties:
+        pointer:
+          type: string
+        parameter:
+          type: string
+        code:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+        detail:
+          type: string

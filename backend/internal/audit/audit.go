@@ -126,6 +126,11 @@ const (
 	// platform-wide opt-out list (G11-5).
 	ActionPlatformOptOutAdd    Action = "opt_out.platform_add"
 	ActionPlatformOptOutRemove Action = "opt_out.platform_remove"
+	// ActionAdminSignIn and ActionAdminSignInThrottled: an admin sign-in attempt for an email that is not an
+	// administrator, and a throttled one (Phase 4 Group 8, DG-4.4 item 4). Attempts on known administrator
+	// accounts are platform administration audit records instead (internal/admin).
+	ActionAdminSignIn          Action = "admin.sign_in"
+	ActionAdminSignInThrottled Action = "admin.sign_in_throttled"
 )
 
 // TenantActions are the actions of tenant events, in display order.
@@ -139,7 +144,8 @@ var TenantActions = []Action{
 }
 
 // platformActions are the actions of platform events.
-var platformActions = []Action{ActionSignIn, ActionSignInRateLimited, ActionPlatformOptOutAdd, ActionPlatformOptOutRemove}
+var platformActions = []Action{ActionSignIn, ActionSignInRateLimited, ActionPlatformOptOutAdd, ActionPlatformOptOutRemove,
+	ActionAdminSignIn, ActionAdminSignInThrottled}
 
 // Outcome is the result of the action.
 type Outcome string

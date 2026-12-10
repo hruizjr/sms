@@ -40,7 +40,7 @@ func ServerConfig(t testing.TB) config.DatabaseConfig {
 // any remaining connections) during test cleanup.
 //
 // The application roles are provisioned in it exactly as in the local stack (dbroles.ProvisionSQL):
-// sms_migrator and sms_app are created on the server if they do not exist yet (without a password)
+// sms_migrator, sms_app, sms_admin and sms_admin_bootstrap are created on the server if they do not exist yet (without a password)
 // and receive their privileges in the new database. Use RoleConfig to connect as one of them.
 func NewDatabase(t testing.TB) config.DatabaseConfig {
 	t.Helper()
@@ -67,7 +67,8 @@ func NewDatabase(t testing.TB) config.DatabaseConfig {
 }
 
 // RoleConfig returns cfg with the user and password of an application role: dbroles.Migrator
-// (password from DB_MIGRATOR_PASSWORD) or dbroles.App (password from DB_APP_PASSWORD). The roles'
+// (password from DB_MIGRATOR_PASSWORD), dbroles.App (DB_APP_PASSWORD), dbroles.Admin
+// (DB_ADMIN_PASSWORD) or dbroles.AdminBootstrap (DB_ADMIN_BOOTSTRAP_PASSWORD). The roles'
 // passwords are set once per server by the provisioning script (infra/local/postgres-init/
 // 10-sms-roles.sh; in CI, the "Provision database roles" step); tests never change them, because
 // the server may be a developer's local stack. It fails the test with setup instructions when the
@@ -80,6 +81,10 @@ func RoleConfig(t testing.TB, cfg config.DatabaseConfig, role string) config.Dat
 		env = EnvMigratorPassword
 	case dbroles.App:
 		env = EnvAppPassword
+	case dbroles.Admin:
+		env = EnvAdminPassword
+	case dbroles.AdminBootstrap:
+		env = EnvAdminBootstrapPassword
 	default:
 		t.Fatalf("RoleConfig: unknown role %q", role)
 	}

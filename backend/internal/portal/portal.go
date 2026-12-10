@@ -70,6 +70,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/audit"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
+	"github.com/hruizjr/sms/backend/internal/passwordhash"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 )
 
@@ -222,7 +223,7 @@ type Service struct {
 	policy     Policy
 	now        func() time.Time
 	hashLimits HashLimits
-	hasher     *hasher
+	hasher     *passwordhash.Hasher
 	dummyHash  string
 	adminVia   string
 }
@@ -249,17 +250,18 @@ func NewService(db *database.DB, opts ...Option) (*Service, error) {
 	for _, o := range opts {
 		o(s)
 	}
-	if err := s.hashLimits.Validate(); err != nil {
+	hasher, err := passwordhash.New(s.hashLimits)
+	if err != nil {
 		return nil, err
 	}
-	s.hasher = newHasher(s.hashLimits)
+	s.hasher = hasher
 	// A hash of a random password, verified for unknown addresses and locked accounts so that
 	// every failed sign-in costs the same hashing work.
 	random := make([]byte, 24)
 	if _, err := rand.Read(random); err != nil {
 		return nil, fmt.Errorf("portal: %w", err)
 	}
-	dummy, err := s.hasher.hash(context.Background(), encoding.EncodeToString(random))
+	dummy, err := s.hasher.Hash(context.Background(), encoding.EncodeToString(random))
 	if err != nil {
 		return nil, fmt.Errorf("portal: %w", err)
 	}
@@ -296,10 +298,10 @@ func (s *Service) CreateUser(ctx context.Context, tenantID tenancy.ID, email str
 	if !role.Valid() {
 		return User{}, fmt.Errorf("%w: %q", ErrInvalidRole, role)
 	}
-	if err := validatePassword(password); err != nil {
+	if err := passwordhash.Validate(password); err != nil {
 		return User{}, err
 	}
-	hash, err := s.hasher.hash(ctx, password)
+	hash, err := s.hasher.Hash(ctx, password)
 	if err != nil {
 		return User{}, err
 	}
@@ -426,7 +428,7 @@ func (s *Service) Reauthenticate(ctx context.Context, p Principal, password stri
 	if cred.LockedUntil != nil && cred.LockedUntil.After(now) {
 		return s.failReauthentication(ctx, p, password, action, audit.ReasonAccountLocked, cred.LockedUntil)
 	}
-	ok, err := s.hasher.verify(ctx, password, cred.PasswordHash)
+	ok, err := s.hasher.Verify(ctx, password, cred.PasswordHash)
 	if err != nil {
 		return fmt.Errorf("portal re-authentication: verify password: %w", err) // ErrBusy stays detectable
 	}
@@ -580,7 +582,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		}
 		return Session{}, ErrInvalidCredentials
 	}
-	ok, err := s.hasher.verify(ctx, password, cred.PasswordHash)
+	ok, err := s.hasher.Verify(ctx, password, cred.PasswordHash)
 	if err != nil {
 		return Session{}, fmt.Errorf("portal login: verify password: %w", err)
 	}
@@ -663,7 +665,7 @@ func (s *Service) fail(ctx context.Context, password string) error {
 	if len(password) > MaxPasswordBytes {
 		password = password[:MaxPasswordBytes]
 	}
-	if _, err := s.hasher.verify(ctx, password, s.dummyHash); err != nil {
+	if _, err := s.hasher.Verify(ctx, password, s.dummyHash); err != nil {
 		return fmt.Errorf("portal login: %w", err)
 	}
 	return ErrInvalidCredentials

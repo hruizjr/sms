@@ -27,8 +27,10 @@ const NamePrefix = "sms_test_"
 //
 //nolint:gosec // G101 false positive: these are environment variable names, not credentials.
 const (
-	EnvMigratorPassword = "DB_MIGRATOR_PASSWORD"
-	EnvAppPassword      = "DB_APP_PASSWORD"
+	EnvMigratorPassword       = "DB_MIGRATOR_PASSWORD"
+	EnvAppPassword            = "DB_APP_PASSWORD"
+	EnvAdminPassword          = "DB_ADMIN_PASSWORD"
+	EnvAdminBootstrapPassword = "DB_ADMIN_BOOTSTRAP_PASSWORD"
 )
 
 // ErrUnsafeTarget is returned when the environment is not an explicit, local test setup.

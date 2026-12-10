@@ -1,6 +1,6 @@
 -- Database role provisioning (Phase 4 Group 1, owner decision RLS-4; decision log §18).
 --
--- Creates and enforces the two application roles and the privileges of the CURRENT database:
+-- Creates and enforces the application roles and the privileges of the CURRENT database:
 --
 --   sms_migrator  runs migrations and owns the application tables. Not a superuser; no BYPASSRLS,
 --                 CREATEROLE, CREATEDB or REPLICATION. Database privilege: CONNECT. Schema public:
@@ -10,9 +10,18 @@
 --                 REPLICATION. Owns nothing. Database privilege: CONNECT. Schema public: USAGE only
 --                 (it cannot create objects). Table privileges are granted table by table, in the
 --                 migration that creates each table, and never include TRUNCATE.
+--   sms_admin     used by the platform administration process cmd/admin (Phase 4 Group 8, G8-19).
+--                 The same attributes and limits as sms_app: owns nothing, cannot create objects,
+--                 receives only the privileges each migration grants explicitly, never TRUNCATE.
+--   sms_admin_bootstrap
+--                 used only by `cmd/admin bootstrap` to create the first Super Admin (G8-42, G8-48).
+--                 The same attributes and limits; migrations grant it only what the bootstrap needs.
+--                 It is created able to log in; once the bootstrap is done the database
+--                 administrator disables it (ALTER ROLE sms_admin_bootstrap NOLOGIN), and running
+--                 this script again never re-enables it.
 --
--- Neither role is a member of any role, and no role is a member of them, so neither can inherit
--- or SET ROLE to the other's privileges.
+-- No role is a member of any role, and no role is a member of them, so none can inherit or SET
+-- ROLE to another's privileges.
 --
 -- How to run it: as a SUPERUSER (the bootstrap role of a local or test server), connected to the
 -- application database. It is idempotent: running it again changes nothing that is already
@@ -28,9 +37,9 @@
 --
 -- It fails (and changes nothing, because the whole file is one statement) when:
 --   - it is not run by a superuser;
---   - either role is a member of another role, or has members;
---   - either role owns the current database or any schema in it;
---   - sms_app owns any object in the database;
+--   - any of the roles is a member of another role, or has members;
+--   - any of the roles owns the current database or any schema in it;
+--   - sms_app, sms_admin or sms_admin_bootstrap owns any object in the database;
 --   - an object in schema public is owned by a role other than sms_migrator, except goose's own
 --     version table goose_db_version, which is transferred to sms_migrator (local volumes created
 --     before role separation ran migrations as the bootstrap superuser).
@@ -45,8 +54,10 @@ BEGIN
     END IF;
 
     -- 1. The roles and their attributes. ALTER ROLE runs only when an attribute differs, so that
-    --    concurrent runs (parallel integration tests) do not update the same catalog row.
-    FOREACH role_name IN ARRAY ARRAY['sms_migrator', 'sms_app'] LOOP
+    --    concurrent runs (parallel integration tests) do not update the same catalog row. LOGIN is
+    --    enforced for every role except sms_admin_bootstrap, which the database administrator may
+    --    have disabled after the bootstrap (G8-48).
+    FOREACH role_name IN ARRAY ARRAY['sms_migrator', 'sms_app', 'sms_admin', 'sms_admin_bootstrap'] LOOP
         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_name) THEN
             BEGIN
                 EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT '
@@ -58,9 +69,13 @@ BEGIN
         IF EXISTS (SELECT FROM pg_roles
                    WHERE rolname = role_name
                      AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit OR rolreplication
-                          OR rolbypassrls OR NOT rolcanlogin)) THEN
-            EXECUTE format('ALTER ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT '
+                          OR rolbypassrls)) THEN
+            EXECUTE format('ALTER ROLE %I NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT '
                            'NOREPLICATION NOBYPASSRLS', role_name);
+        END IF;
+        IF role_name <> 'sms_admin_bootstrap'
+           AND EXISTS (SELECT FROM pg_roles WHERE rolname = role_name AND NOT rolcanlogin) THEN
+            EXECUTE format('ALTER ROLE %I LOGIN', role_name);
         END IF;
         IF EXISTS (SELECT FROM pg_auth_members m
                    WHERE m.member = to_regrole(role_name) OR m.roleid = to_regrole(role_name)) THEN
@@ -69,28 +84,32 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- 2. Neither role may own the database or a schema in it.
+    -- 2. No application role may own the database or a schema in it.
     IF (SELECT datdba FROM pg_database WHERE datname = current_database())
-           IN (to_regrole('sms_migrator'), to_regrole('sms_app')) THEN
+           IN (to_regrole('sms_migrator'), to_regrole('sms_app'), to_regrole('sms_admin'),
+               to_regrole('sms_admin_bootstrap')) THEN
         RAISE EXCEPTION 'database % is owned by an application role; it must be owned by the '
                         'bootstrap role', current_database();
     END IF;
     SELECT string_agg(nspname, ', ' ORDER BY nspname) INTO object_list
     FROM pg_namespace
-    WHERE nspowner IN (to_regrole('sms_migrator'), to_regrole('sms_app'));
+    WHERE nspowner IN (to_regrole('sms_migrator'), to_regrole('sms_app'), to_regrole('sms_admin'),
+                       to_regrole('sms_admin_bootstrap'));
     IF object_list IS NOT NULL THEN
         RAISE EXCEPTION 'schemas owned by an application role: %', object_list;
     END IF;
 
-    -- 3. Database privileges: CONNECT for the two roles; nothing for PUBLIC (no CONNECT, no
+    -- 3. Database privileges: CONNECT for the application roles; nothing for PUBLIC (no CONNECT, no
     --    TEMPORARY, no CREATE). The superuser is not affected.
-    EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC, sms_migrator, sms_app', current_database());
-    EXECUTE format('GRANT CONNECT ON DATABASE %I TO sms_migrator, sms_app', current_database());
+    EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC, sms_migrator, sms_app, sms_admin, '
+                   'sms_admin_bootstrap', current_database());
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO sms_migrator, sms_app, sms_admin, sms_admin_bootstrap',
+                   current_database());
 
-    -- 4. Schema public: only sms_migrator may create objects; sms_app may only use them.
-    REVOKE ALL ON SCHEMA public FROM PUBLIC, sms_migrator, sms_app;
+    -- 4. Schema public: only sms_migrator may create objects; the other roles may only use them.
+    REVOKE ALL ON SCHEMA public FROM PUBLIC, sms_migrator, sms_app, sms_admin, sms_admin_bootstrap;
     GRANT USAGE, CREATE ON SCHEMA public TO sms_migrator;
-    GRANT USAGE ON SCHEMA public TO sms_app;
+    GRANT USAGE ON SCHEMA public TO sms_app, sms_admin, sms_admin_bootstrap;
 
     -- 5. Functions that sms_migrator creates later are not executable by PUBLIC by default;
     --    migrations grant EXECUTE explicitly where needed.
@@ -117,12 +136,14 @@ BEGIN
                         '(ALTER ... OWNER TO sms_migrator) or remove them, then provision again', object_list;
     END IF;
 
-    -- 8. sms_app must own nothing in this database.
-    SELECT string_agg(c.relname, ', ' ORDER BY c.relname) INTO object_list
+    -- 8. sms_app, sms_admin and sms_admin_bootstrap must own nothing in this database.
+    SELECT string_agg(format('%s (owner %s)', c.relname, pg_get_userbyid(c.relowner)), ', ' ORDER BY c.relname)
+    INTO object_list
     FROM pg_class c
-    WHERE c.relowner = to_regrole('sms_app');
+    WHERE c.relowner IN (to_regrole('sms_app'), to_regrole('sms_admin'), to_regrole('sms_admin_bootstrap'));
     IF object_list IS NOT NULL THEN
-        RAISE EXCEPTION 'sms_app owns objects (%); the application role must own nothing', object_list;
+        RAISE EXCEPTION 'runtime roles own objects (%); sms_app, sms_admin and sms_admin_bootstrap must own nothing',
+                        object_list;
     END IF;
 END
 $provision$;
