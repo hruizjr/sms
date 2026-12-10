@@ -178,9 +178,13 @@ them relative to Group 8):**
    option B), reservation at acceptance, charge at provider acceptance, release if not sent, whole refusal with `402`,
    `smsctl billing` administration, the owners' Billing page and cost estimates (MVP-20 to MVP-22). Refunds, invoices,
    postpaid accounts and the admin Finance pages are later work.
-5. **Fair sending and capacity:** throughput limit at M360's contracted rate, fair sharing between organizations,
-   partitioning and retention of message tables, several dispatchers, load tests at 1.5 million SMS per day
-   (D-165, PG-10).
+5. **Fair sending and capacity — authorized 2026-12-10 as Group 14**
+   ([decision log §32](../engineering/decision-log.md#32-phase-4-group-14--fair-sending-and-capacity-2026-12-10)): one
+   throughput limit in hand-offs per second shared by every dispatcher (`DISPATCH_MAX_RATE`, required with M360 and
+   taken from the M360 agreement), max-min fair sharing between organizations with single messages before blast
+   messages (G14-3, PR), several dispatchers, the load tool `cmd/smsload` and load tests at 1.5 million SMS per day
+   (375 messages/s design peak, 750 messages/s stress; D-165, PG-10 still applies). **Partitioning and retention of
+   the message tables** are a later group, once retention periods are decided.
 
 Later groups need separate approval.
 **Acceptance criteria:**

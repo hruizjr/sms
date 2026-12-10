@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Template — **no traffic data collected yet** (EX-6 deferred); **provisional design targets** recorded in §7 by owner decision (2026-11-26, EX-2) — not evidence | Project owner | 2026-11-26 |
+| Template — **no traffic data collected yet** (EX-6 deferred); **provisional design targets** recorded in §7 by owner decision (2026-11-26, EX-2) — not evidence; 2026-12-10: load-test target of 1.5 million per day (G14-6, §7.1) | Project owner | 2026-12-10 |
 
 Use this worksheet to collect evidence that tests the reported **~5 billion per month** figure (D-004) and
 replaces it with verified demand. The questions and sizing formulas are defined in
@@ -118,6 +118,13 @@ inbound messages (MVP-15), so peaks come from many independent single-message re
 | TR-4 | Average segments per message | 1.3 | 1.3 | 1.3 | Provisional: OTPs and alerts mostly single-segment. Low |
 | TR-4 | UCS-2 share | 10 % | 10 % | 10 % | Provisional. Low |
 | TR-4 | Peak segment rate | 1.5 × submission rate | 1.5 × | 1.5 × | Provisional, conservative. Segments are counted by the platform's own calculation (MVP-10); a telco may count differently (D-117, `TODO(telco-confirm)`). Low |
+
+**2026-12-10 (Phase 4 Group 14, [decision log §32](../engineering/decision-log.md#32-phase-4-group-14--fair-sending-and-capacity-2026-12-10), G14-6):**
+for design and load testing, the TR-2 growth figure and the TR-3 growth rates above are replaced by the owner's
+estimate of **1,500,000 messages per day** (D-165): with the TR-3 formula, **375 messages/s sustained for 15 minutes**
+(design peak) and **750 messages/s for 15 minutes** (stress), 1.3 segments per message. The other columns and the
+basis of §7 are unchanged, and nothing here is evidence: PG-10 still requires a re-baseline against validated pilot
+volume and M360's contracted throughput before production. Results: [load test notes](../../tests/load/README.md).
 
 ### 7.2 Test workloads
 

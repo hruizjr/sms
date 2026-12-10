@@ -46,6 +46,7 @@ backend/
 │   ├── dispatcher/main.go      Messaging engine: hand-off to the provider, receipts, recovery, reporting window
 │   ├── smsctl/main.go          LOCAL admin tool (development/test only): tenants, sender IDs, API keys, portal
 │   │                           users, traces
+│   ├── smsload/main.go         LOAD tool (development/test only, Group 14): synthetic messages at a fixed rate
 │   └── healthcheck/main.go     Container health check: GET http://127.0.0.1:8080/readyz → exit 0/1
 ├── migrations/                 Versioned goose SQL migrations, embedded into cmd/migrate
 ├── queries/                    SQL queries for sqlc, one file per module (tenancy, apikeys, messaging, portal,
@@ -250,6 +251,8 @@ Messaging (Phase 4 Group 2; `api` reads `SMS_PROVIDER` for the provider's capabi
 | `DISPATCH_MAX_ATTEMPTS` | `5` | 1–100 hand-off attempts after definite "not sent" outcomes (`retries_exhausted` after the last) |
 | `DISPATCH_RETRY_BASE_DELAY`, `DISPATCH_RETRY_MAX_DELAY` | `2s`, `5m` | Exponential backoff with jitter between attempts |
 | `DISPATCH_MAX_MESSAGE_AGE` | `24h` | A message not handed over this long after acceptance fails with `expired_before_submission` |
+| `DISPATCH_MAX_RATE` | none: no limit with `simulator`; **required** with `m360` | Number > 0, at most 100000: the most **hand-offs to the provider per second, across all dispatchers** (Phase 4 Group 14, G14-2). Every submission attempt counts, retries included; segments do not. With `m360` the value must come from the M360 agreement (`TODO(telco-confirm)`); the `api` validates it too, because it reads the same provider settings. All dispatchers must use the same value; a change needs a restart. See "Fair sending" |
+| `DISPATCH_RATE_BURST` | one second's worth (`DISPATCH_MAX_RATE` rounded up) | 1–100000; needs `DISPATCH_MAX_RATE`. How many hand-offs may happen at once after an idle period (the bucket's capacity) |
 
 The dispatch values are engineering defaults for local development, not telco terms.
 
@@ -490,6 +493,31 @@ prepaid credits (Group 13): `smsctl billing set-rate --tenant ID --rate 0.35`, `
 change is audited. A new organization has no rate and no credit, so it cannot send until both are set. With the Compose
 stack: `docker compose -f infra/local/compose.yaml run --rm smsctl bootstrap --name "Demo Co" --sender-id EXAMPLECO`
 ([`infra/local/README.md`](../infra/local/README.md)).
+
+### Fair sending (Phase 4 Group 14)
+
+Decisions G14-1 to G14-8 in the [decision log §32](../docs/engineering/decision-log.md#32-phase-4-group-14--fair-sending-and-capacity-2026-12-10)
+(fair sharing G14-3 owner-approved, pending partner ratification). Code: `internal/messaging/dispatcher.go` (the cycle),
+`internal/messaging/throughput.go` (bucket and fair shares); migration `migrations/20261210235000_fair_sending.sql`.
+
+- **Throughput limit.** `DISPATCH_MAX_RATE` hand-offs per second are shared by every dispatcher through one token
+  bucket per provider in the platform-owned table `provider_rate_buckets` (no tenant data, so outside RLS, like
+  `tenants`). Each cycle a dispatcher takes the tokens for its whole demand in one short transaction (row lock, database
+  clock, `synchronous_commit` off, 2 s `lock_timeout`) and returns those it could not use. A token is spent before the
+  provider call, so a crash can only under-use the rate. Without `DISPATCH_MAX_RATE` (simulator only) nothing is limited
+  and the table is not used.
+- **The cycle.** (1) per organization: recovery, blast expansion, count of due jobs (at most `DISPATCH_BATCH_SIZE`);
+  (2) take tokens and divide them by max-min fairness (an organization needing less than an equal share gets what it
+  needs; the rest goes to the others; a remainder smaller than the number of organizations rotates between cycles);
+  (3) each organization claims its share, **single messages before blast messages** (`dispatch_jobs.is_blast`), then the
+  oldest; (4) the claimed messages of all organizations are handed off interleaved through one pool of
+  `DISPATCH_CONCURRENCY` workers; (5) receipts and overdue messages per organization.
+- **Back-pressure.** A message the limit does not reach this cycle stays queued; nothing fails because of the limit
+  (only the existing `DISPATCH_MAX_MESSAGE_AGE` applies). `DISPATCH_BATCH_SIZE` remains the most one organization can
+  send per cycle, so one organization's ceiling is about `DISPATCH_BATCH_SIZE` ÷ cycle time; raise it with the rate.
+- **Load tool.** `cmd/smsload` (development and test only; loopback addresses unless `-allow-remote`; synthetic
+  simulator numbers; keys read from a file and never printed) submits messages at a fixed rate. The procedure and the
+  measured results are in [`tests/load/README.md`](../tests/load/README.md).
 
 ## Public API limits, quotas and usage metering (Phase 4 Group 7, decision log §24)
 

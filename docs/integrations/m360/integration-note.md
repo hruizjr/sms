@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — reference summary of M360's SMS API documentation. **Owner decision 2026-12-09 ([decision log §26](../../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)):** M360 is the upstream aggregator (pending partner ratification); until M360 approves the service application, the simulator mimics M360's documented API (§10). **Phase 4 Group 9 ([decision log §27](../../engineering/decision-log.md#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)) implements the adapter and the M360-compatible simulator** (§10); the adapter never connects to M360. Every open item in §8 is unanswered | Project owner | 2026-12-09 |
+| Draft — reference summary of M360's SMS API documentation. **Owner decision 2026-12-09 ([decision log §26](../../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)):** M360 is the upstream aggregator (pending partner ratification); until M360 approves the service application, the simulator mimics M360's documented API (§10). **Phase 4 Group 9 ([decision log §27](../../engineering/decision-log.md#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)) implements the adapter and the M360-compatible simulator** (§10); the adapter never connects to M360. Every open item in §8 is unanswered | Project owner | 2026-12-10 |
 
 ## 1. Source document (reference only)
 
@@ -205,6 +205,9 @@ works for the 95 % target.
 - **Lost reports.** Reports are lost after 3 failed retries. Our webhook's availability directly affects how many
   messages end `unknown`.
 - **Throughput.** Outbound throughput limits come from the M360 agreement (`AGENTS.md` §11.4) and are unknown.
+  Phase 4 Group 14 enforces one shared limit, `DISPATCH_MAX_RATE` (hand-offs per second across all dispatchers),
+  which is **required** with `SMS_PROVIDER=m360` and has no default; it is shared fairly between organizations
+  ([decision log §32](../../engineering/decision-log.md#32-phase-4-group-14--fair-sending-and-capacity-2026-12-10)).
 
 ## 8. Open questions for M360 (`TODO(telco-confirm)`)
 
@@ -214,6 +217,11 @@ works for the 95 % target.
 3. **`request_id`.** Which characters are allowed, and what is the maximum length?
 4. **Limits.**
    - Throughput per account and per sender ID.
+   - **How throughput is measured** (Phase 4 Group 14): per request, per recipient, or per SMS segment; per second
+     or over another window; and what happens when it is exceeded (HTTP status, queueing or rejection). Our
+     `DISPATCH_MAX_RATE` counts hand-offs (one recipient per request) per second, shared by every dispatcher
+     ([decision log §32](../../engineering/decision-log.md#32-phase-4-group-14--fair-sending-and-capacity-2026-12-10), G14-2);
+     if M360 counts segments, the setting must be derived from the contracted value and the average segment count.
    - Concurrent connections.
    - Maximum recipients per request.
    - Recommended client timeout.
