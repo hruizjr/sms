@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — pending owner review (MFA, MVP roles and API key scopes in §3 updated for owner decisions of 2026-11-26; portal sessions and passwords in §3 for decision log §20, 2026-11-27; S-3 status for §21; S-3 and S-8 for G4-7 and G4-8, 2026-11-28; §3, §7, §9 and S-8 for Phase 4 Group 6, decision log §23, 2026-11-28; §3, §7, §9, S-8 and S-12 for the Group 6 security review remediation, G6-10 to G6-20, 2026-11-28; §3, §9, §9.1, S-12, S-13 and S-14 for the final remediation, G6-21 to G6-25, 2026-11-28; §7, S-12 and S-15 for the Group 7 owner decisions G7-20, G7-26 and G7-27, 2026-11-28) | Project owner | 2026-11-28 |
+| Draft — pending owner review (MFA, MVP roles and API key scopes in §3 updated for owner decisions of 2026-11-26; portal sessions and passwords in §3 for decision log §20, 2026-11-27; S-3 status for §21; S-3 and S-8 for G4-7 and G4-8, 2026-11-28; §3, §7, §9 and S-8 for Phase 4 Group 6, decision log §23, 2026-11-28; §3, §7, §9, S-8 and S-12 for the Group 6 security review remediation, G6-10 to G6-20, 2026-11-28; §3, §9, §9.1, S-12, S-13 and S-14 for the final remediation, G6-21 to G6-25, 2026-11-28; §7, S-12 and S-15 for the Group 7 owner decisions G7-20, G7-26 and G7-27, 2026-11-28; S-2, S-3, S-7, S-8 and S-14 for the Phase 4 Group 8 authorization and batch 1 decisions, and §3 and S-3 for the batch 2 decisions G8-26 to G8-50, and §4, §9, S-8 and S-14 for the batch 3 decisions and owner corrections G8-51 to G8-79, decision log §25, 2026-11-29; §8 suppression marked not implemented, G8-80 and G8-81, 2026-11-29) | Project owner | 2026-11-29 |
 
 This baseline sets the minimum security principles for all work. It is **not** a complete security
 program; §11 lists the security engineering still required. Nothing here is legal advice.
@@ -77,6 +77,37 @@ program; §11 lists the security engineering still required. Nothing here is leg
     and owner approval.
 - **MFA:** mandatory for **every human internal admin account** — Super Admin, Operations and Finance (owner
   decision D-021, widened on 2026-11-26, MVP-04); available (possibly mandatory by policy) for clients.
+- **Internal administrators** (Phase 4 Group 8, owner decisions G8-26 to G8-46, decision log §25.4; **approved, not
+  implemented**):
+  - **Second factor.** TOTP (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step), with replay protection on the accepted time
+    step. Secrets are encrypted with AES-256-GCM under the mandatory `ADMIN_MFA_ENCRYPTION_KEY`, with a key version
+    stored per secret.
+  - **Enrolment.** Mandatory before any other admin function, with a QR code generated locally (its library needs
+    approval).
+  - **Recovery codes.** At least 128 bits each, hashed and single-use; they never establish fresh MFA.
+  - **Sessions.** `__Host-sms_admin_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`), a
+    15-minute idle and 8-hour absolute lifetime, a 5-minute pre-MFA state, rotation at MFA, hashed secrets, CSRF
+    tokens, a strict `Origin` check, no CORS, a strict CSP and `no-store`.
+  - **Fresh MFA and reasons.** Every administrative state change listed in G8-37 needs a fresh authenticator code
+    within a 5-minute, session-bound window, and a reason.
+  - **No account lockout.** Administrators are not locked out by the client rule (five failures, 15 minutes).
+    Admin-specific per-account and per-source throttling with progressive, bounded delays, monitoring and alerts
+    replaces it, so that one source cannot lock an administrator out globally (G8-38). Approved values (G8-47; initial, unmeasured):
+    - per source, 5 failures in 15 minutes, then doubling waits capped at 5 minutes;
+    - per account and source, from the 3rd failure, capped at 15 minutes;
+    - per account across sources, after 20 failures in an hour, at most one attempt per 30 seconds, with sources that
+      have no recent failures exempt;
+    - refusals with `429` and `Retry-After`, never server-side sleeps.
+  - **Onboarding.** Administrators join through 24-hour, single-use, hashed setup links. The first Super Admin is
+    created by a restricted bootstrap operation, only when no administrator exists. It runs as the dedicated
+    `sms_admin_bootstrap` role (disabled afterwards), a single-row table guarantees it runs once, and it is recorded
+    under a distinct bootstrap actor (G8-48).
+  - **Production prerequisites.**
+    - At least two active, MFA-enrolled Super Admins. Until then, production allows only sign-in, enrolment and
+      administrator management (G8-49).
+    - A break-glass procedure.
+    - Issuance and removal of the bootstrap credentials.
+  - **QR code.** Generated locally with `uqr@0.1.3` (approved, G8-50, after a source review; not yet installed).
 - **API keys:** random, high-entropy, with a visible prefix for identification; stored only as hashes;
   shown once; scoped (permissions, optional IP allowlist); revocable; last-used tracking. **MVP** (owner,
   2026-11-26, MVP-06): create, label, show once, store hashed and revoke, with the contract scopes
@@ -115,6 +146,12 @@ program; §11 lists the security engineering still required. Nothing here is leg
     [RLS evaluation §11.1](../architecture/rls-evaluation.md#111-superseded-bypassrls-for-the-migration-role-2026-11-26).)
   - **Policies** fail closed when the context is missing (the `NULLIF` form).
   - **Cross-tenant access** uses a dedicated, read-only reporting role, and is audited in the application.
+    **Approved for Phase 4 Group 8, not implemented** (G8-58 to G8-60, G8-74):
+    - the first such role is `sms_admin_review`, with column-limited `SELECT` on pending sender ID requests and
+      sender ID status only;
+    - the RLS catalog guard accepts its two policies through an exact allowlist;
+    - administrators otherwise read and write one organization at a time in its tenant context, and have no access
+      to message, recipient, usage-record or portal-user tables.
   - **Threat model limit.** RLS protects against application query mistakes and missing tenant filters,
     **not** against a compromised application database credential or arbitrary SQL execution, which can set
     any tenant ([evaluation §3](../architecture/rls-evaluation.md#3-threat-model-owner-requirement-b)).
@@ -187,7 +224,7 @@ program; §11 lists the security engineering still required. Nothing here is leg
 - Campaign approval rules for new tenants and large campaigns (D-025, D-087).
 - Content policies (e.g. URL handling, prohibited content) — pending telco and regulatory input (D-110, D-123).
 - Velocity limits and anomaly alerts (sudden volume spikes, high failure rates, many opt-outs).
-- Platform-wide suppression list and opt-out enforcement before dispatch.
+- Platform-wide suppression list and opt-out enforcement before dispatch — required (D-024, MVP-14); **not implemented** yet. The enforcement point and the resulting API and message behaviour are undecided until suppression is designed.
 - Ability to suspend a tenant, sender ID, or campaign immediately (kill switch), audited.
 
 ## 9. Audit logging
@@ -221,7 +258,16 @@ program; §11 lists the security engineering still required. Nothing here is leg
   the API key's policy before and after) and of usage quotas (`quota.update`, with the quotas before and after) by
   `smsctl` are recorded in the organization's log in the same transaction as the change (Phase 4 Group 7, G7-14). The
   external immutable export (S-8) and the retention period (S-4) remain open; platform-wide events
-  stay readable only by database administrators until an approved internal function exists.
+  stay readable only by database administrators until an approved internal function exists. **Approved for Phase 4
+  Group 8, not implemented** (G8-57, amending G6-1):
+  - Super Admin and Operations will read platform security events in the admin application, with a time range of at
+    most 31 days, no export, and every query audited;
+  - source IP addresses are **masked by default** (G8-76; recommended /24 and /48);
+  - revealing a full address needs a separate permission, fresh MFA, an investigation justification and its own audit
+    record, and is done one event at a time;
+  - the client API and portal still cannot read them;
+  - administrative actions are recorded in a separate platform administration audit (G8-51 to G8-56), written in the
+    same transaction as each action and attributed to the authenticated administrator.
 - *Limitations of system actions:* `smsctl` actions are recorded with the actor `system` and `via: smsctl`. The tool
   has no operator identity, so the record does not say which person acted. **Not audited:** `smsctl` tenant creation,
   activation, suspension and reactivation (platform-owned tenant registry). Both need the platform administration
@@ -261,6 +307,18 @@ they are alert conditions, not rate limits.
 | Rate-limit table growth | Rows can be counted in PostgreSQL; no metric | Live rows and size of `portal_sign_in_failure_budgets` and `portal_sign_in_request_buckets` from the database monitoring, for example the PostgreSQL statistics views; alert above about 500,000 rows each (ten cycles' work of one process; initial value) |
 | Database pool pressure during sign-in floods | No pool metric | pgx pool statistics: acquired connections, acquire wait time, empty acquires; alert when acquire waits rise with sign-in traffic |
 
+**Admin sign-in throttling (Phase 4 Group 8, G8-38 and G8-47; approved, not implemented).** These metrics are to be
+implemented with the admin sign-in. Labels never contain an email, address or account, and the thresholds are initial
+recommendations.
+
+| Concern | Metric (planned) | Recommended alert |
+| ------- | ---------------- | ----------------- |
+| Account under an account-wide delay | `sms_admin_signin_account_delay_active` (gauge: number of accounts currently under the 30-second rule) | Any value above 0: a distributed guessing attempt against an administrator |
+| Sustained failures | `sms_admin_signin_failures_total{factor}` (`password`, `totp`, `recovery_code`) | More than 20 in 15 minutes across all accounts |
+| Throttled attempts | `sms_admin_signin_throttled_total{layer}` (`source`, `account_source`, `account`) | No fixed alert; graph it. A sustained rise means an attack, or a limit that is too strict |
+| Recovery-code use | `sms_admin_recovery_code_uses_total` | Any increase: confirm with the administrator that it was them |
+| Throttling cleanup | The Group 6 cleanup metrics, for the admin tables | As for the sign-in limit cleanup above |
+
 ## 10. Infrastructure and supply chain (when infrastructure exists)
 
 - Least-privilege network access; databases not reachable from the internet; telco connectivity per telco
@@ -275,17 +333,17 @@ they are alert conditions, not rate limits.
 | # | Work item | When |
 | - | --------- | ---- |
 | S-1 | Formal threat model (data flows, trust boundaries, STRIDE or similar) | Architecture phase |
-| S-2 | RBAC role and permission design for client and admin portals | Before identity implementation |
-| S-3 | Session, MFA, and API key design details | Client portal sessions and API keys designed and implemented, including owner-only API key management in the portal with password re-authentication before a key is created (decision log §19, §20, §21, G4-7); MFA, admin sessions and re-authentication for other sensitive actions remain open |
+| S-2 | RBAC role and permission design for client and admin portals | Before identity implementation. Client roles approved (MVP-03, decision log §20, §21). Admin roles and permission matrix **approved** for Phase 4 Group 8 (decision log §25.3, G8-11 to G8-17; [platform administration design](../architecture/platform-administration-design.md), DG-1): one fixed role per administrator, deny by default, no custom roles, fresh MFA and a reason for sensitive actions, last-active-Super-Admin protection. Not implemented. A client permission to request sender IDs (G8-25) is designed in DG-10 |
+| S-3 | Session, MFA, and API key design details | Client portal sessions and API keys designed and implemented, including owner-only API key management in the portal with password re-authentication before a key is created (decision log §19, §20, §21, G4-7); MFA, admin sessions and re-authentication for other sensitive actions remain open; for administrators they are **approved** for Phase 4 Group 8 (G8-26 to G8-46, decision log §25.4; §3 above), not implemented; throttling values, bootstrap privilege, two-Super-Admin mode and QR-code library approved (G8-47 to G8-50); TOTP key rotation and bootstrap credential issuance remain open |
 | S-4 | Data classification and retention schedule (with counsel) | Before storing production data |
 | S-5 | Privacy impact assessment; DPO and NPC obligations (with counsel) | Before production |
 | S-6 | Secret management and key rotation design | Hosting decision |
-| S-7 | Abuse-prevention policy and tooling (KYC, sender ID vetting, content rules) | Before production sending |
-| S-8 | Audit log tamper-evidence design | Before admin features, and before production in any case: API key creation and revocation must be durable audit events; application logs are not a substitute (owner decision G4-8, 2026-11-28). **Durable, append-only audit log implemented** (Phase 4 Group 6, decision log §23). **Production requirement (G6-19):** an external immutable export of the audit log, or externally anchored integrity evidence, so that alteration by privileged database access is detectable; an internal PostgreSQL hash chain does not satisfy it. Not implemented |
+| S-7 | Abuse-prevention policy and tooling (KYC, sender ID vetting, content rules) | Before production sending. Sender ID request, review, rejection, suspension and revocation tooling approved for Phase 4 Group 8 (G8-25, DG-10); vetting criteria and carrier documentary requirements are not defined (D-022, D-078) |
+| S-8 | Audit log tamper-evidence design | Before admin features, and before production in any case: API key creation and revocation must be durable audit events; application logs are not a substitute (owner decision G4-8, 2026-11-28). **Durable, append-only audit log implemented** (Phase 4 Group 6, decision log §23). **Production requirement (G6-19):** an external immutable export of the audit log, or externally anchored integrity evidence, so that alteration by privileged database access is detectable; an internal PostgreSQL hash chain does not satisfy it. Not implemented. **Production admin functionality must not be enabled until the export is operational and verified** (owner decision G8-24, 2026-11-29); the platform administration audit is designed to support it (G8-55). Activation conditions: external write-once storage, the exporter (platform audit, tenant audit log through its own approved RLS-3 exporter role, platform security events), chained integrity evidence outside the database's control, a recorded verification including a tamper test, lag monitoring, the continuous export check in `cmd/admin` and the verification reference (G8-75). **A non-empty reference is not sufficient (G8-77):** the release process independently validates a signed verification attestation, which `cmd/admin` also checks at startup; the signing key is held by someone other than the deployer. The exporter and continuous monitoring remain explicit production prerequisites |
 | S-9 | Incident response and breach notification runbooks | Before production |
 | S-10 | Independent penetration test | Before production launch |
 | S-11 | Telco-specific security requirements (from telco checklist) | When telco specs received |
 | S-12 | Sign-in abuse controls at the edge, and production capacity measurements (G6-11, G6-12, G6-15, G6-24, G7-26) | Before production (and edge limits before any public deployment): edge rate limiting or WAF in front of the API, also bounding unauthenticated public API requests (missing or invalid API keys), which the application does not rate-limit; no public route to the API origin that bypasses the edge controls (direct origin address or port, an unprotected hostname); the real `TRUSTED_PROXIES` of the hosting (D-145); Argon2 throughput, and the hashing concurrency, queue and wait, measured on the production hardware; database-pool contention tested during sign-in floods (effect on `/v1/messages`); the sign-in limit defaults reviewed against measured traffic (carrier-grade NAT); an evaluation of an aggregate all-attempt limit per IPv6 /48; an evaluation of fair or per-source hashing admission, so one source cannot monopolize the queue (valid-account sign-ins refund their failure slots, §3). No new threshold without a measured rationale and owner approval |
 | S-13 | Production monitoring and alerting of the security controls (§9.1; G6-23) | Before production: collect the implemented metrics and configure the alerts of §9.1; implement the missing monitoring there (audit-write failure counter, hashing queue gauges, rate-limit table growth, database pool statistics) |
 | S-15 | Public API limits and usage quotas in production (Phase 4 Group 7, decision log §24) | Before production: the request-rate defaults (organization 20/s and 100, key 10/s and 50, submit and read) reviewed against measured customer traffic and the contracted telco throughput (D-101), with no new value without a measured rationale and owner approval; the per-organization serialization on the bucket and counter rows measured on the production database (the development measurement, with its rate-limit configuration, is G7-27: it is not production capacity); commercial quota policy (plans, defaults, notifications) decided with partner approval if quotas become part of the product; the retention period of usage records (S-4); reconciliation of accepted usage against actual telco records before production traffic (PG-3); per-operator attribution of policy changes (S-14); monitoring of §9.1 |
-| S-14 | Platform administration audit (G6-25) | Before admin features, and before production in any case: an audit design for platform-level administration, recording tenant creation, activation, suspension and reactivation (today unaudited `smsctl` commands). Its records cannot live in a tenant's log, and need a writer role and a reader policy (D-021); actions must be attributed to authenticated operators (MFA-protected internal admin accounts, D-021) instead of the `system` actor. Owner: the admin portal / platform administration group, when the owner authorizes it |
+| S-14 | Platform administration audit (G6-25) | Before admin features, and before production in any case: an audit design for platform-level administration, recording tenant creation, activation, suspension and reactivation (today unaudited `smsctl` commands). Its records cannot live in a tenant's log, and need a writer role and a reader policy (D-021); actions must be attributed to authenticated operators (MFA-protected internal admin accounts, D-021) instead of the `system` actor. Owner: the admin portal / platform administration group, **authorized as Phase 4 Group 8 on 2026-11-29** (decision log §25, G8-7); **design approved** (G8-51 to G8-56, G8-71): platform-owned, append-only, same-transaction, attributed to authenticated administrators or a distinct bootstrap actor; not implemented; human attribution of sender ID transitions required (G8-25) |

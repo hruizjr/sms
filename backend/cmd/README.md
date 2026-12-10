@@ -12,6 +12,7 @@ Approved for Phase 3 (ADR-0003, accepted 2026-11-25): **`api`** (created in Grou
 | Executable | Status | Run (from `backend/`) |
 | ---------- | ------ | --------------------- |
 | `api` | Implemented | `go run ./cmd/api` — serves `/healthz`, `/readyz` (checks PostgreSQL), and metrics on a loopback listener |
+| `m360sim` | Implemented (Phase 4 Group 9) | `go run ./cmd/m360sim` — the M360-compatible simulator: a local fake of M360's documented SMS API (development and tests only; refuses `APP_ENV=production`; never connects to M360) |
 | `migrate` | Implemented | `go run ./cmd/migrate up\|status\|version\|down` — applies the embedded goose migrations; `down` needs an explicit `APP_ENV=development`/`test` and a loopback-IP `DB_HOST`, and is refused otherwise (always in production) |
 
 Both read the same `DB_*` configuration (see [`backend/README.md`](../README.md)). The API never runs

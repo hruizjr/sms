@@ -38,7 +38,7 @@ func run() error {
 	}
 	logger := observability.NewLogger(os.Stdout, cfg.Log, "dispatcher")
 
-	p, err := providers.New(cfg.Provider)
+	p, err := providers.New(cfg.Provider, logger)
 	if err != nil {
 		return err
 	}

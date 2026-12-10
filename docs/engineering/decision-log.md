@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Living document — thirteen ADRs accepted (2026-11-25; ADR-0010 and ADR-0012 (limited scope) on 2026-11-26); others Proposed | Project owner | 2026-11-28 |
+| Living document — thirteen ADRs accepted (2026-11-25; ADR-0010 and ADR-0012 (limited scope) on 2026-11-26; ADR-0012 scope extended 2026-12-09); others Proposed | Project owner | 2026-12-09 |
 
 ## 1. What an ADR is and why we use them
 
@@ -93,6 +93,15 @@ limited scope**: the provisional provider interface, capability declarations, ad
 **On 2026-11-26 the owner completed the EX-9 business-decisions review** (see
 [§17](#17-owner-decisions--business-decisions-review-phase-2-ex-9-2026-11-26)): governance rules G1–G4, owner proposals pending partner approval, and earlier
 product-scope and pricing decisions relabelled as pending partner ratification. No ADR status changed.
+**On 2026-11-29 the owner authorized Phase 4 Group 8, the platform administration foundation** (see
+[§25](#25-phase-4-group-8--platform-administration-foundation-2026-11-29)); its design decisions are pending owner
+approval and no ADR status changed.
+**On 2026-12-09 the owner decided to use M360 as the upstream aggregator** and to mimic M360's documented SMS API in
+the simulator until M360 approves the service application (see
+[§26](#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)). The
+operating-model and product-scope parts are pending business-partner ratification; no ADR status changed.
+**On 2026-12-09 the owner authorized Phase 4 Group 9, the M360 adapter and M360-compatible simulator** (see
+[§27](#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)), extending ADR-0012's limited scope to that one adapter.
 
 | ADR | Title | Status |
 | --- | ----- | ------ |
@@ -107,7 +116,7 @@ product-scope and pricing decisions relabelled as pending partner ratification. 
 | 0009 | Logical control/data plane separation | Proposed |
 | 0010 | Multi-tenancy: shared schema with `tenant_id`; RLS as evaluated defense-in-depth | **Accepted** (owner, 2026-11-26): option B for tenant-owned control-plane tables; high-volume data-plane tables **deferred** (RLS-5) |
 | 0011 | Credit ledger model | Proposed (revised 2026-11-24) |
-| 0012 | Provider abstraction, capabilities, and simulator adapter | **Accepted — limited scope** (owner, 2026-11-26): option B limited to the provisional interface, capability declarations, adapter abstraction and simulator; no SMPP library or real adapter |
+| 0012 | Provider abstraction, capabilities, and simulator adapter | **Accepted — limited scope** (owner, 2026-11-26): option B limited to the provisional interface, capability declarations, adapter abstraction and simulator; no SMPP library or real adapter; **extended 2026-12-09** to one HTTP adapter for M360, built and tested against the M360-compatible simulator only ([§27](#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)) |
 | 0013 | Frontend application structure and component strategy | **Accepted** (owner, 2026-11-25) |
 | 0014 | Database access and migration tooling | **Accepted** (owner, 2026-11-25) |
 | 0015 | API contracts: OpenAPI-first | **Accepted** (owner, 2026-11-25) |
@@ -520,6 +529,10 @@ payment model, refunds, pricing structure); ADR-0019.
 ### ADR-0012: Provider abstraction, capabilities, and simulator adapter
 
 - **Status:** **Accepted — limited scope** (by owner, 2026-11-26) — **option B, limited to the provisional
+
+**Extension (owner, 2026-12-09, [§27](#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)):** the accepted scope also covers **one HTTP adapter for M360**, built
+from M360's official documentation and tested only against the M360-compatible simulator. It never connects to M360
+until the owner separately approves production use (PG-1, PG-9). No SMPP library and no other real adapter.
   provider interface, capability declarations, adapter abstraction and simulator** · **Date proposed:** 2026-11-24
   · **Revised:** 2026-11-24 (provider capabilities and receipt normalization added)
 
@@ -1847,3 +1860,262 @@ human operator attribution of policy changes (S-14); a retention period for usag
 against actual telco usage records before production traffic (PG-3). **Out of scope (unchanged):** billing, wallets,
 credit balances, pricing plans, invoices and payments, provider costs, real telco adapters, per-key quotas, an admin
 portal, Redis and Kafka.
+
+## 25. Phase 4 Group 8 — platform administration foundation (2026-11-29)
+
+On 2026-11-29, after Phase 4 Group 7 was merged (PR #24, `3a9d104`), the owner formally approved **Phase 4
+Group 8: Platform Administration Foundation**. G8-1 to G8-9 (the approved scope) and G8-10 (the exclusions) are
+**owner decisions**. The owner also instructed that the group's authorization and design decisions be prepared
+first and that **the group is not implemented yet**: implementation starts only after the owner approves the design
+decisions listed in §25.2, which are **proposals** until then.
+
+The group implements MVP-01 (admin-controlled tenant onboarding) and MVP-04 (internal Super Admin, Operations and
+Finance roles with mandatory MFA, D-021) of the approved MVP scope (§14), and the admin application foreseen by
+D-091 and ADR-0013 (§10). It adds no product scope beyond them: MVP-01 and MVP-04 remain *owner-approved, pending
+partner ratification* (§17.2), and nothing here records a partner approval. **No ADR status changed.**
+
+### 25.1 Approved scope and exclusions (owner decisions)
+
+| # | Decision |
+| - | -------- |
+| G8-1 | **Separate internal administrator identity.** Internal administrators are a separate identity population from client portal users and API keys |
+| G8-2 | **Mandatory MFA for all human administrators** (D-021, MVP-04) |
+| G8-3 | **Admin RBAC** with the roles **Super Admin**, **Operations** and **Finance** (MVP-04) |
+| G8-4 | **Separate admin sessions and authorization**, independent of the client portal's sessions and permissions |
+| G8-5 | **A new `frontend/apps/admin-portal` application**, sharing `packages/ui` (D-091, ADR-0013) |
+| G8-6 | **Tenant creation, activation, suspension and reactivation** by administrators (MVP-01) |
+| G8-7 | **Platform administration audit logging with authenticated human attribution** (S-14, G6-25) |
+| G8-8 | **Administrative workflows for sender ID approvals and for rate-limit and quota policies** (G6-25, G7-5, G7-14) |
+| G8-9 | **Appropriately restricted access to platform security events** (G6-1, §23 open items) |
+| G8-10 | **Out of scope:** cross-tenant access to customer message contents; customer impersonation; billing, wallet and credit management; client Owner user-management workflows (MVP-03 in the portal); real telco adapter implementation; new messaging channels. The standing exclusions remain: SMPP, real telco credentials, third-party and fallback routing, pricing, Kafka, RabbitMQ, Redis and ClickHouse |
+
+**Earlier decisions not reopened:** role separation and the platform-owned tenant registry (RLS-4, G1-4 to G1-6), forced RLS on
+tenant-owned control-plane tables with the approved policy (RLS-1, RLS-2), no blanket `BYPASSRLS` (G1-9), the one
+RLS guard exception (G3-1), client portal sessions, passwords and lockout (G3-2, G3-3, G3-5), re-authentication
+before API key creation (G4-7), the tenant audit log's append-only rules, database-assigned identity and time and
+same-transaction writes (G6-2, G6-3, G6-16), the sign-in limits (G6-11, G6-12), the rate-limit and quota policies
+and their validation bounds (G7-1 to G7-27), and the simulator-only rule (§15). G6-1's statement that platform
+security events are not readable by the application, and G6-25's `system` actor for `smsctl`, stay in force until
+the design decisions that replace them (DG-4, DG-5) are approved and implemented.
+
+### 25.2 Design decisions pending owner approval
+
+The design of the group is proposed in [platform administration design](../architecture/platform-administration-design.md)
+as ten decision groups, in four review batches (DG-10 was added by G8-25). **None of them is approved.** Each is recorded here as a G8 owner
+decision when the owner approves it.
+
+| Batch | Decision group | Prerequisite it closes or advances | Status |
+| ----- | -------------- | ---------------------------------- | ------ |
+| 1 | DG-1 Admin RBAC permission matrix | S-2 ("before identity implementation") | **Approved 2026-11-29, with additions** (G8-11 to G8-17, G8-23; §25.3) |
+| 1 | DG-7 Admin backend deployment and route separation | ADR-0009 (Proposed), §6.2 | **Approved 2026-11-29, with adjustments** (G8-18 to G8-22; §25.3) |
+| 2 | DG-2 TOTP MFA, recovery codes and account recovery | S-3, D-021 | **Approved 2026-11-29, with adjustments** (G8-26 to G8-32; §25.4) |
+| 2 | DG-3 Admin session lifetimes, step-up authentication and CSRF | S-3 | **Approved 2026-11-29, with adjustments** (G8-33 to G8-39; §25.4) |
+| 2 | DG-8 First Super Admin bootstrap and administrator invitations | S-14 (attribution), G8-13 | **Approved 2026-11-29, with adjustments** (G8-40 to G8-46; §25.4) |
+| 2 | DG-3.7 Admin sign-in throttling: design and values (required by G8-38) | S-3, S-12, S-13 | **Approved 2026-11-29** (G8-47; §25.5) |
+| 2 | DG-8.3 Restricted bootstrap privilege (required by G8-42) | G8-19, S-14 | **Approved 2026-11-29** (G8-48; §25.5) |
+| 2 | DG-8.5 Two-Super-Admin enforcement (G8-45) | G8-17 | **Approved 2026-11-29** (G8-49; §25.5) |
+| 3 | Owner corrections to Batch 3 (source IP masking, S-8 attestation, normalization, sharing registry) | S-8, D-022 | **Approved 2026-11-29** (G8-76 to G8-79; §25.8) |
+| 4 | QR-code library for local enrolment (G8-30) | `AGENTS.md` §2 rule 5 | **`uqr@0.1.3` approved 2026-11-29, subject to source review and exact-version pinning** (G8-50); not installed |
+| 3 | DG-4 Platform audit schema, ownership, writer and reader permissions, atomicity | S-14, S-8 | **Approved 2026-11-29** (G8-51 to G8-56; §25.6) |
+| 3 | DG-5 Platform security-event access | G6-1, D-021 | **Approved 2026-11-29** (G8-57; §25.6) |
+| 3 | DG-6 Cross-tenant access boundaries under RLS-3 | RLS-3, G1-9 | **Approved 2026-11-29** (G8-58 to G8-61; §25.6) |
+| 3 | DG-10 Sender ID lifecycle design (added by G8-25) | D-022, S-7, G6-25 | **Approved 2026-11-29, with the owner's sharing rule** (G8-62 to G8-71; §25.6) |
+| 3 | Batch 3 closure: TD-1, TD-3 to TD-5, TD-7, TD-8, TD-11 to TD-17, G8-H1, attestation ([closure specification](../architecture/platform-administration-batch3-closure.md)) | S-8, D-022, G8-24 | **Accepted in architectural direction; final approval pending** (checklist in the closure specification §9) |
+| 4 | DG-9 Frontend architecture and dependency choices | ADR-0013, D-140 | Proposed |
+
+**Production requirements unchanged by this authorization:** the external immutable audit export (S-8, G6-19),
+retention periods (S-4), edge rate limiting or a WAF (S-12), monitoring and alerting (S-13), the public API limits
+in production (S-15), secret management (S-6) and the penetration test (S-10), which must include the admin
+application.
+
+### 25.3 Batch 1 owner decisions and scope additions (2026-11-29)
+
+On 2026-11-29 the owner approved decision groups DG-1 and DG-7 of the
+[platform administration design](../architecture/platform-administration-design.md), with the additions and
+adjustments below, and three scope decisions. G8-11 to G8-25 are **owner decisions**. G8-8 is **amended** by G8-25
+(the sender ID workflow is wider than an approval). DG-2 to DG-6, DG-8, DG-9 and DG-10 remain proposals.
+
+| # | Decision |
+| - | -------- |
+| G8-11 | **Admin role model (DG-1).** Each administrator has exactly **one fixed role**: Super Admin, Operations or Finance. **Deny by default**; **no custom roles** initially; the role-to-permission mapping is fixed in code. Client users and internal administrators remain **separate identity populations**: an administrator cannot use the client portal or API keys, and a client user cannot use the admin application |
+| G8-12 | **Permission matrix (DG-1.3), as proposed.** Super Admin: every permission. Operations: `tenants:read`, `tenants:create`, `tenants:change_status`, `sender_ids:read`, `sender_ids:approve`, `rate_limits:read`, `rate_limits:manage`, `quotas:read`, `quotas:manage`, `security_events:read`. Finance: `tenants:read`, `quotas:read`. Super Admin only: `platform_audit:read`, `admin_users:read`, `admin_users:manage`. Each admin operation declares exactly one permission. Permission names for the sender ID lifecycle (G8-25) are set in DG-10 |
+| G8-13 | **Administrator management by Super Admin.** Only a Super Admin manages internal administrators: invitations, creation, disabling and re-enabling, role assignments, MFA resets and session revocation (`admin_users:manage`) |
+| G8-14 | **Fresh MFA verification** is required for these sensitive actions at least: role changes, MFA resets, tenant suspension and reactivation, sender ID approval and revocation, and rate-limit and quota changes. The exact mechanism and any further actions are proposed in DG-3 |
+| G8-15 | **Reasons.** Sensitive actions require an appropriate reason, in particular tenant suspension and sender ID rejection and revocation. The reason is recorded with the action. Its length, visibility and storage are proposed in DG-4 and DG-10 |
+| G8-16 | **Session revocation.** Disabling an administrator, changing their role or resetting their MFA revokes all of that administrator's existing sessions |
+| G8-17 | **Last active Super Admin.** The last active Super Admin cannot be disabled or demoted, and the check is safe against concurrent operations. Administrators cannot change their own role, disable themselves or reset their own MFA (DG-1.4) |
+| G8-18 | **Separate executable and routes (DG-7.1, DG-7.2).** A separate `cmd/admin` executable in the existing Go module serves the admin API under `/admin/v1`, with its own contract (`contracts/openapi/admin-api-v1.yaml`). The public API executable (`cmd/api`) must not mount admin routes. Admin code lives in its own module (`internal/admin`) and uses other modules only through their Go APIs (DG-7.5) |
+| G8-19 | **`sms_admin` database role and pool (DG-7.3).** The admin executable connects as a separate role, `sms_admin`, with its own credentials and connection pool. It is not a superuser, has `NOBYPASSRLS` and owns no application table; it holds no unrestricted access to customer data and no migration credentials. Every tenant-specific operation establishes the tenant context (`InTenantTx`) and is subject to the existing RLS policies. Its exact grants are proposed in DG-4, DG-5, DG-6 and DG-10 |
+| G8-20 | **Origins (DG-7.4, adjusted).** The admin and client applications use **separate origins**. The admin frontend and the admin API are preferably served through the **same origin by a reverse proxy** (static admin application at the root, `/admin/v1` forwarded to `cmd/admin`); in development the admin dev server proxies `/admin/v1` |
+| G8-21 | **Production access layer (DG-7.4, adjusted).** Production administrator access is protected by a **trusted access layer**, such as a VPN or an identity-aware proxy, in front of the admin origin. The design does **not** assume that administrators have fixed IP addresses. The access layer does not replace the application's own sign-in and MFA |
+| G8-22 | **No further approval implied.** DG-7 does not approve ADR-0009 and does not require a separate database server |
+| G8-23 | **Internal administrator management is in scope of Group 8**, restricted to Super Admin (G8-13). Client Owner management of customer users remains **out of scope** (G8-10) |
+| G8-24 | **S-8 remains a production prerequisite.** Group 8 may be developed and tested in non-production environments, but **production admin functionality must not be enabled until the external immutable audit export (S-8, G6-19) is operational and verified**. The platform administration audit is designed to support that export (DG-4) |
+| G8-25 | **Sender ID lifecycle (amends G8-8).** (1) A customer submits a sender ID request through the client portal; (2) the request enters a pending-review queue; (3) Operations or a Super Admin approves or rejects it; (4) a rejection requires a reason; (5) an approved sender ID can be suspended or revoked, with a recorded reason; (6) every transition is audited with the authenticated administrator's identity and its time. **No carrier-specific documentary requirements are invented**: they depend on actual partner agreements (D-022, `AGENTS.md` §2 rule 4). The design is proposed in DG-10 |
+
+### 25.4 Batch 2 owner decisions (2026-11-29)
+
+On 2026-11-29 the owner approved decision groups DG-2, DG-3 and DG-8 of the
+[platform administration design](../architecture/platform-administration-design.md) with the adjustments below.
+G8-26 to G8-46 are **owner decisions**. Where a decision changes the proposal (recovery-code entropy, QR enrolment,
+key versions, the lockout, the setup-link lifetime, the bootstrap credentials and attribution, two Super Admins), the
+decision here wins. G8-37 extends G8-14. Two follow-up designs are required by these decisions and are **not yet
+approved**: admin sign-in throttling values (DG-3.7, G8-38) and the restricted bootstrap privilege (DG-8.3, G8-42).
+No dependency is added: the QR-code library needs separate approval (G8-30).
+
+| # | Decision |
+| - | -------- |
+| G8-26 | **TOTP (DG-2.1, DG-2.2).** RFC 6238 TOTP with SHA-1, 6 digits, a 30-second period and a tolerance of ±1 time step, implemented with the Go standard library. WebAuthn remains a later option needing its own approval |
+| G8-27 | **Secret encryption (DG-2.3).** Each TOTP secret (160 random bits) is encrypted with AES-256-GCM, bound to its administrator by additional authenticated data. `ADMIN_MFA_ENCRYPTION_KEY` is **mandatory**: there is no default, and `cmd/admin` refuses to start without a valid key. Each ciphertext stores **encryption-key version metadata**, so that keys can be rotated later. Production key management remains a gate (S-6) |
+| G8-28 | **Replay protection (DG-2.5).** The accepted TOTP time-step counter is stored per administrator and advanced by an atomic conditional update; a code of the same or an earlier time step is refused, also under concurrent requests |
+| G8-29 | **Recovery codes (DG-2.6, adjusted).** At least **128 bits of entropy per code**, generated with a cryptographically secure random source, stored only as SHA-256 hashes, shown once and single-use (atomically). Regeneration requires fresh MFA (G8-37) and replaces every earlier code |
+| G8-30 | **QR-code enrolment (DG-2.4, adjusted).** Enrolment includes a QR code generated **locally**; no external QR service is used. The secret and `otpauth://` URI remain available for manual entry. The frontend library that would generate the QR code is a **new dependency needing separate approval**; it is identified, not added |
+| G8-31 | **Recovery codes never establish fresh MFA.** A sign-in completed with a recovery code does not open the fresh-MFA window; sensitive actions always need a code from the authenticator |
+| G8-32 | **Enrolment and recovery as proposed (DG-2.4, DG-2.7).** Enrolment is mandatory before any other admin endpoint and is confirmed with a valid code; there is no self-service re-enrolment in this group. A Super Admin resets another administrator's MFA or issues a credential reset (a setup link, G8-41), each with fresh MFA and a reason, revoking the target's sessions. Verifying who requests a reset is an operational procedure |
+| G8-33 | **Session lifetimes (DG-3.2).** Admin sessions end after **15 minutes** without a request and **8 hours** after sign-in |
+| G8-34 | **Pre-MFA state and fresh-MFA window (DG-3.3, DG-3.4).** A correct password creates a server-side pre-MFA state of **5 minutes** that can reach only the MFA and enrolment endpoints. Fresh MFA opens a **5-minute window bound to the session** |
+| G8-35 | **Session and request protection (DG-3.1, DG-3.3, DG-3.6).** The session identifier and secret are rotated when MFA succeeds; only hashes of session secrets are stored; CSRF tokens are required on state-changing requests; the `Origin` header is checked strictly; no CORS; a strict Content-Security-Policy; `no-store` responses. Unknown, wrong-password and disabled accounts receive the same response |
+| G8-36 | **Cookie.** `__Host-sms_admin_session` with `HttpOnly`, `Secure`, `SameSite=Strict`, **`Path=/` set explicitly and no `Domain` attribute** |
+| G8-37 | **Fresh MFA for every action in the reviewed table (DG-3.4; extends G8-14):** role changes; MFA resets; administrator invitations; credential resets; disabling and re-enabling administrators; revoking another administrator's sessions; tenant activation, suspension and reactivation; sender ID approval, rejection, suspension, reinstatement and revocation; rate-limit and quota changes and resets; regenerating one's own recovery codes; changing one's own password. Each such operation is marked in the admin contract and tested. Reasons follow DG-3.5 (G8-15) |
+| G8-38 | **Admin sign-in throttling replaces the account lockout (DG-3.7, adjusted).** The Group 3 lockout (five failures, 15 minutes) is **not** used for administrators. Instead, separate admin-specific throttling per account and per source, with **progressive, bounded delays**, plus monitoring and alerts. Unauthenticated attempts from one source must not be able to lock an administrator out globally. The admin limit values are defined **independently** of the Group 6 defaults and are proposed in DG-3.7 for owner approval |
+| G8-39 | **Revocation and passwords as proposed (DG-3.8, DG-3.9).** Sessions are revoked on disable, role change, MFA reset and credential reset (all of the target's), on a password change (the administrator's other sessions), on sign-out and on self-service revocation; concurrent sessions are allowed and listed. Passwords follow the client rules and Argon2id parameters (G3-2, G3-3); changing one's own password needs the current password and fresh MFA; no expiry |
+| G8-40 | **First Super Admin bootstrap (DG-8.2).** A bootstrap operation of `cmd/admin` creates an invited Super Admin with a setup link, **only when no administrator record exists** (invited, active or disabled), safe against concurrent runs. No password is printed or stored |
+| G8-41 | **Setup tokens (DG-8.1, adjusted).** Invitations, credential resets and the bootstrap use 256-bit random setup tokens, stored only as hashes, single-use and revocable, valid for **24 hours** (not 72). Links are handed over out of band; no email is sent (G3-4). An invited account holds no permission and does not count as an active Super Admin |
+| G8-42 | **Restricted bootstrap privilege.** First-admin creation does **not** use the normal runtime `sms_admin` credentials. It uses a separately restricted database privilege or a one-time operation, designed in DG-8.3 for owner approval |
+| G8-43 | **Bootstrap attribution.** The bootstrap is recorded in the platform audit under a **distinct bootstrap actor**, with the initiating operator and a deployment or change reference where available. It is never attributed to an authenticated administrator |
+| G8-44 | **Break-glass** handling is out of scope of Group 8 and remains a **production prerequisite** |
+| G8-45 | **Two Super Admins.** At least **two active Super Admins** are required before normal production administration begins |
+| G8-46 | **Development and test (DG-8.5).** Local stacks and tests use the same bootstrap and invitation paths; no `smsctl` command creates administrators |
+
+### 25.5 Batch 2 follow-up decisions and the QR-code dependency (2026-11-29)
+
+On 2026-11-29 the owner approved the follow-up designs DG-3.7, DG-8.3 and DG-8.5 of the
+[platform administration design](../architecture/platform-administration-design.md), with the refinements of the
+review that presented them, and the QR-code library. G8-47 to G8-50 are **owner decisions**. Batch 3 (DG-4, DG-5,
+DG-6, DG-10) was submitted for review the same day and is **not approved**.
+
+| # | Decision |
+| - | -------- |
+| G8-47 | **Admin sign-in throttling (DG-3.7; implements G8-38).** (1) A throttled attempt is refused at once with `429` and `Retry-After`; the server never sleeps on a connection. (2) **Per source** (IPv4 address or IPv6 /64), failures of any factor: after 5 failures in 15 minutes, each further attempt waits 2^(n−5) seconds, capped at **5 minutes**; a success from the source resets it. (3) **Per account and source:** from the third failure, 1, 2, 4 … seconds, capped at **15 minutes**. (4) **Per account, all sources:** after 20 failures in an hour, at most one attempt every **30 seconds**, never more; sources without recent failures are not delayed by it. (5) Every delay is bounded; no account is ever locked. (6) Unknown and known emails are throttled identically (state keyed by a hash of the normalized email). (7) State in PostgreSQL, shared by all instances and cleaned in bounded batches (the Group 6 pattern, with its own tables). (8) Metrics without email, address or account labels, and alert conditions added to security baseline §9.1; delivering alerts is S-13. The values are **initial defaults that were not measured**; a change needs a measured rationale and owner approval |
+| G8-48 | **Restricted bootstrap privilege (DG-8.3; implements G8-42).** A dedicated login role, `sms_admin_bootstrap`: not a superuser, `NOBYPASSRLS`, owning no table, with only the privileges first-admin creation needs (`INSERT` on administrators, setup tokens, the bootstrap record and the platform audit, and the `SELECT` the existence check needs) and no privilege on any tenant table. It has its own credentials, issued for the bootstrap and disabled (`NOLOGIN`) afterwards; the role guard checks it. A **single-row bootstrap table** (a primary key that admits one row), written in the same transaction as the first administrator, guarantees that only one bootstrap can ever succeed. A `SECURITY DEFINER` function is not used. How the credentials are issued and removed in each environment remains open (S-6, D-145) and is a production prerequisite |
+| G8-49 | **Two-Super-Admin enforcement (DG-8.5; implements G8-45).** In production, until **two active, MFA-enrolled Super Admins** exist, `cmd/admin` permits only sign-in, enrolment and administrator management, refuses every other admin action with `403` and shows why in the admin application. Disabling one of exactly two Super Admins is allowed (G8-17 protects only the last one); it returns production to that restricted mode until a second Super Admin is active again |
+| G8-50 | **QR-code library.** `uqr@0.1.3` (MIT, no runtime dependencies) is approved for local QR-code enrolment (G8-30), **subject to a source review and exact-version pinning**. It is **not installed** yet. The implementation PR that adds it records the source review (the published package compared with its repository at that version, no install scripts, no network access, no dynamic code), pins `0.1.3` exactly (no range) in `package.json` and the lockfile, renders the QR code as inline SVG without relaxing the CSP, and gives the `AGENTS.md` §2 rule 5 statement. Any other version, or another library, needs a new approval |
+
+### 25.6 Batch 3 owner decisions (2026-11-29)
+
+On 2026-11-29 the owner approved the complete Batch 3 decision set of the
+[platform administration design](../architecture/platform-administration-design.md) (§7): DG-4, DG-5, DG-6 and
+DG-10, with every recommendation of the review that presented them, except the sender ID sharing rule, which the
+owner set differently (G8-69). G8-51 to G8-71 are **owner decisions**. G8-57 **amends G6-1** once implemented: platform
+security events become readable by Super Admins and Operations in the admin application, and stay unreadable by the
+client API and portal. G8-69 **replaces** the proposal of DG-10.7 (sharing allowed with a conflict indicator). Batch 4
+(DG-9) is not yet proposed in full. **No ADR status changed.**
+
+| # | Decision |
+| - | -------- |
+| G8-51 | **Platform administration audit table (DG-4.1).** One platform-owned, append-only table owned by `sms_migrator`. PostgreSQL assigns the UUIDv7 `id`, an identity `seq` (the export cursor; not gap-free) and `occurred_at`. Each record has the actor type (`admin`, `bootstrap` or `anonymous`), the administrator, their role at the time and the session, the action and outcome, the target and the affected organization, whether fresh MFA was used, the internal reason, request ID, source IP, user agent and closed details (at most 4 KiB, never a secret, code, token, key, hash or message text). The Group 6 change-rejecting trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` by any role |
+| G8-52 | **`target_tenant_id` (DG-4.2).** Platform-owned records name the affected organization `target_tenant_id`. These are platform references, not tenant-owned data. A catalog test lists the platform-owned tables allowed to reference `tenants` under another column name, and fails on any other |
+| G8-53 | **Writer and reader permissions (DG-4.3).** `sms_admin`: `INSERT` (not `id`, `seq` or `occurred_at`) and `SELECT`. `sms_admin_bootstrap`: `INSERT` only, restricted by a `SECURITY INVOKER` trigger to `bootstrap` rows of `admin.bootstrap`, and `bootstrap` rows from any other role are refused. `sms_app`: no privilege. Reading in the application: `platform_audit:read` (Super Admin), filters, cursor pages of at most 100, no export |
+| G8-54 | **Atomicity and failure behaviour (DG-4.4).** An administrative state change, its platform audit record, the organization's audit record where applicable (in the tenant's context) and any sender ID history commit in **one transaction**; any failure rolls all of them back. Refusals stand regardless, and are recorded once per administrator, action and five minutes; a failure to record them is logged and counted. Reads of sensitive data are audited first and **fail closed**. Admin authentication events of known accounts are platform audit records. No asynchronous, buffered or log-only audit |
+| G8-55 | **Export support and production interlock (DG-4.5; implements G8-24; interlock strengthened by G8-77).** Export reads `seq` with a settle delay longer than the bounded admin transaction time, records the gaps it sees and re-checks them once. Records are never deleted. In production, `cmd/admin` and the bootstrap refuse to start without `ADMIN_AUDIT_EXPORT_VERIFIED_REF`, and the first start with a reference records `admin.production_enabled`. This is an interlock, not proof. A **continuous export check** (state-changing actions refused while the exporter's latest checkpoint is older than an approved lag) is added with the exporter. The tenant audit log export is part of the same S-8 work, through its own future RLS-3 exporter role. The exporter, write-once storage and external anchoring are S-8's own work, outside Group 8 |
+| G8-56 | **Recorded actions and retention (DG-4.6, DG-4.7).** The closed action list of DG-4.6, extended with each new admin endpoint. Reads are deduplicated per administrator, action, organization and filter set per five minutes; every state change is recorded individually. Retention class **audit**; no automatic deletion while S-4 is open |
+| G8-57 | **Platform security events (DG-5; amends G6-1; source-IP visibility amended by G8-76: the "full source IP" rule below is superseded).** They keep anonymous signals, including admin sign-ins for unknown accounts (`admin.sign_in`, `admin.sign_in_throttled`), without storing the address tried. Events of known admin accounts go to the platform audit. Super Admin and Operations read them, **both with full source IP and user agent**; Finance has no access. Queries require a time range of at most 31 days, pages of at most 100, no export, plain-text rendering and `no-store`; every list request is audited and fails closed. `sms_admin` gets `SELECT` (and `INSERT` for `admin.*` events); `sms_app` stays insert-only |
+| G8-58 | **Cross-tenant principles (DG-6.1).** Least privilege by grants first: `sms_admin` has **no** privilege on message, body, recipient, idempotency, dispatch, submission, receipt, status-history, usage-record, portal-user, session or login-directory tables. No admin statement touches more than one organization's rows, except through the reviewer role. **No cross-tenant writes**: every write runs in `InTenantTx` for one organization. Every read of organization data is audited. The data access inventory of DG-6.2 is approved |
+| G8-59 | **Reviewer role (DG-6.3, option A).** `sms_admin_review`: a login role, not a superuser, `NOBYPASSRLS`, owning nothing, with its own credentials and a small pool in `cmd/admin`, used only by the review queue and conflict endpoints. Column-limited `SELECT` only: the pending-request columns of the request table, `(tenant_id, sender_id, status)` of the sender ID table, `(id, display_name, status)` of `tenants`, and the platform-owned sender ID records that G8-69 needs. Permissive `FOR SELECT TO sms_admin_review` policies, requests `USING (status = 'pending')` and sender IDs `USING (true)` |
+| G8-60 | **RLS catalog guard allowlist.** The guard accepts the reviewer policies of G8-59, and only those, through an owner-approved allowlist. The exact requirements are in §25.7 (G8-74). Any other additional policy still fails CI |
+| G8-61 | **Organization names in the review queue and conflict view.** Display names, platform registry data, are shown in the queue and in conflicts |
+| G8-62 | **States (DG-10.1).** Request: `pending` → `approved` \| `rejected` (reason) \| `withdrawn` (customer). Sender ID: `approved` → `suspended` (reason); `suspended` → `approved` (reinstatement, reason); `approved` \| `suspended` → `revoked` (reason; **terminal**). Only `approved` sender IDs can be used. Every administrator transition needs fresh MFA (G8-37) and a reason (G8-15) |
+| G8-63 | **Requests (DG-10.2).** The sender ID (current validation, 1–32 characters, no control characters, until carrier rules are known), a purpose of 10–500 characters, an optional customer reference of up to 64 characters. No documents or uploads. One pending request per organization and sender ID; `409` for a sender ID the organization already holds; at most **10 pending requests** per organization (initial default); the customer can withdraw |
+| G8-64 | **Queued messages (DG-10.3).** **Suspension:** messages not yet handed to the provider are held and resume on reinstatement; beyond `MaxMessageAge` they end `failed / expired_before_submission`. **Revocation:** messages not yet handed to the provider end `rejected / policy_violation`, with status history. Messages handed to the provider are unaffected. Changes apply to submissions that start after they commit (G8-73). New messages with a sender ID that is not `approved` are refused as today, without revealing its state. No public API contract change; no new reason code |
+| G8-65 | **Client permissions (DG-10.4).** `sender_ids:read` for Owner, Sender and Viewer; `sender_ids:request` (submit and withdraw) for **Owner only**. This is the one client RBAC extension G8-25 allows |
+| G8-66 | **Review queue (DG-10.5).** Pending requests, oldest first, through `sms_admin_review`; a request's history through `sms_admin` in its organization's context. Approve and reject run under `sms_admin` in the organization's context with fresh MFA and a reason; a conditional update makes concurrent decisions safe (the second gets `409`) |
+| G8-67 | **`smsctl` (DG-10.6).** `smsctl sender-id approve` and `smsctl bootstrap` stay **development and test fixtures**. `smsctl` already refuses other environments. They write the lifecycle records, with actor `system`, `via: smsctl` and source `fixture`, and they obey G8-69. They are documented as outside the authenticated lifecycle |
+| G8-68 | **Reinstatement and re-requests (DG-10.6).** Suspended sender IDs can be reinstated. After a rejection or a revocation, the organization may request the sender ID again as a new request, without a cool-down, within the pending limit; reviewers see the earlier decisions |
+| G8-69 | **Sender ID sharing (owner rule; replaces DG-10.7's proposal; registry requirements in G8-79, normalization in G8-78).** **One organization per sender ID by default.** Sharing a sender ID between organizations requires **documented authorization and carrier or partner approval**. The relationship and its authorization are recorded in the audit history. Conflicts (the same sender ID held or requested by another organization) are shown to authorized reviewers. The enforcement mechanism and the authorization record are specified in §25.7 and the design document (DG-10.7) |
+| G8-70 | **Customer-visible actor (DG-10.8).** Customers see "platform operator" (actor type `platform_operator`, no ID), the time, the action and a **customer-facing reason**. The latter is required for rejection, suspension and revocation, optional otherwise, 10–500 characters, and separate from the internal reason. The administrator's identity, internal reason and fresh-MFA flag stay in the platform audit |
+| G8-71 | **Audit of every transition (DG-10.9).** Customer requests and withdrawals: lifecycle history and the organization's log (portal user). Administrator transitions: lifecycle history, the organization's log (`platform_operator`) and the platform audit, in one transaction. Revocation finalization of queued messages: summary records with the number of messages affected. Fixtures: history and the organization's log (`system`, `via: smsctl`). The lifecycle history is tenant-owned (RLS forced, approved policy), insert-only and change-rejecting; times are database-assigned |
+
+### 25.7 Engineering specifications within the approved decisions (2026-11-29)
+
+The owner asked for these to be written down with the Batch 3 approval. They specify how approved decisions are met.
+They are **engineering specifications for review, not new owner decisions**. The remaining open technical decisions
+are listed in the design document (§10).
+
+| # | Specification |
+| - | ------------- |
+| G8-72 | **State machine alignment (G8-64; revised 2026-11-29 after review against the code).** The implemented transitions (`internal/messaging/status.go`) allow `queued → submitting \| failed` only. One transition is added: **`queued → rejected`**, with reason `policy_violation`, used only when the sender ID is revoked before an attempt starts. Consistency checks: (1) the public API contract: `rejected` is "not sent because the platform or the provider refused it", `policy_violation` is a `rejected` reason, and an accepted message may already end `rejected`; (2) messaging reliability §3.1: `REJECTED` covers "rejected by us … policy"; (3) the `ck_messages__status_reason` constraint already allows `rejected` with `policy_violation`; (4) the status-history rule: a history row is written only when the conditional state update changes exactly one row, so a message cannot be finalized twice, and a final state is never left. Suspension adds no transition: the message stays `queued` and its job is rescheduled with the existing `RescheduleDispatchJob`; no attempt is counted, because attempts are counted from attempt rows. Past the maximum age it takes the existing `queued → failed` with `expired_before_submission`. Customer-visible statuses, categories and reason codes are unchanged, and the public API contract does not change |
+| G8-73 | **Submission-authorization boundary (revised 2026-11-29 after review against the code).** **Authorization is per attempt.** The dispatcher's attempt-start transaction (`startAttempt`: lock the message `FOR UPDATE OF m`; if `queued`, record a submission attempt and move it `queued → submitting`; commit) also reads the sender ID row with **`SELECT … FOR SHARE`**. It then, in order: revoked → `queued → rejected / policy_violation`, complete the job; suspended → if past the maximum age, `queued → failed / expired_before_submission`; otherwise reschedule the job without an attempt; approved → age check, record the attempt, `queued → submitting`. A missing sender ID row (impossible, because rows are never deleted) is treated as revoked and logged. A suspension, reinstatement or revocation is an `UPDATE` of that row, which conflicts with `FOR SHARE` (`FOR KEY SHARE` must not be used: it does not conflict with an update of a non-key column). **The commit of the attempt-start transaction is the authorization boundary.** A status change that commits first is seen by every later attempt start, so **no submission is authorized after a suspension or revocation commits**. An attempt that committed before it **finishes normally**: the provider call and the outcome transaction (`finishAttempt`) do not re-check the sender ID, and its outcome (submitted, rejected, failed or uncertain) is recorded as usual. A retry after a retryable not-sent outcome (`submitting → queued`) is a **new** attempt and must pass the boundary again. Uncertain submissions are never resubmitted (D-095 interim rule) and are unaffected. **Lock order:** the dispatcher locks message, then sender ID. The status-change transaction locks only the sender ID row (plus platform registry and audit rows) and **never** message rows. Revocation's finalization batches run in **separate transactions after** the change commits. They lock queued messages with `FOR UPDATE SKIP LOCKED`, skip rows a dispatcher holds (that dispatcher rejects them itself at the boundary), apply the conditional transition, write status history and complete the job, so there is no lock-order inversion or deadlock. Acceptance keeps an unlocked read; a message accepted concurrently with a revocation is rejected at the boundary before any hand-off. Status changes use a `lock_timeout` (`503` and no change on timeout). The contention of `FOR SHARE` on a hot sender ID row is measured before production (TD-6) |
+| G8-74 | **RLS reviewer-policy allowlist (G8-60).** Each entry names the schema-qualified table, policy name, `PERMISSIVE`, command `SELECT`, the role list exactly `{sms_admin_review}`, the `USING` expression exactly as PostgreSQL prints it (`pg_get_expr`) and no `WITH CHECK`. Initial entries: the request table, `USING (status = 'pending'::text)`; the sender ID table, `USING (true)`. The guard still requires the approved tenant-isolation policy on each table, and fails on any policy that is neither that nor an exact allowlist entry. Further checks in CI: `sms_admin_review` is `NOSUPERUSER`, `NOBYPASSRLS`, owns no relation, and holds only the approved column `SELECT` privileges (no `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`, and nothing on other tables). Each allowlist entry cites this decision; a new entry (for example the future S-8 exporter role) needs its own owner approval |
+| G8-75 | **Audit export prerequisites and production activation conditions (G8-24, G8-55).** *(The activation evidence is strengthened by G8-77.)* Production admin functionality is enabled only when all of these hold:<br>• the external write-once storage exists, with immutability configured (hosting D-145; period S-4);<br>• the exporter exports the platform audit, the tenant audit log (through its own approved RLS-3 exporter role) and the platform security events, by `seq` or time, with settle delay and gap handling;<br>• per-batch integrity evidence chained across batches and stored outside the database's administrative control;<br>• a recorded verification: a database-to-export comparison, and a tamper test that shows a changed or removed row is detected;<br>• export lag monitoring (S-13);<br>• the continuous export check active in `cmd/admin`;<br>• `ADMIN_AUDIT_EXPORT_VERIFIED_REF` set to that verification's reference.<br>**Other production conditions** for admin functionality: two active MFA-enrolled Super Admins (G8-49), the trusted access layer (G8-21), the break-glass procedure (G8-44), bootstrap credential issuance and removal (G8-48), the TOTP encryption key in a secret manager (G8-27, S-6), edge protection (S-12), monitoring (S-13), the penetration test (S-10), and the launch approvals of §17 |
+
+### 25.8 Owner corrections to Batch 3 (2026-11-29)
+
+Before reviewing the final diff, the owner corrected and clarified four Batch 3 decisions and asked for G8-72 and
+G8-73 to be checked against the code; both were revised in §25.7. G8-76 to G8-79 are **owner decisions**. They amend
+G8-55, G8-57, G8-69, G8-75 and TD-1 and TD-2 of the design document as marked there; where they differ, they win. The
+mechanisms described with them that the owner did not specify are listed as open in the design document (§10).
+
+| # | Decision |
+| - | -------- |
+| G8-76 | **Source IP visibility (amends G8-57).** Super Admin and Operations see platform security events with **masked** source IP addresses by default, masked by the server before the response. Full addresses are never sent to the browser without an explicit reveal. Revealing a full address requires a **separate permission**, **fresh MFA** (G8-37), an **investigation justification** and an **audit record**. Stored values are unchanged (full addresses stay in the database). The masking widths, which roles hold the reveal permission, the reveal's scope and whether exact-address search is allowed are proposed in the design document (DG-5.2) and are open |
+| G8-77 | **S-8 activation evidence (strengthens G8-55 and G8-75).** A non-empty `ADMIN_AUDIT_EXPORT_VERIFIED_REF` is **not** sufficient. The production release process must **independently validate** the referenced export-verification evidence, preferably a **signed or otherwise independently attestable verification**, produced and signed by someone other than the person deploying, with a key the deployment cannot use. It is checked before production admin functionality is enabled. The exporter and continuous export monitoring remain **explicit production prerequisites** |
+| G8-78 | **Sender ID normalization stays unresolved (TD-2).** Until carrier format and case-sensitivity rules are confirmed (telco checklist §9), no canonical comparison rule is approved. The **original submitted value is preserved** and is the value shown and used. The proposed canonical comparison (trimmed, case-folded) is **conditional on partner requirements** |
+| G8-79 | **Sharing registry (TD-1; implements G8-69).** The registry must be able to represent **several organizations sharing a sender ID**, but only through an **explicit, approved and auditable authorization relationship**. No uniqueness constraint may prevent approved sharing; exclusivity is enforced only against holders **without** such an authorization |
+
+### 25.9 Public API contract: recipient suppression wording (2026-11-29)
+
+G8-81 (below) corrects G8-80 and also marks `402 insufficient-credit` as reserved. The design review found a contradiction that predates Group 8 (design document §9.5). The public API contract said
+that suppression is checked again before provider hand-off. No suppression or opt-out enforcement exists (D-024 and
+MVP-14 are approved, not implemented). The owner decided to correct the contract now. **This is a documentation-only
+contract change. It changes no runtime behaviour, state machine, schema or test, and it is not a Group 8 design
+decision.**
+
+| # | Decision |
+| - | -------- |
+| G8-80 | **Suppression wording in the public API contract (owner, 2026-11-29).** (1) The contract must not imply that accepted messages are currently checked against suppression before hand-off; the statement is removed. (2) The contract and its guide state that **recipient suppression and opt-out enforcement are not implemented**. (3) `422 recipient-opted-out` is retained as a **reserved, future** response, marked as not currently returned. (4) *Amended by G8-81:* the enforcement point and resulting behaviour are undecided; neither a refusal before acceptance nor a status change after acceptance is approved behaviour. (5) D-024 and MVP-14 record the implementation status; their requirement is unchanged. No new suppression behaviour is specified, and the message state machine is not changed. The `recipient_opted_out` code stays in the `StatusReason` reason list unchanged, because that description is copied into generated code |
+| G8-81 | **Final corrections (owner, 2026-11-29; amends G8-80 (4)).** (1) `recipient-opted-out` stays **reserved and not currently returned**. Neither a refusal before acceptance nor a status change after acceptance is approved future behaviour. **The enforcement point and the resulting API and message behaviour remain undecided until suppression is designed**; the documents may describe both only as possible design approaches. (2) `402 insufficient-credit` is marked **reserved and not currently returned**, because **billing and credit enforcement are not implemented**. It is distinguished from the implemented `429 quota-exceeded` usage-quota response (G7-10). The approved meaning of `402` (D-146, D-094c) is unchanged. No billing is implemented and quota behaviour is unchanged. (3) Messaging reliability §3.1 no longer lists validation as a cause of `REJECTED`; it documents `provider_rejected` as the implemented path and keeps suppression explicitly unimplemented. Documentation and contract descriptions only; no runtime, generated code, migration, schema, dependency or test changes |
+
+## 26. Owner decisions — M360 upstream provider, SMS blasts and the M360-compatible simulator (2026-12-09)
+
+On 2026-12-09 the owner changed the operating model and set the platform's main use case. Context: the business is
+applying for M360's SMS service, and the business's Chinese partners report that their clients (organizations on this
+platform) will send SMS blasts to many recipients and need a status for every SMS. The owner chose to record
+everything and to implement as soon as possible. Under governance rule G1 ([§17](#17-owner-decisions--business-decisions-review-phase-2-ex-9-2026-11-26)),
+the operating-model and product-scope decisions below are **owner-approved, pending partner ratification (PR)**; no
+partner approval is recorded. No ADR status changed.
+
+| # | Decision |
+| - | -------- |
+| M360-1 | **Upstream provider (PR; reverses D-160 and D-118).** The platform uses **M360** as its upstream SMS aggregator for SMS to Philippine numbers, instead of direct telco integration only. M360 is the platform's "provider" in the sense of the public API contract (the immediate upstream SMS provider). The service application is **in progress; M360 has not yet approved it**. Whether direct telco integration is pursued later is **open**. Routing to any other third party remains prohibited, and so does fallback routing |
+| M360-2 | **M360-compatible simulator until M360 approves (engineering decision).** Until the application is approved and the owner separately approves production use (gates PG-1, PG-9), development and tests use the simulator, extended to **mimic M360's documented SMS API**: the send request and per-recipient responses, the documented HTTP and error responses, and the delivery-report webhook with SMS status codes 8, 16 and 34. This uses settings for a named provider based on that provider's official documentation, which S2 ([§15](#15-owner-decisions--simulator-only-development-phase-2-ex-3-2026-11-26)) permits. S6 still applies: no outbound connection to M360, no M360 credentials, never configurable as a production provider. Results are described as "verified against the M360-compatible simulator (M360 documentation rev. 1.2.3)", never as "verified against M360". Building the M360 adapter itself against this simulator extends ADR-0012's limited scope (provider interface and simulator only); the owner confirms that extension when authorizing the implementation group |
+| M360-3 | **Source document.** M360's *One API Technical Documentation* (M360-L3-AP-001, rev. 1.2.3, 2024-12-20) is **confidential** and is kept **outside Git**. Its SMS facts, the fit with the platform and the open questions are in the [M360 integration note](../integrations/m360/integration-note.md) |
+| M360-4 | **Use case and status requirement (owner-stated; D-164).** Clients send **SMS blasts** to many recipients and need a **status for every SMS**. For them, a message is successful once it is **sent** (accepted by the provider or the network); handset delivery is not required. The partners ask for at least 95 % sent; the measurement and any commercial commitment remain open (D-164, PR). M360's SMS delivery reports only state acknowledgment by the telco (status 8), rejection (16) or expiry (34) |
+| M360-5 | **Volume (owner-stated estimate; D-165).** About **1.5 million SMS per day**. Unverified. It exceeds the approved design capacity of 1,000,000 messages per day (D-163), so a capacity re-baseline (PG-10) and load tests at the new target are required before production |
+| M360-6 | **Product direction (PR; reverses the deferral of bulk sending in D-089).** The platform will provide, as soon as possible: **(1)** the M360 adapter and the endpoint receiving M360's delivery reports; **(2)** **SMS blasts**: one message to many recipients, through recipient-file upload in the client portal and a batch submission in the public API, with validation (invalid, duplicate and opted-out numbers), a review and confirmation step, progress, and a per-blast report with per-recipient statuses and CSV export; **(3)** **status callbacks (webhooks)** to API clients; **(4)** prepaid credits (MVP-20) and opt-out lists (MVP-14), as already approved; **(5)** fair sending across organizations at M360's contracted throughput, and the capacity work of M360-5. Each item's detailed design, limits and acceptance criteria are approved in its own implementation group; nothing here authorizes code |
+| M360-7 | **Documented M360 constraints adopted for design.** Sender ID at most **11 characters** and **provisioned on the M360 account** before use (partly settles TD-9); content at most 1,530 characters (default alphabet) or 670 (UCS-2), which is 10 segments, to be aligned with D-144; `dcs` 0 for GSM-7 and 8 for UCS-2. Clients are expected to send **English or Tagalog**, which fit the default alphabet |
+| M360-8 | **Priority.** Implementation is to start as soon as possible. The proposed order is in the [roadmap](../roadmap/development-roadmap.md) (M360 and blast groups). `AGENTS.md` still requires each group's explicit authorization, one group at a time; the owner decides how these groups are ordered relative to Group 8 |
+
+**Unchanged:** the public API's status model and contract (no change until a group proposes one); Group 8's
+authorization and its pending Batch 3 closure ([closure specification](../architecture/platform-administration-batch3-closure.md));
+destinations limited to the Philippines (D-043); all security, tenant-isolation and messaging-reliability rules.
+
+## 27. Phase 4 Group 9 — M360 adapter and M360-compatible simulator (2026-12-09)
+
+On 2026-12-09 the owner authorized this group ("start with the M360 adapter and simulator group") and answered its four
+design questions. It implements decisions M360-2 and M360-7 of [§26](#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)
+from M360's official documentation (M360-L3-AP-001 rev. 1.2.3; summary in the
+[M360 integration note](../integrations/m360/integration-note.md)). Results are "verified against the M360-compatible
+simulator", never against M360.
+
+| # | Decision |
+| - | -------- |
+| G9-1 | **Scope.** (1) An M360 adapter behind the provider interface (`internal/messaging/provider/m360`): submission over M360's documented SMS send API, classification of every outcome, and a delivery-report webhook receiver run by the adapter inside the dispatcher process (`Provider.Run`), storing reports through the existing receipt inbox. (2) An **M360-compatible simulator**: a local fake M360 server reproducing the documented send API, errors and delivery-report webhook (`internal/messaging/provider/m360/m360sim`, executable `cmd/m360sim`). (3) Configuration (`SMS_PROVIDER=m360` and `M360_*` settings), an optional `m360` profile in the local Compose stack, tests and documentation. **Excluded:** any connection to M360, real M360 credentials, production use, SMS blasts, client webhooks, database or public API contract changes, and Group 8 work |
+| G9-2 | **M360 SMS status 8 maps to `delivered`** (owner, option A of the integration note §5). For M360, `delivered` means "acknowledged by the mobile network (M360 SMS status 8)"; M360 does not report handset delivery. Status 16 maps to `undelivered` / `provider_reported_undelivered`, status 34 to `undelivered` / `provider_reported_expired`. No contract change |
+| G9-3 | **10-segment limit** (owner). The M360 adapter declares M360's documented maximum (1,530 characters with `dcs` 0, 670 with `dcs` 8, which is 10 segments) as its `MaxSegments` capability, so the existing acceptance rule refuses longer messages with `422 message-too-long` when M360 is the provider. Applies D-144's deferral to provider policy; no contract change |
+| G9-4 | **Webhook authentication until M360 documents its own** (owner). The delivery-report endpoint requires a secret token of at least 32 characters in its URL path, compared in constant time, and optionally a source-address allowlist (CIDR list); `POST` with JSON only, at most 64 KiB, answered within M360's 10-second limit. `TODO(telco-confirm): M360's webhook authentication and source addresses`. Production stays blocked until M360 answers (G9-5) |
+| G9-5 | **No route to M360 (S6, M360-2).** Configuration refuses `SMS_PROVIDER=m360` in production, and refuses an M360 base URL whose host is `m360.com.ph` or one of its subdomains, until the owner approves production use (gates PG-1, PG-9). The app key and secret are secrets (no defaults, never logged); only synthetic values exist, for the simulator |
+| G9-6 | **ADR-0012 scope extended** (owner) to this one HTTP adapter (ADR-0012 status line and extension note). No SMPP library and no other real adapter |
+| G9-7 | **Ordering** (owner instruction to start now). The group starts before PR #25 (Group 8 documentation and §26) is merged: its branch is stacked on that PR and its pull request targets that branch until #25 merges. Group 8 implementation still waits for the Batch 3 closure approval |
+| G9-8 | **Request mapping** (from the documentation): one recipient per request; `request_id` is the submission attempt's UUID without hyphens (32 hexadecimal characters; `TODO(telco-confirm)` on the allowed characters and length); `dcs` 0 for GSM-7 and 8 for UCS-2; credentials are body fields, so request bodies are never logged |
+| G9-9 | **Classification** (integration note §5): per-recipient 201 accepted; sender ID not provisioned or inactive, or invalid number, rejected; insufficient credits, HTTP 401, 404, 410 and 503 not sent and retryable, with an operator-visible log; other HTTP 4xx answers not sent, retryable (a request the platform built wrongly is not the message's fault); undocumented 5xx answers, an unreadable answer and a timeout or connection loss after the request was written are **uncertain** and never resubmitted; a failure before the request was written is not sent, retryable |
+| G9-10 | **Receipt details.** Duplicate key `transid:status_code`. The report time is not used until M360 confirms its time zone (`TODO(telco-confirm)`). Reports for other channels or unknown status codes are acknowledged and counted but not stored as receipts (they cannot be mapped) |

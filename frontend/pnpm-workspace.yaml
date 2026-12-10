@@ -17,6 +17,18 @@ minimumReleaseAge: 10080
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 
+# Security overrides of transitive dependencies (exact versions, owner approval 2026-12-09).
+# cross-spawn (via eslint, development only): 7.0.6 is affected by GHSA-ghv9-86vm-4v8m,
+# GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f (Windows command and argument injection); 7.1.2 is
+# patched, MIT-licensed, has the same dependencies, and was published more than 7 days ago. Remove the
+# override once eslint itself requires a patched version.
+# minimatch 11.x (via eslint, development only): 11.0.6 to 11.0.9 are affected by GHSA-3924-r96c-gp9w
+# (low); 11.0.10 is patched, BlueOak-1.0.0, has the same dependencies, and is the newest patched release
+# published more than 7 days ago. The selector leaves other major versions (5.x) unchanged.
+overrides:
+  cross-spawn: 7.1.2
+  minimatch@>=11.0.6 <11.0.10: 11.0.10
+
 # Exact versions, defined once and referenced as "catalog:" from each package.json.
 catalog:
   '@eslint/js': 10.0.1

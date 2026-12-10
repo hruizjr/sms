@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7 (no credit checks or suppression lists yet); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-11-28 |
+| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7 (billing and credit enforcement and recipient suppression and opt-out enforcement **not implemented**; `402 insufficient-credit` and `422 recipient-opted-out` reserved, §5); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-11-29 |
 
 The machine-readable source of truth is [`public-api-v1.yaml`](public-api-v1.yaml) (OpenAPI 3.1,
 ADR-0015). This guide explains the semantics behind it for reviewers and future implementers. The
@@ -73,7 +73,7 @@ values may be added within `/v1`.
 | `delivered` | `final` | DELIVERED | Provider-reported delivery outcome: the provider reported delivery. Not independently verified. |
 | `undelivered` | `final` | UNDELIVERED | Provider-reported delivery outcome: the provider reported a final non-delivery, including expiry. Not independently verified. |
 | `unknown` | `uncertain` | UNKNOWN | No final report from the provider within the reporting window. **Not** proof of non-delivery; a late report can still change it. |
-| `rejected` | `final` | REJECTED | Refused by the platform after acceptance (e.g. opt-out found before hand-off) or explicitly refused by the provider. |
+| `rejected` | `final` | REJECTED | Refused by the platform after acceptance or explicitly refused by the provider. Today only a provider refusal (`provider_rejected`) produces it. Platform refusals after acceptance are not implemented; whether suppression would ever produce `rejected` (reason `recipient_opted_out`) is undecided (§5). |
 | `failed` | `final` | FAILED | Could not be handed off to the provider: permanent hand-off error, retries exhausted, or too old to send. |
 
 Rules that follow from [messaging reliability §5](../../docs/architecture/messaging-reliability.md#5-delivery-receipt-dlr-handling):
@@ -106,7 +106,7 @@ accepted by the owner on 2026-11-25, with decisions D-094a–e and the clarifica
   | 3 | Identical body, original completed | Original `202` response and body replayed, `Idempotent-Replayed: true` |
 
   The replay shows the **acceptance-time** state; use `GET` for the current status.
-- Not recorded (safe to fix and retry with the same key): `400`, `401`, `403`, `402` (D-094c, D-146), `413`,
+- Not recorded (safe to fix and retry with the same key): `400`, `401`, `403`, `402` (once credit enforcement exists; reserved today; D-094c, D-146), `413`,
   `415`, `422` other than key reuse, `429` (`rate-limited` and `quota-exceeded`; G7-11), and `5xx` where nothing
   was committed. An idempotent replay is found before any quota check and is never counted against a quota again,
   but it is a request and counts against the request-rate limits.
@@ -137,7 +137,7 @@ decided (D-145).
 | `idempotency-key-missing` | 400 | `Idempotency-Key` header missing |
 | `idempotency-key-invalid` | 400 | `Idempotency-Key` value malformed |
 | `unauthenticated` | 401 | Missing, malformed, unknown, revoked, or expired API key |
-| `insufficient-credit` | 402 | Not enough available credit to accept the message (D-146) |
+| `insufficient-credit` | 402 | **Reserved, not currently returned** — billing and credit enforcement are not implemented. Once implemented: not enough available credit to accept the message (D-146). Not the usage-quota response, which is `quota-exceeded` (`429`, implemented); see below |
 | `forbidden` | 403 | Key lacks the required permission, or the account may not use the operation |
 | `idempotency-request-in-progress` | 409 | Same key and identical body; the original is still being processed |
 | `payload-too-large` | 413 | Body exceeds the size limit |
@@ -146,9 +146,27 @@ decided (D-145).
 | `sender-id-not-approved` | 422 | `sender_id` is not approved for the account |
 | `destination-not-supported` | 422 | Destination not served (initially non-Philippine numbers, D-043) |
 | `message-too-long` | 422 | Body needs more segments than product/provider policy allows (D-144) |
-| `recipient-opted-out` | 422 | Recipient is on a suppression list |
+| `recipient-opted-out` | 422 | **Reserved, not currently returned** — recipient suppression and opt-out enforcement are not implemented (D-024, MVP-14); the enforcement point and resulting behaviour are undecided; see below |
 | `rate-limited` | 429 | The request-rate limit of the API key or the account was exceeded (which one is not said); `Retry-After` is the whole seconds until both would allow the request (Phase 4 Group 7, G7-4) |
 | `quota-exceeded` | 429 | `POST /v1/messages` only: accepting the message would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored. The `reason` member says why: `quota_exhausted` (`Retry-After` until every exceeded quota's period has reset) or `message_exceeds_quota` (the message alone exceeds a quota; no `Retry-After`) (G7-10, G7-20). Not `402`, which remains reserved for insufficient credit |
+
+**Recipient suppression and opt-out (not implemented).** The platform does not currently check recipients
+against any suppression or opt-out list, neither at acceptance nor before hand-off to a provider. D-024 and MVP-14
+(owner-approved, pending partner ratification) require platform-wide and tenant-specific suppression lists checked
+for every outbound message before dispatch; that requirement is not built yet. `recipient-opted-out` and the reason
+code `recipient_opted_out` are **reserved names only, and neither is returned today**. **Where suppression is
+enforced, and what the API and the message status then show, are undecided** until suppression is designed
+(decision log §25.9, G8-80 as amended by G8-81). Possible design approaches, **none of them approved**:
+
+- refusing the request before it is accepted (for example with `422 recipient-opted-out`; nothing would be stored);
+- changing the status of a message after it was accepted (for example to `rejected` with `recipient_opted_out`);
+- a combination of both, at different checkpoints.
+
+**Billing and credit enforcement (not implemented).** No credit is checked, reserved or charged, so
+`402 insufficient-credit` is **reserved and not currently returned**. Its meaning once credit enforcement exists is
+owner-approved (D-146; not recorded for idempotency, D-094c). It is a different control from usage quotas:
+`429 quota-exceeded` **is implemented** (Phase 4 Group 7) and refuses a message that would exceed a configured
+message or segment quota. A quota refusal never uses `402`, and a quota says nothing about credit.
 
 `404`, `405`, `500`, and `503` use `about:blank` (a `503` from rate-limit or usage contention carries
 `Retry-After: 1`). A message of another account always returns `404`.

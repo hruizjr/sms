@@ -18,6 +18,8 @@ consistent decisions, so **keeping it accurate is part of every task**.
 | Architecture | [`architecture/api-idempotency.md`](architecture/api-idempotency.md) | **Authoritative:** proposed API idempotency contract | Contract decisions are made |
 | Architecture | [`architecture/financial-integrity.md`](architecture/financial-integrity.md) | **Authoritative:** money rules, precision options, rounding, ledger operations | Billing decisions are made |
 | Architecture | [`architecture/rls-evaluation.md`](architecture/rls-evaluation.md) | PostgreSQL Row-Level Security evaluation (ADR-0010, D-141): test results, threat model, cross-tenant models, pitfalls, indicative performance; owner decision 2026-11-26: **ADR-0010 accepted** for tenant-owned control-plane tables, data-plane tables deferred | High-volume data-plane tables are designed (RLS-5) |
+| Architecture | [`architecture/platform-administration-design.md`](architecture/platform-administration-design.md) | Proposed design of Phase 4 Group 8 (platform administration foundation): decision groups DG-1 to DG-10, reusable components, prerequisites and gates. Scope and batches 1 and 2 (DG-1, DG-7; DG-2, DG-3, DG-8 and follow-ups) approved 2026-11-29 (decision log §25); batch 3 (DG-4, DG-5, DG-6, DG-10) approved, with owner corrections G8-76 to G8-79; batch 4 (DG-9) and remaining technical decisions (§10) open | A decision group is approved or changed |
+| Architecture | [`architecture/platform-administration-batch3-closure.md`](architecture/platform-administration-batch3-closure.md) | Group 8 Batch 3 closure specification: sender ID registry DDL, finalization, attestation, G8-H1 (proposed; pending final approval) | The owner approves or amends the closure |
 | Architecture | [`architecture/gateway-engine-evaluation.md`](architecture/gateway-engine-evaluation.md) | Jasmin gateway evaluation and completed spike: tested Jasmin 0.11.0 deployment rejected for production (owner, 2026-11-25); reference implementation only; Go-owned gateway direction | The gateway architecture decision is taken |
 | Standards | [`standards/coding-standards.md`](standards/coding-standards.md) | Go, React, TypeScript, Tailwind conventions with examples | Conventions change |
 | Standards | [`standards/testing-standards.md`](standards/testing-standards.md) | Testing levels, expectations, tools | Testing approach changes |
@@ -28,6 +30,7 @@ consistent decisions, so **keeping it accurate is part of every task**.
 | Risks | [`risks/risk-register.md`](risks/risk-register.md) | Technical, operational, commercial, security, regulatory risks | Risks change or are mitigated |
 | Roadmap | [`roadmap/development-roadmap.md`](roadmap/development-roadmap.md) | Phases, dependencies, milestone acceptance criteria | Scope or sequencing changes |
 | Integrations | [`integrations/telco-discovery-checklist.md`](integrations/telco-discovery-checklist.md) | Technical questions for Smart, Globe, PLDT (and others) | Telco information is received |
+| Integrations | [`integrations/m360/integration-note.md`](integrations/m360/integration-note.md) | Summary of M360's SMS API documentation (reference only; the confidential source stays outside Git), fit with the platform, open questions | M360 information is received or the operating model is decided |
 
 ## How AI agents should use these documents
 
