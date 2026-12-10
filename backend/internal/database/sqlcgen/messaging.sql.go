@@ -37,13 +37,12 @@ func (q *Queries) ApproveSenderID(ctx context.Context, arg ApproveSenderIDParams
 }
 
 const claimDispatchJobs = `-- name: ClaimDispatchJobs :many
-
 WITH due AS (
     SELECT j.message_id
     FROM dispatch_jobs j
     WHERE j.tenant_id = $2 AND j.completed_at IS NULL AND j.available_at <= now()
       AND (j.lease_expires_at IS NULL OR j.lease_expires_at <= now())
-    ORDER BY j.available_at
+    ORDER BY j.is_blast, j.available_at
     LIMIT $3
     FOR UPDATE SKIP LOCKED
 )
@@ -60,9 +59,9 @@ type ClaimDispatchJobsParams struct {
 	BatchSize    int32
 }
 
-// Dispatcher -----------------------------------------------------------------------------------
-// Claims up to batch_size due jobs of the tenant with a lease. SKIP LOCKED lets several
-// dispatchers run at once; an expired lease (a crashed dispatcher) makes a job claimable again.
+// Claims up to batch_size due jobs of the tenant with a lease: single messages before blast messages, then the oldest
+// due first (G14-3). SKIP LOCKED lets several dispatchers run at once; an expired lease (a crashed dispatcher) makes
+// a job claimable again.
 func (q *Queries) ClaimDispatchJobs(ctx context.Context, arg ClaimDispatchJobsParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, claimDispatchJobs, arg.LeaseSeconds, arg.TenantID, arg.BatchSize)
 	if err != nil {
@@ -232,6 +231,48 @@ type CompleteDispatchJobParams struct {
 
 func (q *Queries) CompleteDispatchJob(ctx context.Context, arg CompleteDispatchJobParams) error {
 	_, err := q.db.Exec(ctx, completeDispatchJob, arg.TenantID, arg.MessageID)
+	return err
+}
+
+const countDueDispatchJobs = `-- name: CountDueDispatchJobs :one
+
+SELECT count(*)::integer AS due
+FROM (
+    SELECT 1
+    FROM dispatch_jobs j
+    WHERE j.tenant_id = $1 AND j.completed_at IS NULL AND j.available_at <= now()
+      AND (j.lease_expires_at IS NULL OR j.lease_expires_at <= now())
+    LIMIT $2
+) AS d
+`
+
+type CountDueDispatchJobsParams struct {
+	TenantID pgtype.UUID
+	UpTo     int32
+}
+
+// Dispatcher -----------------------------------------------------------------------------------
+// How many of the tenant's jobs are due and unclaimed now, counting at most up_to (the demand of one dispatch
+// cycle, G14-4).
+func (q *Queries) CountDueDispatchJobs(ctx context.Context, arg CountDueDispatchJobsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countDueDispatchJobs, arg.TenantID, arg.UpTo)
+	var due int32
+	err := row.Scan(&due)
+	return due, err
+}
+
+const ensureProviderBucket = `-- name: EnsureProviderBucket :exec
+INSERT INTO provider_rate_buckets (provider, tokens) VALUES ($1, $2::float8)
+ON CONFLICT (provider) DO NOTHING
+`
+
+type EnsureProviderBucketParams struct {
+	Provider string
+	Capacity float64
+}
+
+func (q *Queries) EnsureProviderBucket(ctx context.Context, arg EnsureProviderBucketParams) error {
+	_, err := q.db.Exec(ctx, ensureProviderBucket, arg.Provider, arg.Capacity)
 	return err
 }
 
@@ -858,6 +899,26 @@ func (q *Queries) LockMessageStatus(ctx context.Context, arg LockMessageStatusPa
 	return status, err
 }
 
+const lockProviderBucket = `-- name: LockProviderBucket :one
+SELECT tokens, refilled_at, clock_timestamp()::timestamptz AS now
+FROM provider_rate_buckets
+WHERE provider = $1
+FOR UPDATE
+`
+
+type LockProviderBucketRow struct {
+	Tokens     float64
+	RefilledAt time.Time
+	Now        time.Time
+}
+
+func (q *Queries) LockProviderBucket(ctx context.Context, provider string) (LockProviderBucketRow, error) {
+	row := q.db.QueryRow(ctx, lockProviderBucket, provider)
+	var i LockProviderBucketRow
+	err := row.Scan(&i.Tokens, &i.RefilledAt, &i.Now)
+	return i, err
+}
+
 const markProviderReceiptMatched = `-- name: MarkProviderReceiptMatched :exec
 UPDATE provider_receipts SET matched_at = greatest(now(), received_at) WHERE id = $1
 `
@@ -942,6 +1003,56 @@ type RescheduleDispatchJobParams struct {
 
 func (q *Queries) RescheduleDispatchJob(ctx context.Context, arg RescheduleDispatchJobParams) error {
 	_, err := q.db.Exec(ctx, rescheduleDispatchJob, arg.DelaySeconds, arg.TenantID, arg.MessageID)
+	return err
+}
+
+const returnProviderTokens = `-- name: ReturnProviderTokens :exec
+UPDATE provider_rate_buckets
+SET tokens = LEAST($1::float8, tokens + $2::float8), updated_at = now()
+WHERE provider = $3
+`
+
+type ReturnProviderTokensParams struct {
+	Capacity float64
+	Returned float64
+	Provider string
+}
+
+// Returns tokens taken for jobs that another dispatcher claimed first (never above the capacity).
+func (q *Queries) ReturnProviderTokens(ctx context.Context, arg ReturnProviderTokensParams) error {
+	_, err := q.db.Exec(ctx, returnProviderTokens, arg.Capacity, arg.Returned, arg.Provider)
+	return err
+}
+
+const setProviderBucket = `-- name: SetProviderBucket :exec
+UPDATE provider_rate_buckets
+SET tokens = $1::float8, refilled_at = $2, updated_at = now()
+WHERE provider = $3
+`
+
+type SetProviderBucketParams struct {
+	Tokens     float64
+	RefilledAt time.Time
+	Provider   string
+}
+
+func (q *Queries) SetProviderBucket(ctx context.Context, arg SetProviderBucketParams) error {
+	_, err := q.db.Exec(ctx, setProviderBucket, arg.Tokens, arg.RefilledAt, arg.Provider)
+	return err
+}
+
+const setProviderBucketTxSettings = `-- name: SetProviderBucketTxSettings :exec
+
+SELECT set_config('synchronous_commit', 'off', true), set_config('lock_timeout', $1::text, true)
+`
+
+// Provider throughput limit (Phase 4 Group 14, G14-2, G14-4). One token bucket per provider in
+// provider_rate_buckets (platform-owned, no tenant data), shared by every dispatcher. The caller locks the row,
+// computes the refill from the database clock and writes the result, in one short transaction.
+// Transaction-local: a database crash can lose at most a fraction of a second of token use (under-use only, the
+// tokens are taken before the hand-off), and a lock wait is bounded.
+func (q *Queries) SetProviderBucketTxSettings(ctx context.Context, lockTimeout string) error {
+	_, err := q.db.Exec(ctx, setProviderBucketTxSettings, lockTimeout)
 	return err
 }
 

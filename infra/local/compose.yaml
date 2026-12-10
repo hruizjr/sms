@@ -63,6 +63,9 @@ x-provider: &provider
   M360_DLR_LISTEN_ADDR: ":8091"
   M360_DLR_TOKEN: ${M360_DLR_TOKEN:-}
   M360_REPORT_WINDOW: ${M360_REPORT_WINDOW:-10m}
+  # Provider throughput limit (Phase 4 Group 14): required with SMS_PROVIDER=m360, optional with the simulator.
+  DISPATCH_MAX_RATE: ${DISPATCH_MAX_RATE:-}
+  DISPATCH_RATE_BURST: ${DISPATCH_RATE_BURST:-}
 
 # Status callback settings shared by the api (endpoint management) and the dispatcher (delivery); Phase 4
 # Group 12, decision log §30. WEBHOOK_SECRET_KEY encrypts the endpoints' signing secrets; both services need the

@@ -522,8 +522,9 @@ report the result in the pull request or to the owner:
 The dispatcher normally uses the in-process simulator. To try the **M360 adapter** end to end instead, against
 the local **M360-compatible simulator** (`m360sim`, a fake of M360's documented SMS API; decision log §27):
 
-1. In `infra/local/.env`, set `SMS_PROVIDER=m360` and the synthetic `M360_*` values shown in `.env.example`
-   (never real M360 credentials).
+1. In `infra/local/.env`, set `SMS_PROVIDER=m360`, the synthetic `M360_*` values shown in `.env.example` (never
+   real M360 credentials) and a synthetic `DISPATCH_MAX_RATE` (hand-offs per second; required with `m360` since
+   Phase 4 Group 14, because M360's throughput must come from the agreement and has no default).
 2. Start the stack with the profile:
    `docker compose -f infra/local/compose.yaml --profile m360 up -d --build --wait`
 3. Create an organization with a sender ID provisioned in `M360SIM_SENDER_IDS` (default `EXAMPLECO`):

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -37,6 +38,10 @@ const (
 	EnvDispatchRetryBaseDelay = "DISPATCH_RETRY_BASE_DELAY"
 	EnvDispatchRetryMaxDelay  = "DISPATCH_RETRY_MAX_DELAY"
 	EnvDispatchMaxMessageAge  = "DISPATCH_MAX_MESSAGE_AGE"
+
+	// Provider throughput limit (Phase 4 Group 14, decision log §32, G14-2).
+	EnvDispatchMaxRate   = "DISPATCH_MAX_RATE"
+	EnvDispatchRateBurst = "DISPATCH_RATE_BURST"
 )
 
 // ProviderSimulator is the in-process simulator (simulator-only development, decision log §15).
@@ -66,6 +71,10 @@ const (
 	DefaultDispatchRetryBaseDelay = 2 * time.Second
 	DefaultDispatchRetryMaxDelay  = 5 * time.Minute
 	DefaultDispatchMaxMessageAge  = 24 * time.Hour
+
+	// MaxDispatchRate bounds DISPATCH_MAX_RATE (hand-offs per second) to catch typing mistakes; it is not a
+	// capacity claim.
+	MaxDispatchRate = 100000
 )
 
 // ProviderConfig selects and configures the SMS provider. It is read by the API (for the
@@ -115,6 +124,10 @@ type DispatchConfig struct {
 	RetryBaseDelay time.Duration
 	RetryMaxDelay  time.Duration
 	MaxMessageAge  time.Duration
+	// MaxRate is the most hand-offs to the provider per second across all dispatchers (G14-2); 0 means no
+	// limit (simulator only). RateBurst is how many may happen at once after an idle period (at least 1).
+	MaxRate   float64
+	RateBurst int
 }
 
 // ReportWindow returns the reporting window of the configured provider.
@@ -161,7 +174,7 @@ func (r *reader) provider(env Environment) ProviderConfig {
 	return cfg
 }
 
-func (r *reader) dispatch() DispatchConfig {
+func (r *reader) dispatch(providerName string) DispatchConfig {
 	cfg := DispatchConfig{
 		PollInterval:   r.duration(EnvDispatchPollInterval, DefaultDispatchPollInterval),
 		BatchSize:      r.integer(EnvDispatchBatchSize, DefaultDispatchBatchSize, 1, 500),
@@ -172,6 +185,20 @@ func (r *reader) dispatch() DispatchConfig {
 		RetryBaseDelay: r.duration(EnvDispatchRetryBaseDelay, DefaultDispatchRetryBaseDelay),
 		RetryMaxDelay:  r.duration(EnvDispatchRetryMaxDelay, DefaultDispatchRetryMaxDelay),
 		MaxMessageAge:  r.duration(EnvDispatchMaxMessageAge, DefaultDispatchMaxMessageAge),
+		MaxRate:        r.positiveFloat(EnvDispatchMaxRate, 0, MaxDispatchRate),
+		RateBurst:      r.integer(EnvDispatchRateBurst, 0, 1, MaxDispatchRate),
+	}
+	switch {
+	case cfg.MaxRate == 0 && cfg.RateBurst > 0:
+		r.fail(EnvDispatchRateBurst, "needs %s", EnvDispatchMaxRate)
+	case cfg.MaxRate > 0 && cfg.RateBurst == 0:
+		// One second's worth by default (G14-2).
+		cfg.RateBurst = max(1, int(math.Ceil(cfg.MaxRate)))
+	}
+	// M360's throughput must come from the M360 agreement, never from a default (AGENTS.md §11.4, G14-2;
+	// TODO(telco-confirm): M360's contracted throughput and how M360 measures it).
+	if providerName == ProviderM360 && cfg.MaxRate == 0 {
+		r.fail(EnvDispatchMaxRate, "is required with %s=%s (hand-offs per second, from the M360 agreement)", EnvSMSProvider, ProviderM360)
 	}
 	if cfg.Lease > 0 && cfg.SubmitTimeout > 0 && cfg.Lease <= cfg.SubmitTimeout {
 		r.fail(EnvDispatchLease, "must exceed %s (%s); got %s", EnvDispatchSubmitTimeout, cfg.SubmitTimeout, cfg.Lease)

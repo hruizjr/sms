@@ -39,7 +39,8 @@ const (
 	blastsVersion    = 20261209120000 // migrations/20261209120000_create_blasts.sql
 	optOutsVersion   = 20261210120000 // migrations/20261210120000_create_opt_outs.sql
 	webhooksVersion  = 20261210180000 // migrations/20261210180000_create_webhooks.sql
-	latestVersion    = 20261210230000 // migrations/20261210230000_create_billing.sql
+	billingVersion   = 20261210230000 // migrations/20261210230000_create_billing.sql
+	latestVersion    = 20261210235000 // migrations/20261210235000_fair_sending.sql
 )
 
 func testContext(t *testing.T) context.Context {
@@ -129,6 +130,7 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.platform_security_events sms_migrator", "public.portal_login_directory sms_migrator",
 		"public.portal_sessions sms_migrator", "public.portal_sign_in_failure_budgets sms_migrator",
 		"public.portal_sign_in_request_buckets sms_migrator", "public.portal_users sms_migrator",
+		"public.provider_rate_buckets sms_migrator",
 		"public.provider_receipts sms_migrator", "public.security_audit_events sms_migrator", "public.sender_ids sms_migrator",
 		"public.submission_attempts sms_migrator", "public.tenants sms_migrator",
 		"public.usage_counters sms_migrator", "public.usage_quotas sms_migrator",
@@ -145,7 +147,9 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.organization_rate_limits sms_migrator", "public.usage_counters sms_migrator", "public.usage_quotas sms_migrator"}
 	group6 := []string{"public.platform_security_events sms_migrator", "public.portal_sign_in_failure_budgets sms_migrator",
 		"public.portal_sign_in_request_buckets sms_migrator", "public.security_audit_events sms_migrator"}
-	afterWebhooks := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group13, s) })
+	group14 := []string{"public.provider_rate_buckets sms_migrator"}
+	afterBilling := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group14, s) })
+	afterWebhooks := slices.DeleteFunc(slices.Clone(afterBilling), func(s string) bool { return slices.Contains(group13, s) })
 	afterOptOuts := slices.DeleteFunc(slices.Clone(afterWebhooks), func(s string) bool { return slices.Contains(group12, s) })
 	afterBlasts := slices.DeleteFunc(slices.Clone(afterOptOuts), func(s string) bool { return slices.Contains(group11, s) })
 	afterLimits := slices.DeleteFunc(slices.Clone(afterBlasts), func(s string) bool { return slices.Contains(group10, s) })
@@ -163,12 +167,19 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		t.Errorf("second Up() = %d results, %v; want 0, nil", len(again), err)
 	}
 
-	// Down rolls back one migration at a time (local development and tests only): first the billing tables, then
-	// the webhook tables, then
+	// Down rolls back one migration at a time (local development and tests only): first the fair sending
+	// changes, then the billing tables, then the webhook tables, then
 	// the opt-out tables, then the blast tables,
 	// then the API limits and usage tables, then the security audit and sign-in limit tables, then the portal
 	// tables, then the messaging tables, then the tenants table, then the baseline. Rolling back past
 	// zero is reported.
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("Down() error: %v", err)
+	}
+	assertVersion(t, ctx, runner, billingVersion)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, afterBilling) {
+		t.Errorf("tables after rolling back the fair sending migration = %v, want %v", got, afterBilling)
+	}
 	if _, err := runner.Down(ctx); err != nil {
 		t.Fatalf("Down() error: %v", err)
 	}
@@ -409,10 +420,13 @@ func TestIntegrationSecurityMigrationLockTimeout(t *testing.T) {
 			OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_security_audit_events__action'
 				AND pg_get_constraintdef(oid) LIKE '%webhook_endpoint%')`,
 			"security_audit_events"},
-		{"billing migration", latestVersion, webhooksVersion, `SELECT to_regclass('billing_ledger_entries') IS NOT NULL
+		{"billing migration", billingVersion, webhooksVersion, `SELECT to_regclass('billing_ledger_entries') IS NOT NULL
 			OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_security_audit_events__action'
 				AND pg_get_constraintdef(oid) LIKE '%billing.%')`,
 			"security_audit_events"},
+		{"fair sending migration", latestVersion, billingVersion, `SELECT to_regclass('provider_rate_buckets') IS NOT NULL
+			OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'dispatch_jobs' AND column_name = 'is_blast')`,
+			"dispatch_jobs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

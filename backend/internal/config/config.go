@@ -246,7 +246,7 @@ func Load(lookup LookupFunc) (Config, error) {
 	cfg.Log.Level = r.logLevel(EnvLogLevel, slog.LevelInfo)
 	cfg.Database = r.database(cfg.Env)
 	cfg.Provider = r.provider(cfg.Env)
-	cfg.Dispatch = r.dispatch()
+	cfg.Dispatch = r.dispatch(cfg.Provider.Name)
 	cfg.HTTP.Proxies = r.trustedProxies()
 	cfg.SignInLimit = r.signInLimit()
 	cfg.PasswordHash = r.passwordHash()

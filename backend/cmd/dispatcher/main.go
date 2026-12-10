@@ -62,6 +62,9 @@ func run() error {
 		"submit_timeout", cfg.Dispatch.SubmitTimeout.String(),
 		"lease", cfg.Dispatch.Lease.String(),
 		"max_attempts", cfg.Dispatch.MaxAttempts,
+		"batch_size", cfg.Dispatch.BatchSize,
+		"max_rate", cfg.Dispatch.MaxRate,
+		"rate_burst", cfg.Dispatch.RateBurst,
 		"report_window", cfg.Provider.ReportWindow().String(),
 	)
 
@@ -94,6 +97,8 @@ func run() error {
 		RetryMaxDelay:  cfg.Dispatch.RetryMaxDelay,
 		MaxMessageAge:  cfg.Dispatch.MaxMessageAge,
 		ReportWindow:   cfg.Provider.ReportWindow(),
+		MaxRate:        cfg.Dispatch.MaxRate,
+		RateBurst:      cfg.Dispatch.RateBurst,
 	}, logger)
 	if err != nil {
 		return err
