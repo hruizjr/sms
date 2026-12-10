@@ -48,7 +48,7 @@ func TestCheckQuota(t *testing.T) {
 			PeriodDay: {Messages: dayMsgs, Segments: daySegs}, PeriodMonth: {Messages: monthMsgs, Segments: monthSegs},
 		}
 	}
-	msg := Acceptance{AcceptedAt: at, Segments: 3}
+	msg := request{messages: 1, segments: 3, at: at, tooLarge: ReasonMessageExceedsQuota}
 	for _, tc := range []struct {
 		name       string
 		quota      Quota
@@ -82,10 +82,42 @@ func TestCheckQuota(t *testing.T) {
 
 	// Daily and monthly both exceeded on the 15th: Retry-After is the later reset (the month's).
 	mid := time.Date(2026, 11, 15, 4, 0, 0, 0, time.UTC)
-	err := checkQuota(Quota{DailyMessages: ptr(1), MonthlyMessages: ptr(1)}, totals(2, 2, 2, 2), Acceptance{AcceptedAt: mid, Segments: 1})
+	err := checkQuota(Quota{DailyMessages: ptr(1), MonthlyMessages: ptr(1)}, totals(2, 2, 2, 2), request{messages: 1, segments: 1, at: mid, tooLarge: ReasonMessageExceedsQuota})
 	var qe *QuotaExceededError
 	if !errors.As(err, &qe) || qe.Reason != ReasonQuotaExhausted || qe.RetryAfter != PeriodEnd(PeriodMonth, mid).Sub(mid) {
 		t.Errorf("both exceeded: %+v", qe)
+	}
+}
+
+// A blast is checked as a whole (G10-4): every one of its messages and segments counts, and a blast larger
+// than a quota on its own is reported as blast_exceeds_quota.
+func TestCheckQuotaBlast(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC)
+	totals := func(msgs, segs int64) map[PeriodKind]Totals {
+		return map[PeriodKind]Totals{PeriodDay: {Messages: msgs, Segments: segs}, PeriodMonth: {Messages: msgs, Segments: segs}}
+	}
+	blast := request{messages: 1000, segments: 2000, at: at, tooLarge: ReasonBlastExceedsQuota}
+	for _, tc := range []struct {
+		name   string
+		quota  Quota
+		totals map[PeriodKind]Totals
+		reason QuotaReason // "" when the blast fits
+	}{
+		{"fits exactly", Quota{DailyMessages: ptr(1500)}, totals(1500, 3000), ""},
+		{"one message too many", Quota{DailyMessages: ptr(1499)}, totals(1500, 3000), ReasonQuotaExhausted},
+		{"blast alone larger", Quota{DailySegments: ptr(1999)}, totals(1000, 2000), ReasonBlastExceedsQuota},
+	} {
+		err := checkQuota(tc.quota, tc.totals, blast)
+		var qe *QuotaExceededError
+		switch {
+		case tc.reason == "" && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case tc.reason != "" && (!errors.As(err, &qe) || qe.Reason != tc.reason):
+			t.Errorf("%s: err = %v, want reason %s", tc.name, err, tc.reason)
+		case tc.reason == ReasonBlastExceedsQuota && qe.RetryAfter != 0:
+			t.Errorf("%s: Retry-After %s, want none", tc.name, qe.RetryAfter)
+		}
 	}
 }
 

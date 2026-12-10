@@ -57,6 +57,9 @@ type Dispatcher struct {
 	logger   *slog.Logger
 	// jitter returns a factor in [0.5, 1) applied to backoff delays; replaceable in tests.
 	jitter func() float64
+	// blastChunk and blastChunks bound blast expansion (BlastChunkSize, BlastChunksPerCycle); replaceable in
+	// tests.
+	blastChunk, blastChunks int
 }
 
 // NewDispatcher returns a Dispatcher.
@@ -69,7 +72,7 @@ func NewDispatcher(db *database.DB, p provider.Provider, cfg DispatcherConfig, l
 	}
 	return &Dispatcher{db: db, provider: p, cfg: cfg, logger: logger, jitter: func() float64 {
 		return 0.5 + rand.Float64()/2 //nolint:gosec // G404: backoff jitter, not security
-	}}, nil
+	}, blastChunk: BlastChunkSize, blastChunks: BlastChunksPerCycle}, nil
 }
 
 // Run receives the provider's receipts and runs dispatch cycles until ctx is done. It owns the
@@ -115,11 +118,11 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 
 // CycleStats counts what one cycle did.
 type CycleStats struct {
-	Recovered, Dispatched, Receipts, Overdue int
+	Recovered, Expanded, Dispatched, Receipts, Overdue int
 }
 
-// RunOnce runs one cycle over every tenant: recover abandoned attempts, dispatch due jobs (active
-// tenants only), apply correlated receipts, and move overdue submitted messages to unknown. Each
+// RunOnce runs one cycle over every tenant: recover abandoned attempts, create the messages of accepted
+// blasts (a bounded number of chunks), dispatch due jobs (active tenants only), apply correlated receipts, and move overdue submitted messages to unknown. Each
 // tenant is processed in its own transaction-local context; nothing crosses tenants.
 func (d *Dispatcher) RunOnce(ctx context.Context) (CycleStats, error) {
 	var stats CycleStats
@@ -147,6 +150,14 @@ func (d *Dispatcher) runTenant(ctx context.Context, t tenancy.Tenant, stats *Cyc
 	stats.Recovered += n
 	if err != nil {
 		return fmt.Errorf("recover abandoned attempts: %w", err)
+	}
+	// A blast's messages are created whatever the tenant's status: they then wait in the queue like any other.
+	// An expansion failure is logged and does not stop this tenant's dispatch: messages already created keep
+	// moving, and the next cycle retries the chunk.
+	n, err = d.expandBlasts(ctx, t.ID)
+	stats.Expanded += n
+	if err != nil && ctx.Err() == nil {
+		d.logger.ErrorContext(ctx, "blast expansion failed", slog.String("tenant_id", t.ID.String()), slog.String("error", err.Error()))
 	}
 	// Messages of a pending or suspended tenant stay queued; they are not failed.
 	if t.Status == tenancy.StatusActive {

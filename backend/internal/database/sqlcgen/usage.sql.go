@@ -12,6 +12,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addToUsageCounter = `-- name: AddToUsageCounter :one
+INSERT INTO usage_counters AS c (tenant_id, period, period_start, message_count, segment_count)
+VALUES ($1, $2, $3, $4::bigint, $5::bigint)
+ON CONFLICT (tenant_id, period, period_start) DO UPDATE
+SET message_count = c.message_count + EXCLUDED.message_count,
+    segment_count = c.segment_count + EXCLUDED.segment_count,
+    updated_at = now()
+RETURNING c.message_count, c.segment_count
+`
+
+type AddToUsageCounterParams struct {
+	TenantID    pgtype.UUID
+	Period      string
+	PeriodStart pgtype.Date
+	Messages    int64
+	Segments    int64
+}
+
+type AddToUsageCounterRow struct {
+	MessageCount int64
+	SegmentCount int64
+}
+
+// Adds a whole blast to one day or month counter (G10-4: the caller adds to the day before the month, the
+// order of record_message_usage) and returns the new totals. The row stays locked until the transaction ends.
+func (q *Queries) AddToUsageCounter(ctx context.Context, arg AddToUsageCounterParams) (AddToUsageCounterRow, error) {
+	row := q.db.QueryRow(ctx, addToUsageCounter,
+		arg.TenantID,
+		arg.Period,
+		arg.PeriodStart,
+		arg.Messages,
+		arg.Segments,
+	)
+	var i AddToUsageCounterRow
+	err := row.Scan(&i.MessageCount, &i.SegmentCount)
+	return i, err
+}
+
 const deleteExpiredUsageCounters = `-- name: DeleteExpiredUsageCounters :execrows
 DELETE FROM usage_counters AS b
 WHERE b.ctid = ANY (ARRAY(

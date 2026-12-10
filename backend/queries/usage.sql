@@ -68,3 +68,14 @@ WHERE b.ctid = ANY (ARRAY(
   AND b.tenant_id = @tenant_id
   AND ((b.period = 'day' AND b.period_start < @day_before::date)
        OR (b.period = 'month' AND b.period_start < @month_before::date));
+
+-- name: AddToUsageCounter :one
+-- Adds a whole blast to one day or month counter (G10-4: the caller adds to the day before the month, the
+-- order of record_message_usage) and returns the new totals. The row stays locked until the transaction ends.
+INSERT INTO usage_counters AS c (tenant_id, period, period_start, message_count, segment_count)
+VALUES (@tenant_id, @period, @period_start, @messages::bigint, @segments::bigint)
+ON CONFLICT (tenant_id, period, period_start) DO UPDATE
+SET message_count = c.message_count + EXCLUDED.message_count,
+    segment_count = c.segment_count + EXCLUDED.segment_count,
+    updated_at = now()
+RETURNING c.message_count, c.segment_count;
