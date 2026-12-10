@@ -298,6 +298,10 @@ jobs:
           out="$(bin/smsctl bootstrap --name "CI Smoke Co" --sender-id EXAMPLECO)"
           key="$(grep -E '^smsk_' <<<"${out}")"
           echo "::add-mask::${key}"
+          tenant="$(grep -oE 'tenant: [0-9a-f-]{36}' <<<"${out}" | cut -d' ' -f2)"
+          # Phase 4 Group 13: a new organization cannot send without a rate and prepaid credit (synthetic amounts).
+          bin/smsctl billing set-rate --tenant "${tenant}" --rate 0.35
+          bin/smsctl billing top-up --tenant "${tenant}" --amount 10 --reference ci-smoke
           bin/api > api.log 2>&1 &
           api_pid=$!
           bin/dispatcher > dispatcher.log 2>&1 &
@@ -323,7 +327,6 @@ jobs:
           test "$(psql_sms "SELECT count(*) FROM submission_attempts")" = 2
           test "$(psql_sms "SELECT string_agg(DISTINCT usename, ',') FROM pg_stat_activity WHERE application_name = 'sms-dispatcher'")" = sms_app
           # Phase 4 Group 3: the client portal (session cookie + CSRF token) through the same engine.
-          tenant="$(grep -oE 'tenant: [0-9a-f-]{36}' <<<"${out}" | cut -d' ' -f2)"
           printf '%s\n' 'ci portal password 1' | bin/smsctl portal-user create --tenant "${tenant}" --email ci@example.invalid --role sender --password-stdin
           headers="$(curl -sS -D - -o login.json -X POST http://127.0.0.1:8080/portal/v1/session -H 'Content-Type: application/json' \
             --data '{"email":"ci@example.invalid","password":"ci portal password 1"}')"
