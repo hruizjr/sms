@@ -1309,6 +1309,10 @@ components:
           type: string
           description: Human-readable explanation in English. Do not parse it.
           maxLength: 500
+    Encoding:
+      type: string
+      description: Encoding chosen by the platform from the message text.
+      enum: [gsm7, ucs2]
     Message:
       type: object
       required:
@@ -1347,9 +1351,7 @@ components:
             - $ref: '#/components/schemas/StatusReason'
             - type: 'null'
         encoding:
-          type: string
-          description: Encoding chosen by the platform from the message text.
-          enum: [gsm7, ucs2]
+          $ref: '#/components/schemas/Encoding'
         segment_count:
           type: integer
           minimum: 1
@@ -1455,9 +1457,7 @@ components:
         sender_id:
           $ref: '#/components/schemas/SenderId'
         encoding:
-          type: string
-          description: Encoding chosen by the platform from the message text.
-          enum: [gsm7, ucs2]
+          $ref: '#/components/schemas/Encoding'
         segment_count:
           type: integer
           minimum: 1

@@ -152,27 +152,34 @@ func (s *Service) PlanBlast(body string, recipients []string) (BlastPlan, error)
 		seen[to] = struct{}{}
 		plan.Recipients = append(plan.Recipients, to)
 	}
-	if invalid.Total > 0 {
-		return BlastPlan{}, invalid
-	}
 	plan.Segmentation = Segment(body)
 	if s.caps.MaxSegments > 0 && plan.Segmentation.Segments > s.caps.MaxSegments {
 		return BlastPlan{}, ErrMessageTooLong
 	}
+	if invalid.Total > 0 {
+		// The plan of the valid entries is returned too, for the review step's counts; a blast with any
+		// invalid entry is never accepted.
+		return plan, invalid
+	}
 	return plan, nil
 }
 
-// BlastPreview is a validated blast before it is submitted (the portal's review step).
+// BlastPreview is a checked blast before it is submitted (the portal's review step).
 type BlastPreview struct {
-	Plan             BlastPlan
+	// Plan holds the distinct valid recipients and the segmentation.
+	Plan BlastPlan
+	// Invalid lists the invalid entries, or is nil. A blast with invalid entries cannot be submitted.
+	Invalid          *InvalidRecipientsError
 	SenderIDApproved bool
 }
 
-// PreviewBlast validates a blast for tenantID without storing anything: PlanBlast, and whether the sender ID
-// is approved for the organization.
+// PreviewBlast checks a blast for tenantID without storing anything: PlanBlast (invalid entries are reported
+// in the preview, not as an error), and whether the sender ID is approved for the organization. Quotas are
+// not checked: they are checked at submission, against the counters of that moment.
 func (s *Service) PreviewBlast(ctx context.Context, tenantID tenancy.ID, senderID, body string, recipients []string) (BlastPreview, error) {
 	plan, err := s.PlanBlast(body, recipients)
-	if err != nil {
+	var invalid *InvalidRecipientsError
+	if err != nil && !errors.As(err, &invalid) {
 		return BlastPreview{}, err
 	}
 	var approved bool
@@ -184,7 +191,37 @@ func (s *Service) PreviewBlast(ctx context.Context, tenantID tenancy.ID, senderI
 	if err != nil {
 		return BlastPreview{}, fmt.Errorf("preview blast: %w", err)
 	}
-	return BlastPreview{Plan: plan, SenderIDApproved: approved}, nil
+	return BlastPreview{Plan: plan, Invalid: invalid, SenderIDApproved: approved}, nil
+}
+
+// NormalizeRecipient turns a number as people type it into E.164 where the form is unambiguous (the client
+// portal's recipient files, G10-6): spaces, dashes, dots and parentheses are removed, and the Philippine
+// local forms 09XXXXXXXXX and 639XXXXXXXXX become +639XXXXXXXXX. Anything else is returned with only the
+// separators removed, for PlanBlast to accept or refuse. The public API does not normalize: it requires E.164.
+func NormalizeRecipient(v string) string {
+	v = strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\t', '-', '.', '(', ')', '\u00a0':
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(v))
+	switch {
+	case len(v) == 11 && strings.HasPrefix(v, "09") && allDigits(v):
+		return "+63" + v[1:]
+	case len(v) == 12 && strings.HasPrefix(v, "639") && allDigits(v):
+		return "+" + v
+	}
+	return v
+}
+
+func allDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // BlastRequest is a blast submission.

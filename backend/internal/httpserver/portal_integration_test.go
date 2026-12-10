@@ -127,8 +127,8 @@ func TestIntegrationPortalEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps, logs := testDeps(true)
-	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Auth: keys, RateLimiter: ratelimit.New(db)}
-	deps.Portal = &PortalDeps{Messages: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db), SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db)}
+	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Blasts: msgs, Auth: keys, RateLimiter: ratelimit.New(db)}
+	deps.Portal = &PortalDeps{Messages: msgs, Blasts: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db), SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db)}
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())

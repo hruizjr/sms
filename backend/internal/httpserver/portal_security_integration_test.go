@@ -80,8 +80,8 @@ func (e securityEnv) routerWith(t *testing.T, limiter *signinlimit.Limiter, auth
 	t.Helper()
 	deps, _ := testDeps(true)
 	deps.TrustedProxies = trusted
-	deps.PublicAPI = &PublicAPIDeps{Messages: e.msgs, Auth: e.keys, RateLimiter: ratelimit.New(e.db)}
-	deps.Portal = &PortalDeps{Messages: e.msgs, Auth: auth, APIKeys: e.keys, Audit: audit.NewService(e.db), SignInLimiter: limiter, RateLimiter: ratelimit.New(e.db), Usage: usage.NewService(e.db), Now: now}
+	deps.PublicAPI = &PublicAPIDeps{Messages: e.msgs, Blasts: e.msgs, Auth: e.keys, RateLimiter: ratelimit.New(e.db)}
+	deps.Portal = &PortalDeps{Messages: e.msgs, Blasts: e.msgs, Auth: auth, APIKeys: e.keys, Audit: audit.NewService(e.db), SignInLimiter: limiter, RateLimiter: ratelimit.New(e.db), Usage: usage.NewService(e.db), Now: now}
 	return NewRouter(deps)
 }
 

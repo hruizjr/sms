@@ -423,7 +423,7 @@ func pageParams(limit *int, cursor *string, def, maxLimit int) (int, string, []p
 func toPublicBlastSummary(b messaging.Blast) publicapi.BlastSummary {
 	return publicapi.BlastSummary{
 		Id: b.ID.String(), ClientReference: b.ClientReference, SenderId: b.SenderID,
-		Encoding: publicapi.BlastSummaryEncoding(b.Encoding), SegmentCount: b.SegmentCount,
+		Encoding: publicapi.Encoding(b.Encoding), SegmentCount: b.SegmentCount,
 		RecipientCount: b.RecipientCount, DuplicateCount: b.DuplicateCount, MessagesCreated: b.MessagesCreated,
 		Status: publicapi.BlastStatus(b.Status), AcceptedAt: b.AcceptedAt.UTC(),
 	}
@@ -432,7 +432,7 @@ func toPublicBlastSummary(b messaging.Blast) publicapi.BlastSummary {
 func toPublicBlast(b messaging.Blast) publicapi.Blast {
 	s := toPublicBlastSummary(b)
 	out := publicapi.Blast{
-		Id: s.Id, ClientReference: s.ClientReference, SenderId: s.SenderId, Encoding: publicapi.BlastEncoding(s.Encoding),
+		Id: s.Id, ClientReference: s.ClientReference, SenderId: s.SenderId, Encoding: s.Encoding,
 		SegmentCount: s.SegmentCount, RecipientCount: s.RecipientCount, DuplicateCount: s.DuplicateCount,
 		MessagesCreated: s.MessagesCreated, Status: s.Status, AcceptedAt: s.AcceptedAt,
 		StatusCounts: make([]publicapi.BlastStatusCount, len(statusOrder)),

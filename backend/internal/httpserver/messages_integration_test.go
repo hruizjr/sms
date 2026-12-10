@@ -47,7 +47,7 @@ func TestIntegrationPublicAPIEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps, _ := testDeps(true)
-	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Auth: keys, RateLimiter: ratelimit.New(db)}
+	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Blasts: msgs, Auth: keys, RateLimiter: ratelimit.New(db)}
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())

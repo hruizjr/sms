@@ -191,6 +191,60 @@ func (e AuditPartyType) Valid() bool {
 	}
 }
 
+// Defines values for BlastChannel.
+const (
+	BlastChannelApi    BlastChannel = "api"
+	BlastChannelPortal BlastChannel = "portal"
+)
+
+// Valid indicates whether the value is a known member of the BlastChannel enum.
+func (e BlastChannel) Valid() bool {
+	switch e {
+	case BlastChannelApi:
+		return true
+	case BlastChannelPortal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BlastStatus.
+const (
+	Completed  BlastStatus = "completed"
+	Processing BlastStatus = "processing"
+)
+
+// Valid indicates whether the value is a known member of the BlastStatus enum.
+func (e BlastStatus) Valid() bool {
+	switch e {
+	case Completed:
+		return true
+	case Processing:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BlastSummaryChannel.
+const (
+	BlastSummaryChannelApi    BlastSummaryChannel = "api"
+	BlastSummaryChannelPortal BlastSummaryChannel = "portal"
+)
+
+// Valid indicates whether the value is a known member of the BlastSummaryChannel enum.
+func (e BlastSummaryChannel) Valid() bool {
+	switch e {
+	case BlastSummaryChannelApi:
+		return true
+	case BlastSummaryChannelPortal:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Encoding.
 const (
 	Gsm7 Encoding = "gsm7"
@@ -203,6 +257,24 @@ func (e Encoding) Valid() bool {
 	case Gsm7:
 		return true
 	case Ucs2:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InvalidRecipientCode.
+const (
+	DestinationNotSupported InvalidRecipientCode = "destination_not_supported"
+	InvalidPhoneNumber      InvalidRecipientCode = "invalid_phone_number"
+)
+
+// Valid indicates whether the value is a known member of the InvalidRecipientCode enum.
+func (e InvalidRecipientCode) Valid() bool {
+	switch e {
+	case DestinationNotSupported:
+		return true
+	case InvalidPhoneNumber:
 		return true
 	default:
 		return false
@@ -593,6 +665,154 @@ type AuditRatePolicy struct {
 	RequestsPerSecond int  `json:"requests_per_second"`
 }
 
+// Blast A blast with its counts per status (one item per status, adding up to `recipient_count`).
+type Blast struct {
+	AcceptedAt time.Time `json:"accepted_at"`
+
+	// Channel Submitted through the public API or the portal.
+	Channel        BlastChannel `json:"channel"`
+	DuplicateCount int          `json:"duplicate_count"`
+
+	// Encoding Encoding chosen by the platform from the message text.
+	Encoding Encoding `json:"encoding"`
+
+	// Id Opaque blast identifier assigned at acceptance.
+	Id              BlastId `json:"id"`
+	MessagesCreated int     `json:"messages_created"`
+	RecipientCount  int     `json:"recipient_count"`
+	SegmentCount    int     `json:"segment_count"`
+
+	// SenderId An approved sender ID of the organization.
+	//
+	// Examples: EXAMPLE
+	SenderId SenderId `json:"sender_id"`
+
+	// Status `processing` while some messages wait to be handed to the provider (or are not created yet); `completed` when none does.
+	Status       BlastStatus        `json:"status"`
+	StatusCounts []BlastStatusCount `json:"status_counts"`
+}
+
+// BlastChannel Submitted through the public API or the portal.
+type BlastChannel string
+
+// BlastCreateRequest defines model for BlastCreateRequest.
+type BlastCreateRequest struct {
+	Body string `json:"body"`
+
+	// Recipients 1 to 100,000 entries as entered (for example from an uploaded file). Each is normalized (spaces,
+	// dashes, dots and parentheses removed; `09XXXXXXXXX` and `639XXXXXXXXX` become `+639XXXXXXXXX`)
+	// and must then be a Philippine mobile number in E.164 form.
+	Recipients []string `json:"recipients"`
+
+	// SenderId An approved sender ID of the organization.
+	//
+	// Examples: EXAMPLE
+	SenderId SenderId `json:"sender_id"`
+}
+
+// BlastId Opaque blast identifier assigned at acceptance.
+type BlastId = string
+
+// BlastList defines model for BlastList.
+type BlastList struct {
+	Data       []BlastSummary `json:"data"`
+	NextCursor *string        `json:"next_cursor"`
+}
+
+// BlastPreview defines model for BlastPreview.
+type BlastPreview struct {
+	Characters int `json:"characters"`
+
+	// DuplicateCount Valid entries that repeat an earlier recipient (sent once).
+	DuplicateCount int `json:"duplicate_count"`
+
+	// Encoding Encoding chosen by the platform from the message text.
+	Encoding Encoding `json:"encoding"`
+
+	// InvalidCount Invalid entries. A blast with any invalid entry is refused whole.
+	InvalidCount int `json:"invalid_count"`
+
+	// InvalidRecipients The first 100 invalid entries.
+	InvalidRecipients []InvalidRecipient `json:"invalid_recipients"`
+	MaxCharacters     int                `json:"max_characters"`
+
+	// RecipientCount Distinct valid recipients, so the messages the blast would create.
+	RecipientCount int `json:"recipient_count"`
+
+	// SegmentCount Segments of each message (the one shared segmentation function).
+	SegmentCount     int  `json:"segment_count"`
+	SenderIdApproved bool `json:"sender_id_approved"`
+
+	// TotalSegments `recipient_count` × `segment_count`: the segments the blast would add to the usage counters.
+	TotalSegments int `json:"total_segments"`
+}
+
+// BlastRecipient defines model for BlastRecipient.
+type BlastRecipient struct {
+	// MessageId The recipient's message, or `null` until it is created.
+	MessageId *string `json:"message_id"`
+	Position  int     `json:"position"`
+
+	// Status Customer-visible status; the same values and meanings as the public API `MessageStatus`.
+	Status MessageStatus `json:"status"`
+
+	// StatusCategory Coarse grouping of `status`; the same values and meanings as the public API.
+	StatusCategory  StatusCategory `json:"status_category"`
+	StatusReason    *StatusReason  `json:"status_reason"`
+	StatusUpdatedAt *time.Time     `json:"status_updated_at"`
+
+	// To E.164 phone number. Only Philippine mobile numbers (`+639…`) are served.
+	//
+	// Examples: +639000000001
+	To PhoneNumber `json:"to"`
+}
+
+// BlastRecipientList defines model for BlastRecipientList.
+type BlastRecipientList struct {
+	Data       []BlastRecipient `json:"data"`
+	NextCursor *string          `json:"next_cursor"`
+}
+
+// BlastStatus `processing` while some messages wait to be handed to the provider (or are not created yet); `completed` when none does.
+type BlastStatus string
+
+// BlastStatusCount defines model for BlastStatusCount.
+type BlastStatusCount struct {
+	Count int `json:"count"`
+
+	// Status Customer-visible status; the same values and meanings as the public API `MessageStatus`.
+	Status MessageStatus `json:"status"`
+}
+
+// BlastSummary A blast without its counts per status. The message text is never returned.
+type BlastSummary struct {
+	AcceptedAt time.Time `json:"accepted_at"`
+
+	// Channel Submitted through the public API or the portal.
+	Channel        BlastSummaryChannel `json:"channel"`
+	DuplicateCount int                 `json:"duplicate_count"`
+
+	// Encoding Encoding chosen by the platform from the message text.
+	Encoding Encoding `json:"encoding"`
+
+	// Id Opaque blast identifier assigned at acceptance.
+	Id              BlastId `json:"id"`
+	MessagesCreated int     `json:"messages_created"`
+	RecipientCount  int     `json:"recipient_count"`
+	SegmentCount    int     `json:"segment_count"`
+
+	// SenderId An approved sender ID of the organization.
+	//
+	// Examples: EXAMPLE
+	SenderId SenderId `json:"sender_id"`
+
+	// Status `processing` while some messages wait to be handed to the provider (or are not created yet); `completed` when none does.
+	Status BlastStatus `json:"status"`
+}
+
+// BlastSummaryChannel Submitted through the public API or the portal.
+type BlastSummaryChannel string
+
 // Encoding Encoding chosen by the platform from the message text.
 type Encoding string
 
@@ -610,6 +830,20 @@ type FieldError struct {
 	// Pointer JSON Pointer to the invalid body field, for example `/to`.
 	Pointer *string `json:"pointer,omitempty"`
 }
+
+// InvalidRecipient defines model for InvalidRecipient.
+type InvalidRecipient struct {
+	Code InvalidRecipientCode `json:"code"`
+
+	// Index Position of the entry in `recipients`, from 0.
+	Index int `json:"index"`
+
+	// Value The entry as sent.
+	Value string `json:"value"`
+}
+
+// InvalidRecipientCode defines model for InvalidRecipient.Code.
+type InvalidRecipientCode string
 
 // Message A message of the organization. The message text is never returned (data minimization).
 type Message struct {
@@ -754,6 +988,7 @@ type Problem struct {
 	// - `message_exceeds_quota` — the message alone is larger than a quota (for example more
 	//   segments than a daily segment quota), so it can never be accepted under the current quotas;
 	//   there is no `Retry-After`.
+	// - `blast_exceeds_quota` — the blast alone is larger than a quota; there is no `Retry-After`.
 	Reason *string `json:"reason,omitempty"`
 
 	// RequestId The request identifier.
@@ -896,6 +1131,9 @@ type UsageSummary struct {
 // UsageSummaryTimeZone The time zone of the calendar days and months (`Asia/Manila`).
 type UsageSummaryTimeZone string
 
+// BlastIdPath Opaque blast identifier assigned at acceptance.
+type BlastIdPath = BlastId
+
 // CsrfToken defines model for CsrfToken.
 type CsrfToken = string
 
@@ -913,6 +1151,9 @@ type RequestId = string
 
 // BadRequest RFC 9457 problem details; `detail` never contains internal error text.
 type BadRequest = Problem
+
+// BlastCreateTooManyRequests RFC 9457 problem details; `detail` never contains internal error text.
+type BlastCreateTooManyRequests = Problem
 
 // Forbidden RFC 9457 problem details; `detail` never contains internal error text.
 type Forbidden = Problem
@@ -1003,6 +1244,71 @@ type ListAuditEventsParams struct {
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
+// PreviewBlastParams defines parameters for PreviewBlast.
+type PreviewBlastParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ListBlastsParams defines parameters for ListBlasts.
+type ListBlastsParams struct {
+	// Limit Maximum number of items to return.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`, used with the same filters.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// CreateBlastParams defines parameters for CreateBlast.
+type CreateBlastParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+
+	// IdempotencyKey A unique value per intended send (the portal uses a random UUID), reused unchanged on retries.
+	// Same rules as the public API (ADR-0018): scope is the organization + this operation; a different
+	// body with the same key receives `422` (`idempotency-key-reused`); an identical body is replayed
+	// with `Idempotent-Replayed: true`; keys are kept for seven days.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// GetBlastParams defines parameters for GetBlast.
+type GetBlastParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// ListBlastRecipientsParams defines parameters for ListBlastRecipients.
+type ListBlastRecipientsParams struct {
+	// Status Return only recipients whose message is currently in this status.
+	Status *MessageStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Limit Maximum number of items to return.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`, used with the same filters.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// GetBlastReportParams defines parameters for GetBlastReport.
+type GetBlastReportParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
 // EstimateMessageParams defines parameters for EstimateMessage.
 type EstimateMessageParams struct {
 	// XRequestID Optional correlation identifier, handled exactly as in the public API.
@@ -1087,6 +1393,12 @@ type GetUsageParams struct {
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = ApiKeyCreateRequest
 
+// PreviewBlastJSONRequestBody defines body for PreviewBlast for application/json ContentType.
+type PreviewBlastJSONRequestBody = BlastCreateRequest
+
+// CreateBlastJSONRequestBody defines body for CreateBlast for application/json ContentType.
+type CreateBlastJSONRequestBody = BlastCreateRequest
+
 // EstimateMessageJSONRequestBody defines body for EstimateMessage for application/json ContentType.
 type EstimateMessageJSONRequestBody = MessageEstimateRequest
 
@@ -1110,6 +1422,24 @@ type ServerInterface interface {
 	// ListAuditEvents List security audit events
 	// (GET /portal/v1/audit-events)
 	ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams)
+	// PreviewBlast Check a blast before sending it (the review step)
+	// (POST /portal/v1/blast-previews)
+	PreviewBlast(w http.ResponseWriter, r *http.Request, params PreviewBlastParams)
+	// ListBlasts List blasts
+	// (GET /portal/v1/blasts)
+	ListBlasts(w http.ResponseWriter, r *http.Request, params ListBlastsParams)
+	// CreateBlast Send a blast (one message to many recipients)
+	// (POST /portal/v1/blasts)
+	CreateBlast(w http.ResponseWriter, r *http.Request, params CreateBlastParams)
+	// GetBlast Read a blast and its counts per status
+	// (GET /portal/v1/blasts/{blast_id})
+	GetBlast(w http.ResponseWriter, r *http.Request, blastId BlastIdPath, params GetBlastParams)
+	// ListBlastRecipients List a blast's recipients and their statuses
+	// (GET /portal/v1/blasts/{blast_id}/recipients)
+	ListBlastRecipients(w http.ResponseWriter, r *http.Request, blastId BlastIdPath, params ListBlastRecipientsParams)
+	// GetBlastReport Download a blast's per-recipient report (CSV)
+	// (GET /portal/v1/blasts/{blast_id}/reports)
+	GetBlastReport(w http.ResponseWriter, r *http.Request, blastId BlastIdPath, params GetBlastReportParams)
 	// EstimateMessage Estimate encoding and segments
 	// (POST /portal/v1/message-estimates)
 	EstimateMessage(w http.ResponseWriter, r *http.Request, params EstimateMessageParams)
@@ -1164,6 +1494,42 @@ func (_ Unimplemented) RevokeApiKey(w http.ResponseWriter, r *http.Request, apiK
 // ListAuditEvents List security audit events
 // (GET /portal/v1/audit-events)
 func (_ Unimplemented) ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PreviewBlast Check a blast before sending it (the review step)
+// (POST /portal/v1/blast-previews)
+func (_ Unimplemented) PreviewBlast(w http.ResponseWriter, r *http.Request, params PreviewBlastParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListBlasts List blasts
+// (GET /portal/v1/blasts)
+func (_ Unimplemented) ListBlasts(w http.ResponseWriter, r *http.Request, params ListBlastsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateBlast Send a blast (one message to many recipients)
+// (POST /portal/v1/blasts)
+func (_ Unimplemented) CreateBlast(w http.ResponseWriter, r *http.Request, params CreateBlastParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetBlast Read a blast and its counts per status
+// (GET /portal/v1/blasts/{blast_id})
+func (_ Unimplemented) GetBlast(w http.ResponseWriter, r *http.Request, blastId BlastIdPath, params GetBlastParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListBlastRecipients List a blast's recipients and their statuses
+// (GET /portal/v1/blasts/{blast_id}/recipients)
+func (_ Unimplemented) ListBlastRecipients(w http.ResponseWriter, r *http.Request, blastId BlastIdPath, params ListBlastRecipientsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetBlastReport Download a blast's per-recipient report (CSV)
+// (GET /portal/v1/blasts/{blast_id}/reports)
+func (_ Unimplemented) GetBlastReport(w http.ResponseWriter, r *http.Request, blastId BlastIdPath, params GetBlastReportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1518,6 +1884,413 @@ func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAuditEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewBlast operation middleware
+func (siw *ServerInterfaceWrapper) PreviewBlast(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PreviewBlastParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewBlast(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBlasts operation middleware
+func (siw *ServerInterfaceWrapper) ListBlasts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBlastsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBlasts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBlast operation middleware
+func (siw *ServerInterfaceWrapper) CreateBlast(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateBlastParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBlast(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBlast operation middleware
+func (siw *ServerInterfaceWrapper) GetBlast(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "blast_id" -------------
+	var blastId BlastIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "blast_id", chi.URLParam(r, "blast_id"), &blastId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "blast_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBlastParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBlast(w, r, blastId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBlastRecipients operation middleware
+func (siw *ServerInterfaceWrapper) ListBlastRecipients(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "blast_id" -------------
+	var blastId BlastIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "blast_id", chi.URLParam(r, "blast_id"), &blastId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "blast_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBlastRecipientsParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBlastRecipients(w, r, blastId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBlastReport operation middleware
+func (siw *ServerInterfaceWrapper) GetBlastReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "blast_id" -------------
+	var blastId BlastIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "blast_id", chi.URLParam(r, "blast_id"), &blastId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "blast_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBlastReportParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBlastReport(w, r, blastId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2187,6 +2960,24 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/portal/v1/audit-events", wrapper.ListAuditEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/portal/v1/blast-previews", wrapper.PreviewBlast)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/blasts", wrapper.ListBlasts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/portal/v1/blasts", wrapper.CreateBlast)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/blasts/{blast_id}", wrapper.GetBlast)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/blasts/{blast_id}/recipients", wrapper.ListBlastRecipients)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/blasts/{blast_id}/reports", wrapper.GetBlastReport)
 	})
 
 	return r

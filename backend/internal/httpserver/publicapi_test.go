@@ -60,6 +60,25 @@ func (a *recordingAPI) GetMessage(_ context.Context, req publicapi.GetMessageReq
 	return publicapi.GetMessage200JSONResponse{Body: testMessage()}, nil
 }
 
+// The blast operations are served by messagesAPI (blasts_test.go and the integration tests); the
+// recording implementation only needs to satisfy the interface.
+
+func (a *recordingAPI) ListBlasts(context.Context, publicapi.ListBlastsRequestObject) (publicapi.ListBlastsResponseObject, error) {
+	return publicapi.ListBlasts200JSONResponse{Body: publicapi.BlastList{Data: []publicapi.BlastSummary{}}}, nil
+}
+
+func (a *recordingAPI) CreateBlast(context.Context, publicapi.CreateBlastRequestObject) (publicapi.CreateBlastResponseObject, error) {
+	return nil, errors.New("not implemented by the recording API")
+}
+
+func (a *recordingAPI) GetBlast(context.Context, publicapi.GetBlastRequestObject) (publicapi.GetBlastResponseObject, error) {
+	return nil, errors.New("not implemented by the recording API")
+}
+
+func (a *recordingAPI) ListBlastRecipients(context.Context, publicapi.ListBlastRecipientsRequestObject) (publicapi.ListBlastRecipientsResponseObject, error) {
+	return publicapi.ListBlastRecipients200JSONResponse{Body: publicapi.BlastRecipientList{Data: []publicapi.BlastRecipient{}}}, nil
+}
+
 // testMessage is a synthetic message (synthetic number range, AGENTS.md rule 20).
 func testMessage() publicapi.Message {
 	at := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)

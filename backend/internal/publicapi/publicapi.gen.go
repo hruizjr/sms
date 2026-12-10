@@ -16,24 +16,6 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for BlastEncoding.
-const (
-	BlastEncodingGsm7 BlastEncoding = "gsm7"
-	BlastEncodingUcs2 BlastEncoding = "ucs2"
-)
-
-// Valid indicates whether the value is a known member of the BlastEncoding enum.
-func (e BlastEncoding) Valid() bool {
-	switch e {
-	case BlastEncodingGsm7:
-		return true
-	case BlastEncodingUcs2:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for BlastStatus.
 const (
 	Completed  BlastStatus = "completed"
@@ -52,36 +34,18 @@ func (e BlastStatus) Valid() bool {
 	}
 }
 
-// Defines values for BlastSummaryEncoding.
+// Defines values for Encoding.
 const (
-	BlastSummaryEncodingGsm7 BlastSummaryEncoding = "gsm7"
-	BlastSummaryEncodingUcs2 BlastSummaryEncoding = "ucs2"
+	Gsm7 Encoding = "gsm7"
+	Ucs2 Encoding = "ucs2"
 )
 
-// Valid indicates whether the value is a known member of the BlastSummaryEncoding enum.
-func (e BlastSummaryEncoding) Valid() bool {
+// Valid indicates whether the value is a known member of the Encoding enum.
+func (e Encoding) Valid() bool {
 	switch e {
-	case BlastSummaryEncodingGsm7:
+	case Gsm7:
 		return true
-	case BlastSummaryEncodingUcs2:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for MessageEncoding.
-const (
-	MessageEncodingGsm7 MessageEncoding = "gsm7"
-	MessageEncodingUcs2 MessageEncoding = "ucs2"
-)
-
-// Valid indicates whether the value is a known member of the MessageEncoding enum.
-func (e MessageEncoding) Valid() bool {
-	switch e {
-	case MessageEncodingGsm7:
-		return true
-	case MessageEncodingUcs2:
+	case Ucs2:
 		return true
 	default:
 		return false
@@ -157,7 +121,7 @@ type Blast struct {
 	DuplicateCount int `json:"duplicate_count"`
 
 	// Encoding Encoding chosen by the platform from the message text.
-	Encoding BlastEncoding `json:"encoding"`
+	Encoding Encoding `json:"encoding"`
 
 	// Id Opaque blast identifier assigned at acceptance. It never changes.
 	//
@@ -196,9 +160,6 @@ type Blast struct {
 	// whose message is not created yet count as `accepted`. New statuses may add items.
 	StatusCounts []BlastStatusCount `json:"status_counts"`
 }
-
-// BlastEncoding Encoding chosen by the platform from the message text.
-type BlastEncoding string
 
 // BlastCreateRequest defines model for BlastCreateRequest.
 type BlastCreateRequest struct {
@@ -357,7 +318,7 @@ type BlastSummary struct {
 	DuplicateCount int `json:"duplicate_count"`
 
 	// Encoding Encoding chosen by the platform from the message text.
-	Encoding BlastSummaryEncoding `json:"encoding"`
+	Encoding Encoding `json:"encoding"`
 
 	// Id Opaque blast identifier assigned at acceptance. It never changes.
 	//
@@ -392,9 +353,6 @@ type BlastSummary struct {
 	Status BlastStatus `json:"status"`
 }
 
-// BlastSummaryEncoding Encoding chosen by the platform from the message text.
-type BlastSummaryEncoding string
-
 // ClientReference Your own reference for the message (for example an order or session identifier), returned
 // unchanged in every representation of the message. It is **not** an idempotency key: it is not
 // checked for uniqueness and does not prevent duplicates. It must not contain personal data,
@@ -402,6 +360,9 @@ type BlastSummaryEncoding string
 //
 // Examples: login-7f3a2c
 type ClientReference = string
+
+// Encoding Encoding chosen by the platform from the message text.
+type Encoding string
 
 // FieldError defines model for FieldError.
 type FieldError struct {
@@ -428,7 +389,7 @@ type Message struct {
 	ClientReference *ClientReference `json:"client_reference"`
 
 	// Encoding Encoding chosen by the platform from the message text.
-	Encoding MessageEncoding `json:"encoding"`
+	Encoding Encoding `json:"encoding"`
 
 	// Id Opaque message identifier assigned at acceptance. It never changes.
 	//
@@ -494,9 +455,6 @@ type Message struct {
 	// Examples: +639000000001
 	To PhoneNumber `json:"to"`
 }
-
-// MessageEncoding Encoding chosen by the platform from the message text.
-type MessageEncoding string
 
 // MessageCreateRequest defines model for MessageCreateRequest.
 type MessageCreateRequest struct {
