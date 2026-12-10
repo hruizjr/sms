@@ -47,6 +47,13 @@ export type InvalidRecipient = Schemas['InvalidRecipient'];
 export type OptOut = Schemas['OptOut'];
 export type OptOutList = Schemas['OptOutList'];
 export type OptOutAddResult = Schemas['OptOutAddResult'];
+export type WebhookEndpoint = Schemas['WebhookEndpoint'];
+export type WebhookEndpointList = Schemas['WebhookEndpointList'];
+export type WebhookEndpointCreateRequest = Schemas['WebhookEndpointCreateRequest'];
+export type WebhookEndpointUpdateRequest = Schemas['WebhookEndpointUpdateRequest'];
+export type WebhookEndpointWithSecret = Schemas['WebhookEndpointWithSecret'];
+export type WebhookDelivery = Schemas['WebhookDelivery'];
+export type WebhookDeliveryList = Schemas['WebhookDeliveryList'];
 export type Problem = Schemas['Problem'];
 export type FieldError = Schemas['FieldError'];
 
@@ -129,6 +136,25 @@ export type ApiClient = {
   }): Promise<OptOutList>;
   addOptOuts(phoneNumbers: string[]): Promise<OptOutAddResult>;
   removeOptOut(id: string): Promise<void>;
+  /** The organization's status callback endpoints (owners only). */
+  listWebhookEndpoints(): Promise<WebhookEndpointList>;
+  /** The response holds the signing secret once; callers keep it in memory only. */
+  createWebhookEndpoint(request: WebhookEndpointCreateRequest): Promise<WebhookEndpointWithSecret>;
+  updateWebhookEndpoint(
+    id: string,
+    request: WebhookEndpointUpdateRequest,
+  ): Promise<WebhookEndpoint>;
+  deleteWebhookEndpoint(id: string): Promise<void>;
+  /** The response holds the new signing secret once; callers keep it in memory only. */
+  rotateWebhookEndpointSecret(
+    id: string,
+    currentPassword: string,
+  ): Promise<WebhookEndpointWithSecret>;
+  sendWebhookTestEvent(id: string): Promise<string>;
+  listWebhookDeliveries(
+    id: string,
+    params?: { cursor?: string; limit?: number },
+  ): Promise<WebhookDeliveryList>;
 };
 
 /**
@@ -166,7 +192,7 @@ export function createApiClient({
 }: ApiClientOptions): ApiClient {
   // Returns the parsed JSON body (typed by the caller from the generated schema) and the response.
   async function request(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     options: { body?: unknown; headers?: Record<string, string>; signIn?: boolean } = {},
   ): Promise<{ data: unknown; response: Response }> {
@@ -320,6 +346,43 @@ export function createApiClient({
     },
     async removeOptOut(id) {
       await request('DELETE', `/opt-outs/${encodeURIComponent(id)}`);
+    },
+    async listWebhookEndpoints() {
+      return (await request('GET', '/webhook-endpoints')).data as WebhookEndpointList;
+    },
+    async createWebhookEndpoint(body) {
+      return (await request('POST', '/webhook-endpoints', { body }))
+        .data as WebhookEndpointWithSecret;
+    },
+    async updateWebhookEndpoint(id, body) {
+      return (await request('PATCH', `/webhook-endpoints/${encodeURIComponent(id)}`, { body }))
+        .data as WebhookEndpoint;
+    },
+    async deleteWebhookEndpoint(id) {
+      await request('DELETE', `/webhook-endpoints/${encodeURIComponent(id)}`);
+    },
+    async rotateWebhookEndpointSecret(id, currentPassword) {
+      return (
+        await request('POST', `/webhook-endpoints/${encodeURIComponent(id)}/secret-rotations`, {
+          body: { current_password: currentPassword },
+        })
+      ).data as WebhookEndpointWithSecret;
+    },
+    async sendWebhookTestEvent(id) {
+      const { data } = await request(
+        'POST',
+        `/webhook-endpoints/${encodeURIComponent(id)}/test-events`,
+      );
+      return (data as Schemas['WebhookTestEventQueued']).event_id;
+    },
+    async listWebhookDeliveries(id, params = {}) {
+      const query = new URLSearchParams();
+      if (params.limit !== undefined) query.set('limit', String(params.limit));
+      if (params.cursor !== undefined) query.set('cursor', params.cursor);
+      const suffix = query.size > 0 ? `?${query.toString()}` : '';
+      return (
+        await request('GET', `/webhook-endpoints/${encodeURIComponent(id)}/deliveries${suffix}`)
+      ).data as WebhookDeliveryList;
     },
   };
 }

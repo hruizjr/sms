@@ -4,7 +4,7 @@ info:
   version: 0.1.0-draft
   summary: Session-authenticated API used only by the platform's own client portal.
   description: |
-    **Status: draft contract (Phase 4 Groups 3, 4, 6 and 7), implemented against the simulator provider
+    **Status: draft contract (Phase 4 Groups 3, 4, 6, 7, 10, 11 and 12), implemented against the simulator provider
     only (no real network).** Owner decisions G3-1 to G3-6 (decision log §20, 2026-11-27), the Phase 4
     Group 4 scope (decision log §21), the Phase 4 Group 6 scope (decision log §23) and the Phase 4
     Group 7 scope (decision log §24) apply.
@@ -22,7 +22,7 @@ info:
       sets the session cookie `__Host-sms_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`).
       The browser stores nothing else; the session lives on the server.
     - The tenant (organization) is always derived from the session. No request field selects it.
-    - Every state-changing request (`POST`, `DELETE`) made with a session must carry the session's CSRF
+    - Every state-changing request (`POST`, `PATCH`, `DELETE`) made with a session must carry the session's CSRF
       token in the `X-CSRF-Token` header. The token is returned in the `Session` object (readable by
       same-origin JavaScript only) and is recomputed by the server from the session cookie.
       `POST /portal/v1/session` itself accepts only `application/json`, which a cross-site form cannot
@@ -112,6 +112,10 @@ tags:
     description: Review, send and follow SMS blasts (one message to many recipients) and download their reports.
   - name: Opt-outs
     description: The organization's own opt-out list (numbers that must not receive messages).
+  - name: Webhooks
+    description: |
+      The organization's status callback endpoints and their delivery logs (owners only, Phase 4 Group 12).
+      The callbacks themselves are described in the public API contract (`webhooks`).
 security:
   - portal_session: []
 paths:
@@ -986,6 +990,281 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /portal/v1/webhook-endpoints:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookEndpoints
+      summary: List callback endpoints
+      description: |
+        The organization's status callback endpoints, oldest first (at most 5). A signing secret is never
+        returned here. `callbacks_available` is `false` when the platform cannot create endpoints or deliver
+        callbacks yet (its encryption key is not configured). Requires `webhooks:manage`.
+      x-required-permission: webhooks:manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The organization's endpoints.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Webhooks]
+      operationId: createWebhookEndpoint
+      summary: Add a callback endpoint
+      description: |
+        Adds an endpoint that will receive a signed `POST` for every change of a message's customer-visible
+        status (and test events), for every message of the organization (decision log §30, G12-1 to G12-5).
+        The URL must use `https` and its host must be public: private, loopback, link-local and similar
+        addresses are refused (`400`), and are refused again at every connection. The owner must re-enter their
+        current password, as for API keys (`403 reauthentication-failed` otherwise). At most 5 endpoints
+        (`409 endpoint-limit-reached`). The response contains the signing secret (`secret`) **once**.
+        `503 webhooks-unavailable`: callbacks are not configured on the platform. Recorded in the audit log
+        with the URL's host only. Requires `webhooks:manage`.
+      x-required-permission: webhooks:manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEndpointCreateRequest'
+      responses:
+        '201':
+          description: Created. `secret` is shown only in this response.
+          headers:
+            Cache-Control:
+              description: '`no-store`: the response contains a secret and must not be cached.'
+              schema:
+                type: string
+                enum: [no-store]
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointWithSecret'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/WebhookConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/WebhooksUnavailable'
+  /portal/v1/webhook-endpoints/{webhook_endpoint_id}:
+    patch:
+      tags: [Webhooks]
+      operationId: updateWebhookEndpoint
+      summary: Enable, disable or describe a callback endpoint
+      description: |
+        Changes `enabled` and/or `description` (`null` or an empty string removes it). Disabling an endpoint
+        stops its callbacks: its pending deliveries end as `failed` (`endpoint_disabled`) and new events are no
+        longer sent to it. Recorded in the audit log when something changed. Requires `webhooks:manage`.
+      x-required-permission: webhooks:manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/WebhookEndpointIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEndpointUpdateRequest'
+      responses:
+        '200':
+          description: The endpoint after the change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Webhooks]
+      operationId: deleteWebhookEndpoint
+      summary: Delete a callback endpoint
+      description: |
+        Deletes the endpoint, its pending deliveries and its delivery log. An endpoint of another organization
+        is reported as `404`. Recorded in the audit log. Requires `webhooks:manage`.
+      x-required-permission: webhooks:manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/WebhookEndpointIdPath'
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /portal/v1/webhook-endpoints/{webhook_endpoint_id}/secret-rotations:
+    post:
+      tags: [Webhooks]
+      operationId: rotateWebhookEndpointSecret
+      summary: Replace a callback endpoint's signing secret
+      description: |
+        Generates a new signing secret and returns it **once**. The old secret stops working immediately: callbacks
+        sent from then on (retries included) are signed with the new one. The owner must re-enter their current
+        password. Recorded in the audit log. Requires `webhooks:manage`.
+      x-required-permission: webhooks:manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/WebhookEndpointIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookSecretRotateRequest'
+      responses:
+        '200':
+          description: The endpoint and its new secret, shown only in this response.
+          headers:
+            Cache-Control:
+              description: '`no-store`: the response contains a secret and must not be cached.'
+              schema:
+                type: string
+                enum: [no-store]
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointWithSecret'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/WebhooksUnavailable'
+  /portal/v1/webhook-endpoints/{webhook_endpoint_id}/test-events:
+    post:
+      tags: [Webhooks]
+      operationId: sendWebhookTestEvent
+      summary: Send a test event
+      description: |
+        Queues a `webhook.test` event for this endpoint; it is delivered within seconds like any other event and
+        appears in the delivery log. The endpoint must be enabled (`409 endpoint-disabled`). Not recorded in the
+        audit log. Requires `webhooks:manage`.
+      x-required-permission: webhooks:manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/WebhookEndpointIdPath'
+      responses:
+        '202':
+          description: Queued.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookTestEventQueued'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/WebhookConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/WebhooksUnavailable'
+  /portal/v1/webhook-endpoints/{webhook_endpoint_id}/deliveries:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookDeliveries
+      summary: Read a callback endpoint's delivery log
+      description: |
+        The endpoint's deliveries, most recent first, with cursor pagination: which event, its state
+        (`pending`, `delivered`, `failed`), the number of attempts, the last response status or failure, and
+        when the next attempt is due. A failed delivery is not resent; the message's status can always be read
+        with the messages endpoints. Requires `webhooks:manage`.
+      x-required-permission: webhooks:manage
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/WebhookEndpointIdPath'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the delivery log.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     portal_session:
@@ -1049,6 +1328,13 @@ components:
         type: string
         minLength: 1
         maxLength: 512
+    WebhookEndpointIdPath:
+      name: webhook_endpoint_id
+      in: path
+      required: true
+      description: The endpoint's `id`.
+      schema:
+        $ref: '#/components/schemas/WebhookEndpointId'
     BlastIdPath:
       name: blast_id
       in: path
@@ -1360,6 +1646,40 @@ components:
             status: 503
             detail: The service is temporarily unavailable. Retry after the indicated delay.
             request_id: 9b2f4c1e7d3a5b6e
+    WebhookConflict:
+      description: |
+        `endpoint-limit-reached`: the organization already has 5 endpoints. `endpoint-disabled`: a test event
+        needs an enabled endpoint.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.example.invalid/problems/endpoint-limit-reached
+            title: Endpoint limit reached
+            status: 409
+            detail: The organization already has 5 callback endpoints. Delete one first.
+            request_id: 9b2f4c1e7d3a5b70
+    WebhooksUnavailable:
+      description: |
+        Status callbacks are not configured on the platform (`webhooks-unavailable`): endpoints cannot be
+        added, secrets rotated or test events sent. Nothing was changed.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.example.invalid/problems/webhooks-unavailable
+            title: Status callbacks unavailable
+            status: 503
+            detail: Status callbacks are not available yet.
+            request_id: 9b2f4c1e7d3a5b71
     ServiceBusy:
       description: |
         The server's password-checking capacity is exhausted (`service-busy`). The password was not
@@ -1406,7 +1726,7 @@ components:
     Permission:
       type: string
       description: A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
-      enum: ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read', 'opt_outs:remove']
+      enum: ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read', 'opt_outs:remove', 'webhooks:manage']
     Session:
       type: object
       required: [user, organization, permissions, csrf_token, expires_at, idle_expires_at]
@@ -1740,7 +2060,10 @@ components:
         organization's or an API key's request-rate policy was set, or returned to the default; the
         target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
         changed); `opt_out.add` (a portal user or an API key added numbers to the opt-out list;
-        `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number).
+        `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number);
+        `webhook_endpoint.create`, `webhook_endpoint.update`, `webhook_endpoint.delete` and
+        `webhook_endpoint.rotate_secret` (an owner changed a status callback endpoint; the target is the
+        endpoint and `details.webhook_host` its host).
       enum:
         - portal.sign_in
         - portal.sign_out
@@ -1758,6 +2081,10 @@ components:
         - quota.update
         - opt_out.add
         - opt_out.remove
+        - webhook_endpoint.create
+        - webhook_endpoint.update
+        - webhook_endpoint.delete
+        - webhook_endpoint.rotate_secret
     AuditOutcome:
       type: string
       description: |
@@ -1775,9 +2102,9 @@ components:
           type: string
           description: |
             Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
-            `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`
-            or `api_key`.
-          enum: [portal_user, anonymous, system, portal_session, api_key]
+            `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`,
+            `api_key` or `webhook_endpoint`.
+          enum: [portal_user, anonymous, system, portal_session, api_key, webhook_endpoint]
         id:
           description: The resource identifier (an API key's `id`; a UUID otherwise), or `null`.
           oneOf:
@@ -1860,6 +2187,13 @@ components:
           type: string
           maxLength: 32
           description: The number added or removed, masked (for example `+63917****567`), when it was one number.
+        webhook_host:
+          type: string
+          maxLength: 253
+          description: The callback endpoint's host (`webhook_endpoint.*` only); its path and query are never recorded.
+        webhook_enabled:
+          type: boolean
+          description: Whether the endpoint is enabled after the change (`webhook_endpoint.*` except `delete`).
     AuditRatePolicy:
       type: object
       description: A request-rate policy (after or before a `rate_limit.*` change).
@@ -2252,6 +2586,209 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OptOut'
+        next_cursor:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+    WebhookEndpointId:
+      type: string
+      description: Opaque endpoint identifier.
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9_-]+$'
+      examples: [whep_068FQ0JZ8X1Q2T7N5M4K3J2H1G]
+    WebhookEndpoint:
+      type: object
+      required: [id, url, description, enabled, created_at, updated_at, secret_rotated_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/WebhookEndpointId'
+        url:
+          type: string
+          maxLength: 2048
+          description: The URL callbacks are posted to.
+        description:
+          oneOf:
+            - type: string
+              maxLength: 100
+            - type: 'null'
+        enabled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        secret_rotated_at:
+          description: When the signing secret was last replaced, or `null`.
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+    WebhookEndpointList:
+      type: object
+      required: [data, callbacks_available]
+      properties:
+        data:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/WebhookEndpoint'
+        callbacks_available:
+          type: boolean
+          description: '`false` when the platform cannot create endpoints or deliver callbacks yet.'
+    WebhookEndpointCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [url, current_password]
+      properties:
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          description: An `https` URL whose host is a public address; no user name, password or fragment.
+          examples: ['https://hooks.example.com/sms-status']
+        description:
+          oneOf:
+            - type: string
+              maxLength: 100
+            - type: 'null'
+          description: A note to recognize the endpoint (leading and trailing spaces are removed; no control characters).
+        current_password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: The signed-in owner's current password (re-authentication). Never stored or logged.
+    WebhookEndpointUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+        description:
+          oneOf:
+            - type: string
+              maxLength: 100
+            - type: 'null'
+          description: The new description; `null` or `""` removes it.
+    WebhookSecretRotateRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: The signed-in owner's current password (re-authentication). Never stored or logged.
+    WebhookEndpointWithSecret:
+      type: object
+      required: [webhook_endpoint, secret]
+      properties:
+        webhook_endpoint:
+          $ref: '#/components/schemas/WebhookEndpoint'
+        secret:
+          type: string
+          maxLength: 128
+          description: |
+            The signing secret (`whsec_` followed by Base64). Callbacks carry `webhook-signature`: `v1,` and the
+            Base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}` under the Base64-decoded part of this
+            secret (the Standard Webhooks convention). Returned only in this response.
+    WebhookTestEventQueued:
+      type: object
+      required: [event_id]
+      properties:
+        event_id:
+          type: string
+          maxLength: 64
+          description: The test event's ID (its `webhook-id`).
+    WebhookDeliveryState:
+      type: string
+      description: |
+        `pending` (waiting for its first attempt or a retry), `delivered` (a `2xx` response) or `failed` (retries
+        ended 24 hours after the event, or the endpoint was disabled).
+      enum: [pending, delivered, failed]
+    WebhookDelivery:
+      type: object
+      required: [id, event_id, event_type, message_id, status, state, attempt_count, last_response_status, last_error,
+                 last_attempt_at, next_attempt_at, completed_at, created_at]
+      properties:
+        id:
+          type: string
+          maxLength: 64
+        event_id:
+          type: string
+          maxLength: 64
+          description: The event's ID, sent as `webhook-id`.
+        event_type:
+          type: string
+          enum: [message.status_changed, webhook.test]
+        message_id:
+          description: The message whose status changed, or `null` for a test event.
+          oneOf:
+            - $ref: '#/components/schemas/MessageId'
+            - type: 'null'
+        status:
+          description: The status the event announced, or `null` for a test event.
+          oneOf:
+            - $ref: '#/components/schemas/MessageStatus'
+            - type: 'null'
+        state:
+          $ref: '#/components/schemas/WebhookDeliveryState'
+        attempt_count:
+          type: integer
+          minimum: 0
+        last_response_status:
+          description: The HTTP status of the last response, or `null` when none arrived.
+          oneOf:
+            - type: integer
+              minimum: 100
+              maximum: 599
+            - type: 'null'
+        last_error:
+          description: |
+            Why the last attempt failed: `timeout`, `connection_error`, `tls_error`, `blocked_destination` (the
+            host resolved to a private or otherwise refused address), `redirect` (redirects are not followed),
+            `http_status` (a non-`2xx` response), `endpoint_disabled` or `internal_error`; `null` after a success
+            or before the first attempt.
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+        last_attempt_at:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        next_attempt_at:
+          description: When the next attempt is due (`pending` only), or `null`.
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        completed_at:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+    WebhookDeliveryList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookDelivery'
         next_cursor:
           oneOf:
             - type: string

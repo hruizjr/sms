@@ -6,7 +6,8 @@
 // It connects as the application role (sms_app) and refuses an unsafe role, like the API. It
 // never resubmits an uncertain submission. With the simulator provider (the only one available,
 // decision log §15) nothing leaves the process and no SMS is sent. It stops gracefully on SIGINT
-// or SIGTERM: in-flight submissions finish, then the database pool is closed.
+// or SIGTERM: in-flight submissions finish, then the database pool is closed. When WEBHOOK_SECRET_KEY is set it
+// also delivers status callbacks (Phase 4 Group 12, package webhook/delivery).
 package main
 
 import (
@@ -15,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/hruizjr/sms/backend/internal/config"
@@ -22,6 +24,8 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging"
 	"github.com/hruizjr/sms/backend/internal/messaging/providers"
 	"github.com/hruizjr/sms/backend/internal/observability"
+	"github.com/hruizjr/sms/backend/internal/webhook"
+	"github.com/hruizjr/sms/backend/internal/webhook/delivery"
 )
 
 func main() {
@@ -94,6 +98,47 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Status callbacks (Phase 4 Group 12) are delivered by a worker of this process, owned here: it stops with
+	// the dispatcher and is waited for before the database pool is closed.
+	var callbacks sync.WaitGroup
+	if cfg.Webhooks.Enabled() {
+		cipher, err := webhook.NewCipher(cfg.Webhooks.SecretKey)
+		if err != nil {
+			return err
+		}
+		deliverer, err := delivery.New(db, cipher, delivery.Config{
+			Concurrency:              cfg.Webhooks.Concurrency,
+			Timeout:                  cfg.Webhooks.Timeout,
+			AllowPrivateDestinations: cfg.Webhooks.AllowPrivateDestinations,
+		}, logger)
+		if err != nil {
+			return err
+		}
+		if cfg.Webhooks.AllowPrivateDestinations {
+			logger.Warn("status callbacks may reach private addresses (WEBHOOK_ALLOW_PRIVATE_DESTINATIONS); development only")
+		}
+		logger.Info("delivering status callbacks", "concurrency", cfg.Webhooks.Concurrency, "timeout", cfg.Webhooks.Timeout.String())
+		ctx, cancel := context.WithCancel(ctx)
+		defer func() {
+			cancel()
+			callbacks.Wait()
+		}()
+		callbacks.Add(1)
+		go func() {
+			defer callbacks.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					logger.Error("status callback worker panicked", "panic", fmt.Sprint(r))
+				}
+			}()
+			if err := deliverer.Run(ctx); err != nil {
+				logger.Error("status callback worker stopped", "error", err.Error())
+			}
+		}()
+	} else {
+		logger.Info("status callbacks are not configured (WEBHOOK_SECRET_KEY unset); events wait until they are")
+	}
+
 	err = d.Run(ctx)
 	logger.Info("dispatcher stopped")
 	return err

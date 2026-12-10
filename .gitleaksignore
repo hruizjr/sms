@@ -21,3 +21,8 @@ b208db1fe4493475d9cda605733742eb809fb0de:backend/internal/httpserver/publicapi_t
 # not a password, key or hash of any credential and grants no access. The test now builds these values
 # at runtime, so only this earlier commit of the Phase 4 Group 3 branch contains the literal.
 bf214a47bc32cf26eac39ddcd7659654f357a1e0:backend/internal/portal/portal_test.go:generic-api-key:36
+
+# Reviewed 2026-12-10. Rule generic-api-key matched the example message ID of the signing test vector published in
+# the Standard Webhooks specification, used so receivers' libraries accept our signatures (Phase 4 Group 12, G12-5).
+# The vector (example secret, message ID, timestamp and body) is public, belongs to no endpoint and grants no access.
+4acccbd9daedfc1751a5f35dbadbbc730aa54b61:backend/internal/webhook/webhook_test.go:generic-api-key:18

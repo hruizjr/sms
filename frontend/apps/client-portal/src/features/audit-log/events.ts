@@ -24,6 +24,10 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'quota.update': 'Quota change',
   'opt_out.add': 'Opt-out addition',
   'opt_out.remove': 'Opt-out removal',
+  'webhook_endpoint.create': 'Callback endpoint creation',
+  'webhook_endpoint.update': 'Callback endpoint change',
+  'webhook_endpoint.delete': 'Callback endpoint deletion',
+  'webhook_endpoint.rotate_secret': 'Callback secret replacement',
 };
 
 export const ACTIONS = Object.keys(ACTION_LABELS) as AuditAction[];
@@ -94,6 +98,26 @@ export function eventTitle(event: AuditEvent): string {
       return 'Added to the opt-out list';
     case 'opt_out.remove':
       return 'Removed from the opt-out list';
+    case 'webhook_endpoint.create':
+      return outcome === 'success'
+        ? 'Callback endpoint added'
+        : outcome === 'denied'
+          ? 'Callback endpoint creation refused'
+          : 'Callback endpoint creation failed';
+    case 'webhook_endpoint.update':
+      return outcome === 'success'
+        ? 'Callback endpoint changed'
+        : 'Callback endpoint change refused';
+    case 'webhook_endpoint.delete':
+      return outcome === 'success'
+        ? 'Callback endpoint deleted'
+        : 'Callback endpoint deletion refused';
+    case 'webhook_endpoint.rotate_secret':
+      return outcome === 'success'
+        ? 'Callback signing secret replaced'
+        : outcome === 'denied'
+          ? 'Callback secret replacement refused'
+          : 'Callback secret replacement failed';
   }
 }
 
@@ -152,6 +176,7 @@ export function eventSummary(event: AuditEvent): string {
   if (event.details.quota !== undefined) return quotaText(event.details.quota);
   if (event.action === 'opt_out.add' || event.action === 'opt_out.remove') return optOutText(event);
   if (event.action.startsWith('portal_user.') && event.target?.email) return event.target.email;
+  if (event.details.webhook_host !== undefined) return webhookText(event);
   if (event.details.sender_id !== undefined) return event.details.sender_id;
   const name = event.details.api_key_name;
   const reason = reasonText(event);
@@ -165,6 +190,14 @@ export function optOutText(event: AuditEvent): string {
   if (masked !== undefined) return masked;
   if (count === undefined) return '';
   return count === 1 ? '1 number' : `${count.toLocaleString('en-PH')} numbers`;
+}
+
+/** "hooks.example.com · enabled" (the endpoint's host only; its path is never recorded). */
+export function webhookText(event: AuditEvent): string {
+  const { webhook_host: host, webhook_enabled: enabled } = event.details;
+  if (host === undefined) return '';
+  if (enabled === undefined) return host;
+  return `${host} · ${enabled ? 'enabled' : 'disabled'}`;
 }
 
 /** "5 minutes" (or seconds) for a deduplication interval. */
@@ -200,6 +233,10 @@ export function targetText(event: AuditEvent): string {
       return event.details.api_key_name !== undefined
         ? `API key “${event.details.api_key_name}”`
         : 'API key';
+    case 'webhook_endpoint':
+      return event.details.webhook_host !== undefined
+        ? `Callback endpoint ${event.details.webhook_host}`
+        : 'Callback endpoint';
     default:
       return target.type;
   }

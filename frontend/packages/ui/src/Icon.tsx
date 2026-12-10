@@ -31,6 +31,7 @@ const PATHS = {
   lock: 'M6 11h12v10H6V11M8 11V8a4 4 0 0 1 8 0v3M12 15v2',
   building: 'M4 21h16M6 21V4h9v17M15 9h3v12M9 8h3M9 12h3M9 16h3',
   chart: 'M4 20h16M7 16v-5M12 16V7M17 16v-9',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
 } as const;
 
 export type IconName = keyof typeof PATHS;

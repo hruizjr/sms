@@ -11,6 +11,13 @@ apis:
       path-segment-plural:
         severity: error
         exceptions: [v1, portal, session, usage]
+  status-callbacks-v1:
+    root: openapi/status-callbacks-v1.yaml
+    rules:
+      # Callbacks are requests the platform sends; the endpoint's response headers are the customer's own.
+      response-contains-header: off
+      # The platform is the client: there is no server of ours to list.
+      no-empty-servers: off
 
 extends:
   - recommended-strict

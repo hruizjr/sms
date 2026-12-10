@@ -32,6 +32,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/signinlimit"
 	"github.com/hruizjr/sms/backend/internal/usage"
+	"github.com/hruizjr/sms/backend/internal/webhook"
 )
 
 func main() {
@@ -185,6 +186,15 @@ func run() error {
 		}
 	}()
 	optOuts := optout.NewService(db)
+	// Status callback endpoints (Phase 4 Group 12). Without WEBHOOK_SECRET_KEY, endpoints can be listed, changed
+	// and deleted but not created, and their secrets cannot be replaced (503 webhooks-unavailable, G12-7).
+	var webhookCipher *webhook.Cipher
+	if cfg.Webhooks.Enabled() {
+		if webhookCipher, err = webhook.NewCipher(cfg.Webhooks.SecretKey); err != nil {
+			return err
+		}
+	}
+	webhooks := webhook.NewService(db, webhookCipher, cfg.Webhooks.AllowPrivateDestinations)
 	router := httpserver.NewRouter(httpserver.RouterDeps{
 		Logger:         logger,
 		Metrics:        metrics,
@@ -209,6 +219,7 @@ func run() error {
 			Usage:         usageMeter,
 			Blasts:        messages,
 			OptOuts:       optOuts,
+			Webhooks:      webhooks,
 			Metrics:       metrics,
 		},
 	})

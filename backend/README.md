@@ -253,6 +253,15 @@ Messaging (Phase 4 Group 2; `api` reads `SMS_PROVIDER` for the provider's capabi
 
 The dispatch values are engineering defaults for local development, not telco terms.
 
+Status callbacks (Phase 4 Group 12; `api` reads the key and `WEBHOOK_ALLOW_PRIVATE_DESTINATIONS`, `dispatcher` reads all):
+
+| Variable | Default | Rules |
+| -------- | ------- | ----- |
+| `WEBHOOK_SECRET_KEY` | none (callbacks off) | Base64 of exactly 32 random bytes (AES-256-GCM key that encrypts every endpoint's signing secret at rest). A secret: never logged, never in an error. Without it the portal lists, changes and deletes endpoints but answers `503 webhooks-unavailable` to create, rotate and test, and the dispatcher delivers no callbacks. Both processes need the same key. Losing it makes every stored secret unreadable (owners then replace each secret). |
+| `WEBHOOK_CONCURRENCY` | `8` | 1–64 callbacks in flight per dispatcher |
+| `WEBHOOK_TIMEOUT` | `10s` | Positive duration, at most `10s` (G12-3): one callback request, connection included |
+| `WEBHOOK_ALLOW_PRIVATE_DESTINATIONS` | `false` | `true` allows `http` and private, loopback and link-local destinations, for local testing only. **Refused in production.** The dispatcher logs a warning at start when it is set. |
+
 Security (Phase 4 Group 6; `api` only):
 
 | Variable | Default | Rules |
@@ -411,6 +420,37 @@ smsctl platform-opt-out add    --phone-number +639171234567[,09181234567...]
 smsctl platform-opt-out remove --phone-number +639171234567
 smsctl platform-opt-out list   [--after +639171234567] [--limit 100]
 ```
+
+### Status callbacks (Phase 4 Group 12)
+
+Decisions G12-1 to G12-12 in the [decision log §30](../docs/engineering/decision-log.md#30-phase-4-group-12--status-callbacks-webhooks-2026-12-10).
+Code: `internal/webhook` (endpoints, secrets, URL and address checks, event recording), `internal/webhook/delivery`
+(the delivery worker run by `cmd/dispatcher`), `internal/httpserver/portal_webhooks.go`; tables in
+`migrations/20261210180000_create_webhooks.sql`. The callbacks are described in
+[`contracts/openapi/status-callbacks-v1.yaml`](../contracts/openapi/status-callbacks-v1.yaml).
+
+- **Endpoints.** At most 5 per organization (`webhook_endpoints`, forced RLS), managed by owners in the portal
+  (`webhooks:manage`). Creating an endpoint and replacing its secret need the owner's current password; the secret
+  (`whsec_` + Base64 of 32 bytes) is returned once and stored only encrypted (AES-256-GCM under
+  `WEBHOOK_SECRET_KEY`, the tenant ID as associated data). Changes are audited (`webhook_endpoint.*`) with the URL's
+  host only.
+- **Events.** `messaging.transition` calls `webhook.RecordStatusChange` in the same transaction as every status
+  change that changes the customer-visible status: one `webhook_events` row and one `webhook_deliveries` row per
+  enabled endpoint, only when the organization has one (transactional outbox). The portal's test event is a
+  `webhook.test` event for one endpoint.
+- **Delivery.** The dispatcher claims due deliveries per tenant (`FOR UPDATE SKIP LOCKED`, a lease of the timeout
+  plus 20 s), sends them with no transaction open, and records the outcome fenced by the attempt count. Any `2xx`
+  within `WEBHOOK_TIMEOUT` is delivered; anything else is retried after about 30 s, doubling up to 1 h, with
+  jitter, until 24 hours after the event, then `failed`. At least once and not ordered: a crash after sending and
+  before recording sends the event again.
+- **Signing.** Standard Webhooks headers `webhook-id` (the event ID), `webhook-timestamp` and `webhook-signature`
+  (`v1,` + Base64 HMAC-SHA256 of `id.timestamp.body`). The payload never contains the message text.
+- **SSRF.** URLs must be `https` with a public host (no credentials, fragments, `localhost`, single-label names or
+  refused IP literals) when saved, and every connection is checked again after DNS resolution (a dialer control
+  that refuses private, loopback, link-local, multicast and other special addresses). No proxy, no redirects, at
+  most 4 KiB of the response is read.
+- **Disabling and deleting.** Disabling an endpoint ends its pending deliveries as `failed` (`endpoint_disabled`);
+  deleting it deletes its deliveries. Events and deliveries are not expired yet (retention open, G12-10).
 
 **Local administration.** `smsctl` (development and test only; connects as `sms_app`) creates and activates
 tenants, approves sender IDs, issues API keys (printed once), revokes them, prints a message's internal
@@ -1068,8 +1108,8 @@ govulncheck reports type errors in the standard library rather than results.
   registry commands (S-14), rate limiting of unauthenticated public API requests (edge, S-12), and the production
   monitoring and alerting of security baseline §9.1 (only the metrics marked implemented there exist) are not
   implemented. The public API limit defaults and quota capacity are development values (S-15).
-- **Messaging, later groups:** outbound per-provider throughput limits (D-101), credit reservation and billing, suppression lists, sender ID and API
-  key management endpoints, webhooks, real provider adapters (after official specifications and approval), and
+- **Messaging, later groups:** outbound per-provider throughput limits (D-101), credit reservation and billing, sender ID and API
+  key management endpoints, expiry of status callback events and deliveries (G12-10), real provider adapters (after official specifications and approval), and
   retention expiry of message bodies are not implemented.
 - **Database roles, later groups:** a reporting role (cross-tenant reads, its own pool and credentials) and a
   break-glass role are not part of Phase 4 Group 1; neither is provisioning outside local development, CI

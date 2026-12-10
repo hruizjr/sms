@@ -16,6 +16,7 @@ import { MessageDetailPage } from '../features/messages/MessageDetailPage';
 import { MessagesPage } from '../features/messages/MessagesPage';
 import { OptOutsPage } from '../features/opt-outs/OptOutsPage';
 import { UsagePage } from '../features/usage/UsagePage';
+import { WebhooksPage } from '../features/webhooks/WebhooksPage';
 import { browserTransport, type Transport } from '../lib/api/client';
 import { Link, navigate, usePath } from '../lib/router';
 import { AppErrorBoundary } from './AppErrorBoundary';
@@ -41,6 +42,7 @@ export type AppProps = {
  *   /blasts/{id}     a blast's progress, statuses, recipients and CSV report
  *   /opt-outs        the organization's opt-out list (all roles read; owners and senders add; owners remove)
  *   /api-keys        API keys of the public API (owners)
+ *   /webhooks        status callback endpoints and their delivery logs (owners)
  *   /audit-log       the organization's security audit log (owners)
  *   /usage           the organization's accepted-message usage and quotas (all roles)
  *
@@ -126,6 +128,9 @@ function Portal({ newIdempotencyKey }: { newIdempotencyKey: (() => string) | und
   } else if (path === '/api-keys') {
     page = <ApiKeysPage />;
     routeKey = 'api-keys';
+  } else if (path === '/webhooks') {
+    page = <WebhooksPage />;
+    routeKey = 'webhooks';
   } else if (path === '/audit-log') {
     page = <AuditLogPage />;
     routeKey = 'audit-log';

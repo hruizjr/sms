@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { auditEventFixture } from '../../test/fake-api';
-import { actorText, eventSummary, eventTitle } from './events';
+import { actorText, eventSummary, eventTitle, targetText } from './events';
 
 describe('opt-out audit events', () => {
   it('describes an addition by an API key with a count, never a full number', () => {
@@ -24,5 +24,29 @@ describe('opt-out audit events', () => {
     expect(eventTitle(event)).toBe('Removed from the opt-out list');
     expect(eventSummary(event)).toBe('+63900****001');
     expect(actorText(event)).toBe('owner@example.invalid');
+  });
+});
+
+describe('callback endpoint audit events', () => {
+  it('shows the endpoint’s host and state, never its path', () => {
+    const event = auditEventFixture({
+      action: 'webhook_endpoint.update',
+      target: { type: 'webhook_endpoint', id: 'whep_068FQ0JZ8X1Q2T7N5M4K3J2H1G', email: null },
+      details: { webhook_host: 'hooks.example.com', webhook_enabled: false },
+    });
+    expect(eventTitle(event)).toBe('Callback endpoint changed');
+    expect(eventSummary(event)).toBe('hooks.example.com · disabled');
+    expect(targetText(event)).toBe('Callback endpoint hooks.example.com');
+  });
+
+  it('describes a refused secret replacement', () => {
+    const event = auditEventFixture({
+      action: 'webhook_endpoint.rotate_secret',
+      outcome: 'failure',
+      target: null,
+      details: { reason: 'invalid_password' },
+    });
+    expect(eventTitle(event)).toBe('Callback secret replacement failed');
+    expect(eventSummary(event)).toBe('The password was wrong');
   });
 });

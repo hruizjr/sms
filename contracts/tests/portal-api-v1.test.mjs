@@ -92,6 +92,8 @@ test('every operation except the session declares the permission it requires', (
         ? 'audit_log:read'
         : o.path === '/portal/v1/usage'
         ? 'usage:read'
+        : o.path.startsWith('/portal/v1/webhook-endpoints')
+        ? 'webhooks:manage'
         : o.path === '/portal/v1/opt-outs/{opt_out_id}' && o.method === 'delete'
         ? 'opt_outs:remove'
         : o.method === 'get'
@@ -245,4 +247,40 @@ test('quota-exceeded distinguishes an exhausted quota from a message larger than
   assert.equal(examples.messageExceedsQuota.value.reason, 'message_exceeds_quota');
   assert.equal(examples.rateLimited.value.reason, undefined);
   assert.match(tooMany.description, /`message_exceeds_quota`[^]*`Retry-After` is \*\*absent\*\*/);
+});
+
+test('callback endpoints: the secret is returned only on create and rotation, uncached, after re-authentication', () => {
+  const endpoint = spec.components.schemas.WebhookEndpoint;
+  for (const name of Object.keys(endpoint.properties)) {
+    assert.doesNotMatch(name, /^secret$|hash|ciphertext|token|tenant|password/, `WebhookEndpoint property ${name}`);
+  }
+  const secretBearing = Object.entries(spec.components.schemas)
+    .filter(([, schema]) => schema.properties?.secret !== undefined)
+    .map(([name]) => name);
+  assert.deepEqual(secretBearing, ['WebhookEndpointWithSecret']);
+  const create = spec.paths['/portal/v1/webhook-endpoints'].post;
+  const rotate = spec.paths['/portal/v1/webhook-endpoints/{webhook_endpoint_id}/secret-rotations'].post;
+  for (const [op, status] of [[create, '201'], [rotate, '200']]) {
+    const response = op.responses[status];
+    assert.equal(response.content['application/json'].schema.$ref, '#/components/schemas/WebhookEndpointWithSecret');
+    assert.deepEqual(response.headers['Cache-Control'].schema.enum, ['no-store']);
+    assert.ok(op.responses['403']);
+    assert.ok(op.responses['503']);
+  }
+  for (const name of ['WebhookEndpointCreateRequest', 'WebhookSecretRotateRequest']) {
+    const request = spec.components.schemas[name];
+    assert.ok(request.required.includes('current_password'), name);
+    assert.equal(request.properties.current_password.writeOnly, true, name);
+  }
+  assert.equal(spec.components.schemas.WebhookEndpointList.properties.data.maxItems, 5);
+});
+
+test('callback endpoint changes are audit actions with a webhook_endpoint target', () => {
+  const actions = spec.components.schemas.AuditAction.enum;
+  for (const action of ['create', 'update', 'delete', 'rotate_secret']) {
+    assert.ok(actions.includes(`webhook_endpoint.${action}`), action);
+  }
+  assert.ok(spec.components.schemas.AuditParty.properties.type.enum.includes('webhook_endpoint'));
+  assert.ok(spec.components.schemas.AuditDetails.properties.webhook_host);
+  assert.ok(spec.components.schemas.Permission.enum.includes('webhooks:manage'));
 });

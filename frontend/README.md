@@ -51,6 +51,13 @@ or text file, up to 10,000 at once); owners remove a number after a confirmation
 blast review and details show how many numbers were skipped because they opted out; sending a single SMS to an
 opted-out number shows "The recipient has opted out"; the audit log shows additions and removals with masked numbers.
 
+Phase 4 Group 12 ([decision log §30](../docs/engineering/decision-log.md#30-phase-4-group-12--status-callbacks-webhooks-2026-12-10))
+adds **status callbacks** ("Status callbacks" under Developers, owners only, `/webhooks`): the organization's callback
+endpoints (at most 5) with add (URL, optional description and the current password; the signing secret is shown once,
+in memory only), enable or disable, edit description, replace secret (password; new secret shown once), send a test event,
+delete after confirmation, and each endpoint's delivery log (event, message link, state, attempts, last error, next
+attempt), 25 at a time. The audit log shows endpoint changes with the host only.
+
 Not here yet, each needing separate owner approval: an admin portal; billing or cost display; user or sender ID
 management; router, data-fetching, form or headless UI libraries.
 
@@ -82,6 +89,7 @@ frontend/
 │           ├── features/audit-log/ Security audit log page, filters and event details dialog (owners)
 │           ├── features/blasts/    SMS blasts: list, new blast (paste or file, review, send), details and report
 │           ├── features/opt-outs/  The organization's opt-out list: search, add (paste or file), remove (owners)
+│           ├── features/webhooks/  Status callback endpoints, one-time secret display, delivery log (owners)
 │           ├── lib/api/            The typed portal API client; schema.gen.ts GENERATED from the contract
 │           ├── lib/router.tsx      Minimal History-API router (no router library, G3-6)
 │           ├── styles/index.css    Tailwind entry point; imports the shared theme

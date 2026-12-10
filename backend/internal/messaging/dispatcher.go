@@ -16,6 +16,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
+	"github.com/hruizjr/sms/backend/internal/webhook"
 )
 
 // DispatcherConfig configures the Dispatcher. The defaults (config package) are engineering values
@@ -478,10 +479,18 @@ func transition(ctx context.Context, q *sqlcgen.Queries, tid, mid pgtype.UUID, f
 		return errStateChanged
 	}
 	fromText := string(from)
-	return q.InsertStatusHistory(ctx, sqlcgen.InsertStatusHistoryParams{
+	if err := q.InsertStatusHistory(ctx, sqlcgen.InsertStatusHistoryParams{
 		TenantID: tid, MessageID: mid, FromStatus: &fromText, ToStatus: string(to), StatusReason: reasonText,
 		Source: source, AttemptID: attemptID, ReceiptID: receiptID,
-	})
+	}); err != nil {
+		return err
+	}
+	// A change the customer can see is announced to the organization's callback endpoints, in this transaction
+	// (G12-2). Internal changes that keep the customer-visible status (queued <-> submitting) are not.
+	if from.Status() == to.Status() {
+		return nil
+	}
+	return webhook.RecordStatusChange(ctx, q, tid, mid, string(to.Status()), reasonText)
 }
 
 func reasonPtr(r Reason) *Reason { return &r }
