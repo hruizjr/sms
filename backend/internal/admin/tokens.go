@@ -136,12 +136,12 @@ func normalizeRecoveryCode(input string) (string, bool) {
 	}
 	var sb strings.Builder
 	for _, r := range strings.ToLower(input) {
-		switch {
-		case r == ' ' || r == '-':
+		switch r {
+		case ' ', '-':
 			continue
-		case r == 'i' || r == 'l':
+		case 'i', 'l':
 			r = '1'
-		case r == 'o':
+		case 'o':
 			r = '0'
 		}
 		if !strings.ContainsRune(recoveryCodeAlphas, r) {

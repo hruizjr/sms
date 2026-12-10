@@ -260,7 +260,7 @@ WHERE account_key = @account_key AND source = @source;
 
 -- name: LockAccountThrottle :one
 INSERT INTO admin_sign_in_account_throttles AS t (account_key, window_start_at, failure_count, last_attempt_at)
-VALUES (@account_key, @now::timestamptz, 0, '-infinity'::timestamptz)
+VALUES (@account_key, @now::timestamptz, 0, 'epoch'::timestamptz)
 ON CONFLICT (account_key) DO UPDATE SET failure_count = t.failure_count
 RETURNING window_start_at, failure_count, last_attempt_at;
 
