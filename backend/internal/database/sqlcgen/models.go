@@ -10,6 +10,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AdminSetupToken struct {
+	ID               pgtype.UUID
+	AdminUserID      pgtype.UUID
+	Purpose          string
+	TokenHash        []byte
+	CreatedByAdminID pgtype.UUID
+	CreatedAt        time.Time
+	ExpiresAt        time.Time
+	UsedAt           *time.Time
+	RevokedAt        *time.Time
+}
+
+type AdminUser struct {
+	ID                  pgtype.UUID
+	Email               string
+	Role                string
+	Status              string
+	PasswordHash        *string
+	MfaSecretCiphertext []byte
+	MfaKeyVersion       *int32
+	MfaConfirmedAt      *time.Time
+	MfaLastStep         *int64
+	CreatedByAdminID    pgtype.UUID
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	ActivatedAt         *time.Time
+	DisabledAt          *time.Time
+	LastSignInAt        *time.Time
+}
+
 type PlatformOptOut struct {
 	PhoneNumber string
 	CreatedAt   time.Time
