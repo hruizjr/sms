@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| **Partly approved.** Scope approved (G8-1 to G8-10, G8-23 to G8-25). Batch 1 (DG-1, DG-7) approved (G8-11 to G8-22). Batch 2 (DG-2, DG-3, DG-8) approved with adjustments (G8-26 to G8-46), and its follow-ups DG-3.7, DG-8.3 and DG-8.5 approved (G8-47 to G8-49). QR-code library `uqr@0.1.3` approved, subject to source review (G8-50). Batch 3 (DG-4, DG-5, DG-6, DG-10) **approved** (G8-51 to G8-71), corrected by the owner (G8-76 to G8-79), with engineering specifications G8-72 to G8-75 (revised after review against the code). Batch 4 (DG-9) not yet proposed in full; remaining technical decisions and prerequisites in §10 | Project owner | 2026-11-29 |
+| **Partly approved.** Scope approved (G8-1 to G8-10, G8-23 to G8-25). Batch 1 (DG-1, DG-7) approved (G8-11 to G8-22). Batch 2 (DG-2, DG-3, DG-8) approved with adjustments (G8-26 to G8-46), and its follow-ups DG-3.7, DG-8.3 and DG-8.5 approved (G8-47 to G8-49). QR-code library `uqr@0.1.3` approved, subject to source review (G8-50). Batch 3 (DG-4, DG-5, DG-6, DG-10) **approved** (G8-51 to G8-71), corrected by the owner (G8-76 to G8-79), with engineering specifications G8-72 to G8-75 (revised after review against the code). Batch 3 closure and its review against Groups 9 to 14 approved (G8-82, G8-83). Batch 4 (DG-9, §8) approved (G8-84). Implementation plan (§11) approved (G8-85). Remaining open items and production prerequisites in §10 | Project owner | 2026-12-10 |
 
 This document holds the design of **Phase 4 Group 8, platform administration foundation**. Owner decisions are
 recorded in [decision log §25](../engineering/decision-log.md#25-phase-4-group-8--platform-administration-foundation-2026-11-29).
@@ -24,9 +24,10 @@ Labels used throughout:
 5. [Batch 1 — admin authorization and deployment (approved)](#5-batch-1--admin-authorization-and-deployment-approved)
 6. [Batch 2 — authentication (approved)](#6-batch-2--authentication-approved)
 7. [Batch 3 — audit, data access and sender IDs (approved)](#7-batch-3--audit-data-access-and-sender-ids-approved)
-8. [Batch 4 — frontend (outline)](#8-batch-4--frontend-outline)
+8. [Batch 4 — frontend (approved)](#8-batch-4--frontend-approved)
 9. [Conflicts and open questions](#9-conflicts-and-open-questions)
 10. [Remaining technical decisions and implementation prerequisites](#10-remaining-technical-decisions-and-implementation-prerequisites)
+11. [Implementation plan (approved)](#11-implementation-plan-approved)
 
 ---
 
@@ -81,7 +82,7 @@ audit export (S-8) is operational and verified.
 | 1 | DG-1 RBAC permission matrix; DG-7 deployment and route separation | **Approved 2026-11-29** (G8-11 to G8-22) |
 | 2 | DG-2 TOTP MFA, recovery codes and account recovery; DG-3 sessions, step-up and CSRF; DG-8 first Super Admin bootstrap and administrator invitations | **Approved 2026-11-29 with adjustments** (G8-26 to G8-46); follow-ups DG-3.7, DG-8.3 and DG-8.5 approved (G8-47 to G8-49) |
 | 3 | DG-4 platform audit; DG-5 platform security events; DG-6 cross-tenant boundaries; DG-10 sender ID lifecycle (added by G8-25) | **Approved 2026-11-29** (G8-51 to G8-71; sharing rule set by the owner, G8-69); engineering specifications G8-72 to G8-75 |
-| 4 | DG-9 frontend architecture and dependencies | Outline only |
+| 4 | DG-9 frontend architecture and dependencies | **Approved 2026-12-10** (G8-84; §8) |
 
 DG-8 now also covers administrator invitations, because the first Super Admin and every later administrator join
 through the same one-time setup mechanism (G8-13).
@@ -127,7 +128,7 @@ specific to client users or to one tenant.
 | External immutable audit export | S-8, G6-19 | DG-4 makes the platform audit exportable, with a production interlock (G8-55) that validates a signed, independently verifiable attestation, not just a reference (G8-77); activation conditions in G8-75. **Production admin functionality stays disabled until the export is operational and verified** (G8-24). The exporter, the storage and the tenant-log exporter role are S-8's own work | **Production prerequisite** |
 | Cross-tenant access | RLS-3, G1-9 | Writes to one tenant only (G8-19, G8-58); the review queue through `sms_admin_review` (G8-59) and the guard allowlist (G8-60, G8-74) | **Approved** |
 | Control/data-plane separation | ADR-0009 (Proposed) | Separate executable approved; ADR-0009 not accepted (G8-22) | **Approved** |
-| Frontend libraries | ADR-0013, D-140 | DG-9; QR-code library `uqr@0.1.3` approved (G8-50), source review and exact pin required, not installed | Batch 4 |
+| Frontend libraries | ADR-0013, D-140 | DG-9; QR-code library `uqr@0.1.3` approved (G8-50), source review and exact pin required, not installed | **Approved** (G8-84) |
 | TOTP encryption key management | S-6, G8-27 | Mandatory key with version metadata; a secret manager and a rotation procedure before production (DG-2.3) | Production gate |
 | Trusted access layer for administrators | G8-21, D-145 | VPN or identity-aware proxy, without assuming fixed addresses | Production gate |
 | Edge protection, monitoring, retention, penetration test | S-12, S-13, S-4, S-10 | Apply to the admin application | Production gates |
@@ -1489,17 +1490,103 @@ and DG-10.7, where the owner set the sharing rule G8-69
 
 ---
 
-## 8. Batch 4 — frontend (outline)
+## 8. Batch 4 — frontend (approved)
 
-**DG-9 — frontend architecture and dependencies.**
+**DG-9 — frontend architecture and dependencies.** Proposed in full on 2026-12-10 and **approved by the owner the same
+day as written** (G8-84, [decision log §25.10](../engineering/decision-log.md#2510-batch-3-closure-batch-4-and-the-implementation-plan-2026-12-10)).
 
-- **Application.** `frontend/apps/admin-portal`, on the same stack as the client portal.
-- **API types.** Generated from `admin-api-v1.yaml` with `openapi-typescript`.
-- **No new libraries** beyond `uqr@0.1.3`, approved for QR enrolment (G8-50, DG-2.4) and not yet installed.
-- **Shared code.** The client portal's router, API client base and generic components move to `packages/ui`.
-- **Look.** A visibly different shell from the client portal.
-- **CI.** The frontend workflow covers both applications.
-- **Client portal.** It also gains the sender ID request page (G8-25, DG-10).
+#### DG-9.1 Application
+
+- A new application `frontend/apps/admin-portal` (`@sms/admin-portal`), on the client portal's stack: React,
+  TypeScript (strict), Vite and Tailwind CSS v4, with the versions in the workspace catalog (G8-5, ADR-0013).
+- It has its own Vite configuration, Content Security Policy (the client portal's, with `connect-src 'self'`) and
+  build check (`scripts/verify-build.mjs`).
+- In development its dev server runs on port 5174 and forwards `/admin/v1` to `cmd/admin` (G8-20). In production the
+  reverse proxy serves it from the admin origin (G8-20, G8-21).
+
+#### DG-9.2 Shared code
+
+The client portal's generic code moves into `packages/ui` (`@sms/ui`), so both applications use one copy. It stays
+**one shared package** (ADR-0013), with subpath exports for the parts that are not visual:
+
+| Moves to | From `apps/client-portal/src` |
+| -------- | ----------------------------- |
+| `@sms/ui` (components) | `components/feedback` (Alert, EmptyState, Skeleton), `components/form/Field`, `components/data/DescriptionList`, `components/actions/CopyButton`, `components/layout` (PageHeader, SkipLink), `components/navigation/ButtonLink` |
+| `@sms/ui/router` | `lib/router.tsx` (the History API router of G3-6) |
+| `@sms/ui/http` | The application-independent part of `lib/api/client.ts`: `Transport`, `browserTransport`, `ApiError`, problem-details parsing, the CSRF header and `Retry-After` handling |
+
+What stays in each application:
+
+- its **generated types** and its **typed client** (`src/lib/api/`), because the contracts differ
+  (`portal-api-v1.yaml`, `admin-api-v1.yaml`);
+- its shell (`AppShell`, `BrandMark`), session handling and features.
+
+The move is a refactor: the client portal looks and behaves the same, and its tests pass unchanged apart from import
+paths.
+
+#### DG-9.3 A visibly different shell
+
+Administrators must never mistake the admin portal for the client portal.
+
+- **Admin tokens.** `theme.css` gains admin semantic tokens (shell background, accent, focus ring). They apply under
+  `data-app="admin"` on the root element. Components use the same semantic names, so nothing is duplicated.
+- **Labels.** The header always shows "Platform administration" and the **environment** (development, staging or
+  production), from a value the server returns with the session. It is never taken from the build.
+- **Separate tab.** The page title starts with "Admin ·".
+
+#### DG-9.4 Pages
+
+The pages follow the approved scope and permission matrix (G8-11 to G8-17, G8-23, G8-25). A control is hidden when
+the session lacks its permission. This is a convenience only; the server decides (`AGENTS.md` §12).
+
+| Area | Pages | Decisions |
+| ---- | ----- | --------- |
+| Sign-in | Sign in, MFA code, first MFA enrolment (QR code and key), recovery codes shown once, setup link | G8-26 to G8-35, G8-41 |
+| Account | Change password, regenerate recovery codes, sign out | G8-29, G8-39 |
+| Organizations | List, create, details, activate, suspend, reactivate | G8-6 |
+| Limits and quotas | Each organization's rate-limit policies and quotas | G8-8 |
+| Sender IDs | Review queue, details and history; approve, reject, suspend, reinstate, revoke; sharing authorizations (Super Admin) | G8-25, G8-62 to G8-71, TD-3 |
+| Administrators (Super Admin) | List, invite (setup link shown once), disable, re-enable, reset credentials | G8-13, G8-23, G8-41 |
+| Platform audit | List and details, masked source addresses, reveal | G8-51 to G8-56, TD-14 |
+| Security events | List and details, masked-prefix filters, reveal | G8-57, G8-76, TD-11 to TD-13 |
+
+Two shared dialogs cover every sensitive action:
+
+- the **reason** dialog (G8-15);
+- the **fresh MFA** dialog (G8-34, G8-37), opened when the server answers that a fresh MFA code is needed.
+  The action is then retried once.
+
+#### DG-9.5 Data, forms and libraries
+
+- **No new library** other than `uqr@0.1.3` (G8-50). There is no router, data-fetching, form or headless primitives
+  library: D-140 stays deferred. Each feature uses hooks over the typed client, as in the client portal.
+- **The QR code** is drawn as SVG React elements from `uqr`'s module matrix. It never uses `dangerouslySetInnerHTML`
+  and needs no CSP change. `uqr` is installed only in the PR that adds enrolment, after the source review recorded
+  there, pinned to `0.1.3` in the catalog.
+- **Sessions.** Cookies and CSRF follow G8-35 and G8-36. Nothing is written to browser storage. A `401` returns to
+  sign-in; a `403` shows the problem details.
+- **Sensitive values.** Setup links, recovery codes and TOTP keys are shown once, with a copy button. They are never
+  kept after the dialog closes.
+
+#### DG-9.6 Client portal additions
+
+- A **Sender IDs** page lists the organization's sender IDs with their status ("Shared (authorized)" for shared ones,
+  TD-17), and lets the roles of G8-65 send a request (1 to 11 characters, closure R7).
+- The compose and blast pages offer only approved sender IDs.
+
+#### DG-9.7 Build, CI and tests
+
+- **Scripts.** The workspace scripts run for both applications: `build`, `typecheck` and `test` recursively,
+  `check:api` for both contracts, and `dev:admin` for the admin dev server.
+- **CI.** The frontend workflow is unchanged apart from these scripts.
+- **Tests.**
+  - Vitest and Testing Library for every page: loading, empty, error and success states.
+  - Hidden controls by permission.
+  - The reason and fresh-MFA dialogs.
+  - QR rendering without HTML injection.
+  - That no sensitive value stays in the DOM after its dialog closes.
+- **Browser tests.** No browser end-to-end tool is added; Playwright would be a new dependency.
+- **Accessibility.** WCAG 2.2 AA, as for the client portal (`AGENTS.md` §8.9).
 
 ## 9. Conflicts and open questions
 
@@ -1614,9 +1701,9 @@ specifications** are G8-72 to G8-75, in §25.7. This section lists what remains,
 
 ### 10.1 Technical decisions still needed before or during implementation
 
-> **Update 2026-12-09:** proposed resolutions of these decisions (all except TD-2, TD-6, TD-9 and TD-10) are in the
+> **Update 2026-12-09, approved 2026-12-10:** resolutions of these decisions (all except TD-2, TD-6, TD-9 and TD-10) are in the
 > [Batch 3 closure specification](platform-administration-batch3-closure.md), accepted by the owner in architectural
-> direction and pending final approval. M360 is now the upstream aggregator ([decision log §26](../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)).
+> direction and **approved on 2026-12-10** (G8-82), with the amendments of its §10 (G8-83). M360 is now the upstream aggregator ([decision log §26](../engineering/decision-log.md#26-owner-decisions--m360-upstream-provider-sms-blasts-and-the-m360-compatible-simulator-2026-12-09)).
 
 | # | Decision | Recommended | Blocks |
 | - | -------- | ----------- | ------ |
@@ -1629,7 +1716,7 @@ specifications** are G8-72 to G8-75, in §25.7. This section lists what remains,
 | TD-7 | Email reuse after an administrator is disabled | Not allowed | Admin management |
 | TD-8 | TOTP key rotation (older keys, re-encryption) | Specify before the first rotation | Not Group 8 |
 | TD-9 | Carrier sender ID format, case sensitivity, sharing and registration rules | `TODO(telco-confirm)`; questions added to the telco checklist §9 | Production |
-| TD-10 | Batch 4 (DG-9): frontend structure, moving client portal code to `packages/ui`, admin shell | To be proposed | Admin portal |
+| TD-10 | Batch 4 (DG-9): frontend structure, moving client portal code to `packages/ui`, admin shell | **Approved** (G8-84; §8) | Admin portal |
 | TD-11 | Which roles hold `security_events:reveal_source_ip` (a G8-12 matrix change) | Super Admin and Operations | DG-5 |
 | TD-12 | Exact-address search of security events | Only with the reveal permission, fresh MFA and a justification, audited like a reveal | DG-5 |
 | TD-13 | Masking of user agents | Not masked; shown as plain text | DG-5 |
@@ -1640,12 +1727,12 @@ specifications** are G8-72 to G8-75, in §25.7. This section lists what remains,
 
 ### 10.2 Implementation prerequisites (before Group 8 code)
 
-1. **Batch 4 (DG-9).** Approve the frontend architecture.
+1. **Batch 4 (DG-9).** Approve the frontend architecture. **Approved** (G8-84; §8).
 2. **TD-1, TD-3 to TD-5, TD-7 and TD-11 to TD-14, TD-17.** Decide them, at least TD-1 and TD-17 before the sender
    ID migration. TD-2 stays open: the comparison function is implemented isolated and versioned, with the proposed
-   rule usable only outside production.
+   rule usable only outside production. **Approved** (G8-82, G8-83), except TD-2, TD-6 and TD-9, which stay open.
 3. **The implementation plan and PR structure.** Agree them: one Draft PR or several, migration order, and the
-   shared "hot" files it touches (`contracts/`, migrations, `infra/`, CI, `package.json`).
+   shared "hot" files it touches (`contracts/`, migrations, `infra/`, CI, `package.json`). **Approved** (G8-85; §11).
 4. **`uqr@0.1.3`.** The source review is recorded in the PR that installs it (G8-50).
 5. **Messaging reliability §4.1.** It is approved and must be implemented with the dispatcher change. Its tests
    (PS-8 to PS-11) are added.
@@ -1671,3 +1758,29 @@ specifications** are G8-72 to G8-75, in §25.7. This section lists what remains,
 - **Carrier rules** (TD-9).
 - **Sender ID operations:** vetting criteria and staffing (D-022, S-7, D-078).
 - **Launch approvals** (§17) and partner ratification of MVP-01 and MVP-04.
+
+## 11. Implementation plan (approved)
+
+**Approved by the owner on 2026-12-10** (G8-85, [decision log §25.10](../engineering/decision-log.md#2510-batch-3-closure-batch-4-and-the-implementation-plan-2026-12-10)). Group 8 is too large for one review, so it is
+built as **five pull requests**. Each is reviewed and merged before the next one starts. All of them stay inside the
+approved scope, and production admin functionality stays disabled throughout (G8-24).
+
+| PR | Contents | Shared ("hot") files it changes |
+| -- | -------- | ------------------------------- |
+| 8.1 Identity and audit foundation | `cmd/admin` and `internal/admin`; the `sms_admin` and `sms_admin_bootstrap` roles (G8-19, G8-48); administrator accounts, passwords, TOTP MFA, recovery codes, setup links, bootstrap and invitations (DG-2, DG-8, TD-7, TD-8); sessions, fresh MFA, CSRF and throttling (DG-3); the admin RBAC matrix with the TD-3, TD-11 and TD-14 additions (DG-1); the platform audit with the S-8 interlock (DG-4, §7 of the closure specification); `contracts/openapi/admin-api-v1.yaml` | Migrations, `contracts/`, `internal/database/dbroles`, role guard, `infra/` (a `cmd/admin` service), CI (the new contract, the RLS guard allowlist when needed) |
+| 8.2 Admin portal shell | The shared-code move of DG-9.2; `apps/admin-portal` with sign-in, MFA enrolment (`uqr@0.1.3` installed after its source review), account, administrators (DG-9) | `package.json`, lockfile, workspace catalog, frontend CI |
+| 8.3 Organizations, limits and quotas | Tenant creation, activation, suspension and reactivation (G8-6); rate-limit and quota administration with the organization's audit (G8-8, G7-5); their admin pages | `contracts/` (admin API) |
+| 8.4 Platform security events | Read access, masking, reveal and masked-prefix filters (DG-5, TD-11 to TD-13); their admin pages | `contracts/` (admin API) |
+| 8.5 Sender ID lifecycle | The migrations of the closure specification §4 (expand, back-fill, validate; contract later); the registry and operations (§1, TD-1, TD-3, TD-17); the dispatcher boundary with the held marker (G8-72, G8-73, TD-4, TD-5, closure R1 to R6); `sms_admin_review` and the review queue (G8-59, G8-60, G8-74); the client portal Sender IDs page (DG-9.6) and the client permission of G8-65; messaging reliability §4.1 and its tests PS-8 to PS-11; the G8-H1 gate run against the simulator | Migrations, `contracts/` (admin and portal APIs), RLS guard allowlist, the dispatcher |
+
+**Why this order.** Every later PR needs administrators, sessions, RBAC and the platform audit (8.1). The admin
+portal shell (8.2) comes next, so that each later PR adds its own pages together with its endpoints. The sender ID
+lifecycle (8.5) is last: it changes the dispatcher and the message tables, so it lands on top of a working admin
+application.
+
+**Each PR:**
+
+- passes the full Go suite with `-race` and integration tests, both lint runs, the frontend checks, the secret scan
+  and the local stack check;
+- declares its schema, contract and dependency changes;
+- updates `AGENTS.md`, the backend README and this document where they become inaccurate.

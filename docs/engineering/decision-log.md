@@ -1918,8 +1918,8 @@ the design decisions that replace them (DG-4, DG-5) are approved and implemented
 ### 25.2 Design decisions pending owner approval
 
 The design of the group is proposed in [platform administration design](../architecture/platform-administration-design.md)
-as ten decision groups, in four review batches (DG-10 was added by G8-25). **None of them is approved.** Each is recorded here as a G8 owner
-decision when the owner approves it.
+as ten decision groups, in four review batches (DG-10 was added by G8-25). Each is recorded here as a G8 owner
+decision when the owner approves it. **All of them were approved by 2026-12-10** (§25.10), with the implementation plan (G8-85).
 
 | Batch | Decision group | Prerequisite it closes or advances | Status |
 | ----- | -------------- | ---------------------------------- | ------ |
@@ -1937,8 +1937,8 @@ decision when the owner approves it.
 | 3 | DG-5 Platform security-event access | G6-1, D-021 | **Approved 2026-11-29** (G8-57; §25.6) |
 | 3 | DG-6 Cross-tenant access boundaries under RLS-3 | RLS-3, G1-9 | **Approved 2026-11-29** (G8-58 to G8-61; §25.6) |
 | 3 | DG-10 Sender ID lifecycle design (added by G8-25) | D-022, S-7, G6-25 | **Approved 2026-11-29, with the owner's sharing rule** (G8-62 to G8-71; §25.6) |
-| 3 | Batch 3 closure: TD-1, TD-3 to TD-5, TD-7, TD-8, TD-11 to TD-17, G8-H1, attestation ([closure specification](../architecture/platform-administration-batch3-closure.md)) | S-8, D-022, G8-24 | **Accepted in architectural direction; final approval pending** (checklist in the closure specification §9) |
-| 4 | DG-9 Frontend architecture and dependency choices | ADR-0013, D-140 | Proposed |
+| 3 | Batch 3 closure: TD-1, TD-3 to TD-5, TD-7, TD-8, TD-11 to TD-17, G8-H1, attestation ([closure specification](../architecture/platform-administration-batch3-closure.md)), and its review against Groups 9 to 14 | S-8, D-022, G8-24 | **Approved 2026-12-10** (G8-82, G8-83; §25.10) |
+| 4 | DG-9 Frontend architecture and dependency choices | ADR-0013, D-140 | **Approved 2026-12-10** (G8-84; §25.10) |
 
 **Production requirements unchanged by this authorization:** the external immutable audit export (S-8, G6-19),
 retention periods (S-4), edge rate limiting or a WAF (S-12), monitoring and alerting (S-13), the public API limits
@@ -2091,6 +2091,27 @@ decision.**
 | - | -------- |
 | G8-80 | **Suppression wording in the public API contract (owner, 2026-11-29).** (1) The contract must not imply that accepted messages are currently checked against suppression before hand-off; the statement is removed. (2) The contract and its guide state that **recipient suppression and opt-out enforcement are not implemented**. (3) `422 recipient-opted-out` is retained as a **reserved, future** response, marked as not currently returned. (4) *Amended by G8-81:* the enforcement point and resulting behaviour are undecided; neither a refusal before acceptance nor a status change after acceptance is approved behaviour. (5) D-024 and MVP-14 record the implementation status; their requirement is unchanged. No new suppression behaviour is specified, and the message state machine is not changed. The `recipient_opted_out` code stays in the `StatusReason` reason list unchanged, because that description is copied into generated code |
 | G8-81 | **Final corrections (owner, 2026-11-29; amends G8-80 (4)).** (1) `recipient-opted-out` stays **reserved and not currently returned**. Neither a refusal before acceptance nor a status change after acceptance is approved future behaviour. **The enforcement point and the resulting API and message behaviour remain undecided until suppression is designed**; the documents may describe both only as possible design approaches. (2) `402 insufficient-credit` is marked **reserved and not currently returned**, because **billing and credit enforcement are not implemented**. It is distinguished from the implemented `429 quota-exceeded` usage-quota response (G7-10). The approved meaning of `402` (D-146, D-094c) is unchanged. No billing is implemented and quota behaviour is unchanged. (3) Messaging reliability §3.1 no longer lists validation as a cause of `REJECTED`; it documents `provider_rejected` as the implemented path and keeps suppression explicitly unimplemented. Documentation and contract descriptions only; no runtime, generated code, migration, schema, dependency or test changes |
+
+### 25.10 Batch 3 closure, Batch 4 and the implementation plan (2026-12-10)
+
+On 2026-12-10, after Groups 9 to 14 were merged (PR #33, `4cf45a2`), the owner asked for Group 8 to continue. The
+following were presented together:
+
+- the Batch 3 closure checklist ([closure specification](../architecture/platform-administration-batch3-closure.md) §9);
+- that specification's review against Groups 9 to 14 (its §10, amendments R1 to R8);
+- the full Batch 4 proposal (DG-9, [platform administration design](../architecture/platform-administration-design.md) §8);
+- the implementation plan (design §11).
+
+The owner approved all four, each with the recommended option. They are **owner decisions**. **No ADR status
+changed**, and no partner approval is recorded: MVP-01 and MVP-04 remain *owner-approved, pending partner
+ratification* (§17.2).
+
+| # | Decision |
+| - | -------- |
+| G8-82 | **Batch 3 closure approved (owner).** Items 1 to 20 of the closure specification's checklist (§9) are approved as written, which resolves TD-1, TD-3 to TD-5, TD-7, TD-8, TD-11 to TD-17 and G8-H1. With them, the amendments they state are approved: G8-12 gains `sender_ids:authorize_sharing`, `security_events:reveal_source_ip` and `platform_audit:reveal_source_ip`; G8-51 gains the actor type `system`; G8-55 loses `ADMIN_AUDIT_EXPORT_VERIFIED_REF`; G8-71 and DG-5.2 are amended. **Item 2a:** `messages` gets an index on the columns of `fk_messages__sender_id_generation`, created `CONCURRENTLY` in its own migration, so there is no exception to `AGENTS.md` §10.5. **Item 18:** the owner names the attestation custodian and deputy later; the names are kept outside Git. **Item 20:** TD-2, TD-6 and TD-9 stay open; the comparison rule is usable only outside production (G8-78) |
+| G8-83 | **Amendments after Groups 9 to 14 (owner).** R1 to R8 of the closure specification §10 are approved: (R1) `policy_violation` uses the existing `queued → rejected` transition; (R2) the order at the boundary is sender ID, age, opt-out, then attempt, and a released message is checked against the opt-out lists again; (R3) a rejection or expiry releases the reserved credit through the existing hook, a held message keeps its reservation, and a refusal at acceptance reserves nothing; (R4) a hold changes no status and sends no status callback; (R5) blasts store `sender_id_generation`, copied to each message at expansion; (R6) throughput tokens are counted per hand-off, and **the held marker on `dispatch_jobs` is the default design**, owned by the dispatcher, with G8-H1 run without `DISPATCH_MAX_RATE`; (R7) new sender ID requests are 1 to 11 characters (M360's documented limit), and approval records M360's provisioning; (R8) no billing pages in Group 8 |
+| G8-84 | **Batch 4 approved (owner).** DG-9.1 to DG-9.7 of the design §8 are approved: (1) `frontend/apps/admin-portal` on the client portal's stack; (2) the client portal's generic components, router and HTTP helpers move into `@sms/ui`, one package with subpath exports; (3) a visibly different admin shell, with admin tokens under `data-app="admin"` and the environment from the server always shown; (4) the pages of the approved scope, with shared reason and fresh-MFA dialogs; (5) no new library other than `uqr@0.1.3` (G8-50), whose QR code is drawn as SVG elements with no CSP change; D-140 stays deferred; (6) a client portal Sender IDs page; (7) the build, CI and test rules, with no browser end-to-end tool. This resolves TD-10 |
+| G8-85 | **Implementation plan approved (owner).** Group 8 is implemented as five pull requests, each reviewed and merged before the next starts (design §11): **8.1** identity, MFA, sessions, admin RBAC and the platform audit; **8.2** the admin portal shell; **8.3** organizations, limits and quotas; **8.4** platform security events; **8.5** the sender ID lifecycle. **Every Batch 1 to 4 decision is now approved**, so implementation starts with PR 8.1 once this documentation is merged. Production admin functionality stays disabled until G8-24, G8-75 and G8-77 are met. The production prerequisites of design §10.3 are unchanged |
 
 ## 26. Owner decisions — M360 upstream provider, SMS blasts and the M360-compatible simulator (2026-12-09)
 
