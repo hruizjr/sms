@@ -799,3 +799,16 @@ func parseAuditCursor(c string) (time.Time, [16]byte, error) {
 	}
 	return time.UnixMicro(us).UTC(), [16]byte(b), nil
 }
+
+// RestrictedNow reports whether the restricted production mode applies now: the service runs in
+// restricted mode and fewer than two active, MFA-enrolled Super Admins exist (G8-49).
+func (s *Service) RestrictedNow(ctx context.Context) (bool, error) {
+	if !s.restricted {
+		return false, nil
+	}
+	n, err := sqlcgen.New(s.db.Pool()).CountEnrolledSuperAdmins(ctx)
+	if err != nil {
+		return false, fmt.Errorf("admin restricted mode: %w", err)
+	}
+	return n < 2, nil
+}
