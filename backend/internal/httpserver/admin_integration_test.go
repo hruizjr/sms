@@ -170,7 +170,7 @@ func (c *adminClient) mustDo(want int, method, path string, body any) []byte {
 func (c *adminClient) code() string {
 	c.f.clock.Advance(30 * time.Second)
 	mac := hmac.New(sha1.New, c.secret)
-	_ = binary.Write(mac, binary.BigEndian, uint64(c.f.clock.Now().Unix()/30)) // writes to a hash never fail
+	_ = binary.Write(mac, binary.BigEndian, uint64(c.f.clock.Now().Unix()/30)) //nolint:gosec // G115: the test clock is after 1970; writes to a hash never fail
 	sum := mac.Sum(nil)
 	off := sum[len(sum)-1] & 0x0f
 	v := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff

@@ -30,6 +30,14 @@ adds **SMS blasts**: one message text to up to 100,000 recipients through `/v1/b
 adds **opt-out lists**, checked at acceptance and before each hand-off (see
 [Opt-out lists](#opt-out-lists-phase-4-group-11)).
 
+**Phase 4 Group 8, pull request 8.1** ([decision log §25](../docs/engineering/decision-log.md#25-phase-4-group-8--platform-administration-foundation-2026-11-29),
+G8-85) adds the identity and audit foundation of platform administration: the separate executable `admin`
+(`cmd/admin`, connected as `sms_admin`), internal administrator accounts with mandatory TOTP MFA, recovery codes,
+setup links and the one-time bootstrap, admin sessions with fresh-MFA step-up, admin sign-in throttling, the admin
+permission matrix and the platform administration audit (see
+[Platform administration](#platform-administration-phase-4-group-8-pull-request-81)). **Production admin
+functionality stays disabled** (G8-24): `admin` refuses to start with `APP_ENV=production`.
+
 ## Layout
 
 ```
@@ -47,6 +55,7 @@ backend/
 │   ├── smsctl/main.go          LOCAL admin tool (development/test only): tenants, sender IDs, API keys, portal
 │   │                           users, traces
 │   ├── smsload/main.go         LOAD tool (development/test only, Group 14): synthetic messages at a fixed rate
+│   ├── admin/main.go           Platform administration API (Group 8): serve | bootstrap | mfa-rekey, as sms_admin
 │   └── healthcheck/main.go     Container health check: GET http://127.0.0.1:8080/readyz → exit 0/1
 ├── migrations/                 Versioned goose SQL migrations, embedded into cmd/migrate
 ├── queries/                    SQL queries for sqlc, one file per module (tenancy, apikeys, messaging, portal,
@@ -62,6 +71,10 @@ backend/
     ├── tenancy/                Tenant registry: create, get, list, activate, suspend, reactivate (no HTTP)
     ├── apikey/                 API keys: issue (shown once, SHA-256 hash stored), authenticate, revoke
     ├── portal/                 Client portal accounts: Argon2id passwords, lockout, server-side sessions, CSRF
+    ├── passwordhash/           Bounded Argon2id hashing shared by the portal and admin accounts
+    ├── admin/                  Platform administration (Group 8): administrators, TOTP MFA, recovery codes,
+    │                           setup links, bootstrap, sessions, throttling, RBAC, platform audit
+    ├── auditattest/            Audit-export statement bundles and attestation verification (G8-77; no key pinned)
     ├── ratelimit/              Public API request-rate limits per organization and API key (token buckets)
     ├── usage/                  Usage metering of accepted messages, Asia/Manila counters, organization quotas
     ├── messaging/              Messaging engine: accept (idempotent), status model, segmentation, dispatcher,
@@ -74,9 +87,11 @@ backend/
     ├── migration/              goose runner: advisory lock, one transaction per migration
     ├── httpserver/             Router, /healthz and /readyz, problem responses, listeners, shutdown;
     │                           /v1 handlers with API key authentication and contract validation;
-    │                           /portal/v1 handlers with session, CSRF and permission checks
+    │                           /portal/v1 handlers with session, CSRF and permission checks;
+    │                           the separate admin router (/admin/v1 only, its own origin and cookie)
     ├── publicapi/              GENERATED from contracts/openapi/public-api-v1.yaml — never edit by hand
     ├── portalapi/              GENERATED from contracts/openapi/portal-api-v1.yaml — never edit by hand
+    ├── adminapi/               GENERATED from contracts/openapi/admin-api-v1.yaml — never edit by hand
     ├── middleware/             Request ID, access log, metrics, panic recovery, security headers, body limit
     └── observability/          slog logger and Prometheus metrics registry
 ```
@@ -122,6 +137,8 @@ cmd/api ── config.Load ──▶ database.Open (pgxpool, lazy: no connection
 | bootstrap superuser (`DB_USER` of the PostgreSQL container, `sms` locally) | role provisioning and test helpers only | Superuser. Never used by `api` or `migrate`. |
 | `sms_migrator` | `migrate` | Owns the application tables. Not a superuser; no `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION`; no role memberships. Database: `CONNECT`. Schema `public`: `USAGE`, `CREATE`. Does not own the database or the schema. |
 | `sms_app` | `api` | Owns nothing. Not a superuser; no `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION`; no role memberships. Database: `CONNECT` only (no `TEMPORARY`, no `CREATE`). Schema `public`: `USAGE` only. Table privileges are granted per table by the migration that creates it, never `TRUNCATE`. |
+| `sms_admin` | `admin` (Group 8, G8-19) | The same attributes and limits as `sms_app`; it receives only the privileges the Group 8 migration grants on the admin tables (no tenant table), never `TRUNCATE`. `admin` refuses any other role by name. |
+| `sms_admin_bootstrap` | `admin bootstrap` only (G8-42, G8-48) | The same attributes and limits; only `INSERT` on administrators, setup links, the bootstrap guard and the platform audit, and the `SELECT` of the existence check. Created able to log in; the database administrator disables it (`NOLOGIN`) after the bootstrap, and provisioning never re-enables it. |
 
 - **Provisioning:** [`internal/database/dbroles/provision.sql`](internal/database/dbroles/provision.sql), an
   idempotent script run by a superuser in the application database. It never drops a role or data, sets no
@@ -592,6 +609,81 @@ smsctl usage show --tenant TENANT_ID
 `sms_api_limits_quota_refusals_total{channel}`, and the cleanup metrics `sms_api_limits_cleanup_runs_total`,
 `_incomplete_runs_total`, `_duration_seconds`, `_deleted_rows_total{table}` and `_last_success_timestamp_seconds`
 (security baseline §9.1).
+
+## Platform administration (Phase 4 Group 8, pull request 8.1)
+
+The platform administration API is a **separate executable**, `admin` (`cmd/admin`), with its own listener, its own
+database role (`sms_admin`) and its own contract, [`contracts/openapi/admin-api-v1.yaml`](../contracts/openapi/admin-api-v1.yaml)
+(G8-18 to G8-22). It serves `/admin/v1`, `/healthz` and `/readyz` only; the API never serves `/admin`, and `admin`
+never serves `/v1` or `/portal/v1`. Design: [platform administration design](../docs/architecture/platform-administration-design.md)
+(DG-1 to DG-4, DG-8) and the [Batch 3 closure](../docs/architecture/platform-administration-batch3-closure.md) §7.
+Pull request 8.1 is the identity and audit foundation; tenants, sender IDs, limits, security events and the admin
+portal follow in pull requests 8.2 to 8.5 (G8-85).
+
+**Production stays disabled (G8-24, G8-77).** With `APP_ENV=production` every `admin` command refuses to run: admin
+functionality needs an audit-export attestation embedded at build by the protected release job and signed by a key
+pinned in [`internal/auditattest`](internal/auditattest/auditattest.go), and no key is pinned (the export, its
+write-once store and the attestation custodian do not exist yet). `ADMIN_AUDIT_EXPORT_*` variables are refused in
+production; the attestation is never configurable at runtime (closure §7, which removed
+`ADMIN_AUDIT_EXPORT_VERIFIED_REF`).
+
+**Commands.**
+
+| Command | Database role | What it does |
+| ------- | ------------- | ------------ |
+| `admin` / `admin serve` | `sms_admin` | Serves the admin API until SIGINT or SIGTERM; removes idle throttle rows every 5 minutes and refreshes the gauges every minute |
+| `admin bootstrap --email EMAIL [--operator NAME] [--reference REF]` | `sms_admin_bootstrap` | Creates the first Super Admin (invited) and prints its single-use setup link (24 hours) on standard output, never in a log. Refused once any administrator exists; two concurrent runs give one success (G8-48). `--operator` and `--reference` are stored as declared, unverified values (G8-43); both are required in production. With `ADMIN_ORIGIN` set the link is printed as `ADMIN_ORIGIN/setup#token=…` (the token stays in the URL fragment, never sent to a server) |
+| `admin mfa-rekey` | `sms_admin` | Re-encrypts every TOTP secret stored under an older key version with the current key (TD-8); run it after a rotation, then remove the old key |
+
+Each command checks its role on every connection and refuses any other role by name (for example `admin` as `sms_app`,
+or the bootstrap with the runtime `sms_admin` credentials).
+
+**Configuration** (in addition to the API's `APP_ENV`, `LOG_*`, `DB_*`, `HTTP_*` timeouts, `SHUTDOWN_TIMEOUT`,
+`TRUSTED_PROXIES` and `PASSWORD_HASH_*`, read from the admin process's own environment):
+
+| Variable | Default | Meaning |
+| -------- | ------- | ------- |
+| `ADMIN_HTTP_ADDR` | `127.0.0.1:8081` | Admin API listener |
+| `ADMIN_METRICS_ADDR` | `127.0.0.1:9091` | Metrics listener; loopback IP only, never the same listener |
+| `ADMIN_ORIGIN` | none (required) | The admin application's origin (`scheme://host[:port]`); every state-changing request must carry exactly this `Origin` (G8-35). `https` outside development |
+| `ADMIN_MFA_ENCRYPTION_KEY` | none (required secret) | AES-256-GCM key of the TOTP secrets: 64 lowercase hexadecimal characters (`openssl rand -hex 32`) |
+| `ADMIN_MFA_ENCRYPTION_KEY_VERSION` | none (required) | The current key's version, 1 to 2,147,483,647; stored with each secret |
+| `ADMIN_MFA_ENCRYPTION_PREVIOUS_KEYS` | empty | Older keys still accepted for decryption during a rotation: `version:hex,…` |
+
+`TRUSTED_PROXIES` is required in production. Errors never contain key material.
+
+**What is implemented.**
+
+- **Administrators** (DG-2, DG-8, TD-7): invited by a Super Admin or created by the bootstrap; each completes a
+  single-use 24-hour setup link (Argon2id password and TOTP enrolment), receiving ten recovery codes (26 Crockford
+  base32 characters, shown once, SHA-256 stored). Emails are never reused; disabled records are kept.
+- **Sign-in and sessions** (DG-3): password, then a TOTP or recovery code in a 5-minute pre-MFA session; full sessions
+  in the `__Host-sms_admin_session` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`), 15 minutes idle and
+  8 hours absolute, rotated at the second factor; a CSRF token on every state-changing request; uniform refusals for
+  unknown, wrong-password, invited and disabled accounts. TOTP is RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step) and a
+  code is accepted once (replay protection by a conditional update).
+- **Step-up** (G8-37): the actions marked `x-step-up-required` need a TOTP code in the last 5 minutes and a reason of
+  10 to 500 characters.
+- **Throttling** (G8-47): per source address, per account and source, and per account (the 30-second account-wide
+  rule), stored in PostgreSQL, answered with `429` and `Retry-After`.
+- **Permissions** (DG-1, G8-12 amended by G8-82): Super Admin, Operations and Finance, checked centrally from the
+  operation's contract extension; the table is tested against the contract and every operation is tested for every
+  role.
+- **Two-Super-Admin mode** (G8-49): in production (`WithRestrictedMode`), until two active, MFA-enrolled Super Admins
+  exist, only sign-in, enrolment, one's own account and administrator management are allowed.
+- **Platform audit** (DG-4, G8-51 to G8-56): every change and its audit record commit in one transaction; refusals and
+  reads are audited; records are append-only (triggers), source addresses are masked in the API (IPv4 /24, IPv6 /48;
+  revealing them is pull request 8.4).
+
+**Metrics** (admin process only; no email, address or account labels): `sms_admin_signin_throttled_total{layer}`,
+`sms_admin_signin_failures_total{factor}`, `sms_admin_recovery_code_uses_total`, `sms_admin_signin_account_delay_active`,
+`sms_admin_audit_write_failures_total`, `sms_admin_restricted_mode` and the throttle cleanup metrics
+`sms_admin_signin_cleanup_*`. Alerts: [security baseline §9.1](../docs/security/security-baseline.md#91-operational-monitoring-of-the-security-controls).
+
+**Not in pull request 8.1:** the admin portal (8.2), tenant lifecycle (8.3), sender IDs and the reviewer role (8.4),
+rate-limit and quota administration and security events (8.5); the audit exporter, its store and the continuous head
+check (S-8, outside Group 8); the production warning while `sms_admin_bootstrap` can still log in (recommended in
+DG-8.3; production cannot start yet).
 
 ## Client portal API (Phase 4 Group 3)
 

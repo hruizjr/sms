@@ -11,6 +11,15 @@ apis:
       path-segment-plural:
         severity: error
         exceptions: [v1, portal, session, usage, billing]
+  admin-api-v1:
+    root: openapi/admin-api-v1.yaml
+    rules:
+      # /admin/v1/session and /admin/v1/setup are the caller's own singleton resources; /me is the caller.
+      path-segment-plural:
+        severity: error
+        exceptions: [v1, admin, session, second-factor, mfa-enrolment, confirmation, step-up, setup, start, completion,
+                     me, password, role-change, disable, enable, mfa-reset, credential-reset, invitation-revocation,
+                     session-revocation]
   status-callbacks-v1:
     root: openapi/status-callbacks-v1.yaml
     rules:

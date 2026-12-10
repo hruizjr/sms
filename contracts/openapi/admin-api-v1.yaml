@@ -159,6 +159,7 @@ paths:
       tags: [Session]
       operationId: signOut
       summary: Sign out
+      description: Ends the current session (pre-MFA or full) and clears the session cookie. Recorded as `admin.sign_out`.
       x-required-permission: self
       x-session-stage: any
       parameters:
@@ -412,6 +413,7 @@ paths:
       tags: [Self]
       operationId: listOwnSessions
       summary: List my sessions
+      description: The caller's own unexpired, unrevoked sessions, newest first, with masked source addresses.
       x-required-permission: self
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -436,6 +438,7 @@ paths:
       tags: [Self]
       operationId: revokeOwnSession
       summary: End one of my sessions
+      description: Revokes one of the caller's own sessions. Ending the current session this way is the same as signing out.
       x-required-permission: self
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -497,6 +500,7 @@ paths:
       tags: [Self]
       operationId: getRecoveryCodeStatus
       summary: Count my usable recovery codes
+      description: The number of unused recovery codes; a warning is shown at two or fewer (DG-2.6). The codes themselves are never shown again.
       x-required-permission: self
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -555,6 +559,7 @@ paths:
       tags: [Administrators]
       operationId: listAdminUsers
       summary: List administrators
+      description: Every administrator record (invited, active and disabled), without secrets. Disabled records are kept; an email is never reused (TD-7).
       x-required-permission: admin_users:read
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -830,6 +835,7 @@ paths:
       tags: [Administrators]
       operationId: revokeAdminUserSessions
       summary: End another administrator's sessions
+      description: Revokes every session of the target administrator. Needs a fresh-MFA window and a reason (G8-37); recorded as `admin.sessions_revoke`.
       x-required-permission: admin_users:manage
       x-step-up-required: true
       parameters:
