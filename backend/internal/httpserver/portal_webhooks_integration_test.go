@@ -13,6 +13,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/messaging"
@@ -57,7 +58,7 @@ func TestIntegrationPortalWebhooks(t *testing.T) {
 	auditLog := audit.NewService(db)
 	router := func(hooks *webhook.Service) http.Handler {
 		deps, _ := testDeps(true)
-		deps.Portal = &PortalDeps{Messages: msgs, Blasts: msgs, Auth: accounts, APIKeys: apikey.NewService(db), Audit: auditLog,
+		deps.Portal = &PortalDeps{Billing: billing.NewService(db), Messages: msgs, Blasts: msgs, Auth: accounts, APIKeys: apikey.NewService(db), Audit: auditLog,
 			SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db), Webhooks: hooks}
 		return NewRouter(deps)
 	}

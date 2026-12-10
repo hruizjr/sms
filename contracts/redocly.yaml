@@ -6,11 +6,11 @@ apis:
   portal-api-v1:
     root: openapi/portal-api-v1.yaml
     rules:
-      # /portal/v1/session and /portal/v1/usage are singleton resources (the caller's own session; the
-      # organization's usage summary).
+      # /portal/v1/session, /portal/v1/usage and /portal/v1/billing are singleton resources (the caller's own
+      # session; the organization's usage summary; the organization's balance, rate and ledger).
       path-segment-plural:
         severity: error
-        exceptions: [v1, portal, session, usage]
+        exceptions: [v1, portal, session, usage, billing]
   status-callbacks-v1:
     root: openapi/status-callbacks-v1.yaml
     rules:

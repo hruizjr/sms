@@ -16,6 +16,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/config"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
@@ -81,7 +82,7 @@ func (e securityEnv) routerWith(t *testing.T, limiter *signinlimit.Limiter, auth
 	deps, _ := testDeps(true)
 	deps.TrustedProxies = trusted
 	deps.PublicAPI = &PublicAPIDeps{Messages: e.msgs, Blasts: e.msgs, Auth: e.keys, RateLimiter: ratelimit.New(e.db)}
-	deps.Portal = &PortalDeps{Messages: e.msgs, Blasts: e.msgs, Auth: auth, APIKeys: e.keys, Audit: audit.NewService(e.db), SignInLimiter: limiter, RateLimiter: ratelimit.New(e.db), Usage: usage.NewService(e.db), Now: now}
+	deps.Portal = &PortalDeps{Billing: billing.NewService(e.db), Messages: e.msgs, Blasts: e.msgs, Auth: auth, APIKeys: e.keys, Audit: audit.NewService(e.db), SignInLimiter: limiter, RateLimiter: ratelimit.New(e.db), Usage: usage.NewService(e.db), Now: now}
 	return NewRouter(deps)
 }
 

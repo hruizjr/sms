@@ -133,6 +133,8 @@ func (a *messagesAPI) CreateMessage(w http.ResponseWriter, r *http.Request, para
 			a.metrics.ObserveQuotaRefusal(string(usage.ChannelAPI))
 		}
 		quotaExceeded(w, r, writePublicQuotaProblem, err, "account")
+	case isCreditRefusal(err):
+		creditRefused(w, r, publicProblem, err)
 	case errors.Is(err, usage.ErrBusy):
 		limitsBusy(w, r, publicProblem)
 	case errors.Is(err, messaging.ErrIdempotencyKeyReused):

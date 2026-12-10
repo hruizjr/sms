@@ -97,7 +97,10 @@ func toPortalAuditEvent(e audit.Entry) portalapi.AuditEvent {
 	}
 	d := e.Details
 	out.Details = portalapi.AuditDetails{ApiKeyName: optionalString(d.APIKeyName), Via: optionalString(d.Via), SenderId: optionalString(d.SenderID),
-		PhoneNumberMasked: optionalString(d.PhoneNumberMasked), WebhookHost: optionalString(d.WebhookHost), WebhookEnabled: d.WebhookEnabled}
+		PhoneNumberMasked: optionalString(d.PhoneNumberMasked), WebhookHost: optionalString(d.WebhookHost), WebhookEnabled: d.WebhookEnabled,
+		BillingRate: optionalString(d.BillingRate), PreviousBillingRate: optionalString(d.PreviousBillingRate),
+		BillingAmount: optionalString(d.BillingAmount), BillingReference: optionalString(d.BillingReference),
+		BillingReason: optionalString(d.BillingReason)}
 	if d.OptOutCount > 0 {
 		count := d.OptOutCount
 		out.Details.OptOutCount = &count

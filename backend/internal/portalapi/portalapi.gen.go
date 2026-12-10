@@ -56,6 +56,9 @@ const (
 	AuditActionApiKeyList                  AuditAction = "api_key.list"
 	AuditActionApiKeyRevoke                AuditAction = "api_key.revoke"
 	AuditActionAuditLogList                AuditAction = "audit_log.list"
+	AuditActionBillingAdjust               AuditAction = "billing.adjust"
+	AuditActionBillingRateSet              AuditAction = "billing.rate_set"
+	AuditActionBillingTopUp                AuditAction = "billing.top_up"
 	AuditActionOptOutAdd                   AuditAction = "opt_out.add"
 	AuditActionOptOutRemove                AuditAction = "opt_out.remove"
 	AuditActionPortalAccountLocked         AuditAction = "portal.account_locked"
@@ -84,6 +87,12 @@ func (e AuditAction) Valid() bool {
 	case AuditActionApiKeyRevoke:
 		return true
 	case AuditActionAuditLogList:
+		return true
+	case AuditActionBillingAdjust:
+		return true
+	case AuditActionBillingRateSet:
+		return true
+	case AuditActionBillingTopUp:
 		return true
 	case AuditActionOptOutAdd:
 		return true
@@ -212,6 +221,48 @@ func (e AuditPartyType) Valid() bool {
 	}
 }
 
+// Defines values for BillingEntryType.
+const (
+	Adjustment  BillingEntryType = "adjustment"
+	Charge      BillingEntryType = "charge"
+	Release     BillingEntryType = "release"
+	Reservation BillingEntryType = "reservation"
+	TopUp       BillingEntryType = "top_up"
+)
+
+// Valid indicates whether the value is a known member of the BillingEntryType enum.
+func (e BillingEntryType) Valid() bool {
+	switch e {
+	case Adjustment:
+		return true
+	case Charge:
+		return true
+	case Release:
+		return true
+	case Reservation:
+		return true
+	case TopUp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BillingSummaryCurrency.
+const (
+	BillingSummaryCurrencyPHP BillingSummaryCurrency = "PHP"
+)
+
+// Valid indicates whether the value is a known member of the BillingSummaryCurrency enum.
+func (e BillingSummaryCurrency) Valid() bool {
+	switch e {
+	case BillingSummaryCurrencyPHP:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BlastChannel.
 const (
 	BlastChannelApi    BlastChannel = "api"
@@ -260,6 +311,21 @@ func (e BlastSummaryChannel) Valid() bool {
 	case BlastSummaryChannelApi:
 		return true
 	case BlastSummaryChannelPortal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CostEstimateCurrency.
+const (
+	CostEstimateCurrencyPHP CostEstimateCurrency = "PHP"
+)
+
+// Valid indicates whether the value is a known member of the CostEstimateCurrency enum.
+func (e CostEstimateCurrency) Valid() bool {
+	switch e {
+	case CostEstimateCurrencyPHP:
 		return true
 	default:
 		return false
@@ -360,6 +426,7 @@ func (e OptOutAddedVia) Valid() bool {
 const (
 	PermissionApiKeysManage  Permission = "api_keys:manage"
 	PermissionAuditLogRead   Permission = "audit_log:read"
+	PermissionBillingRead    Permission = "billing:read"
 	PermissionMessagesRead   Permission = "messages:read"
 	PermissionMessagesSend   Permission = "messages:send"
 	PermissionOptOutsRemove  Permission = "opt_outs:remove"
@@ -373,6 +440,8 @@ func (e Permission) Valid() bool {
 	case PermissionApiKeysManage:
 		return true
 	case PermissionAuditLogRead:
+		return true
+	case PermissionBillingRead:
 		return true
 	case PermissionMessagesRead:
 		return true
@@ -599,7 +668,10 @@ type ApiKeyScope string
 // `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number);
 // `webhook_endpoint.create`, `webhook_endpoint.update`, `webhook_endpoint.delete` and
 // `webhook_endpoint.rotate_secret` (an owner changed a status callback endpoint; the target is the
-// endpoint and `details.webhook_host` its host).
+// endpoint and `details.webhook_host` its host); and, performed by the platform's administration
+// tool, `billing.rate_set` (a new rate; `details.billing_rate` and `details.previous_billing_rate`),
+// `billing.top_up` (`details.billing_amount` and `details.billing_reference`) and `billing.adjust`
+// (`details.billing_amount`, which may be negative, and `details.billing_reason`).
 type AuditAction string
 
 // AuditDetails Structured, non-secret details. Only the fields that apply are present.
@@ -607,6 +679,26 @@ type AuditDetails struct {
 	// ApiKeyName The name of the API key that was created or revoked.
 	ApiKeyName   *string        `json:"api_key_name,omitempty"`
 	ApiKeyScopes *[]ApiKeyScope `json:"api_key_scopes,omitempty"`
+
+	// BillingAmount An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+	// number. Display it as received; do not calculate with it.
+	//
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	BillingAmount *MoneyAmount `json:"billing_amount,omitempty"`
+
+	// BillingRate An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+	// number. Display it as received; do not calculate with it.
+	//
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	BillingRate *MoneyAmount `json:"billing_rate,omitempty"`
+
+	// BillingReason Why the balance was adjusted (`billing.adjust` only).
+	BillingReason *string `json:"billing_reason,omitempty"`
+
+	// BillingReference The top-up's reference (`billing.top_up` only).
+	BillingReference *string `json:"billing_reference,omitempty"`
 
 	// DedupIntervalSeconds Set on a refused request: further refusals of the same user and action within the same
 	// interval of this many seconds are not recorded again.
@@ -620,6 +712,13 @@ type AuditDetails struct {
 
 	// PhoneNumberMasked The number added or removed, masked (for example `+63917****567`), when it was one number.
 	PhoneNumberMasked *string `json:"phone_number_masked,omitempty"`
+
+	// PreviousBillingRate An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+	// number. Display it as received; do not calculate with it.
+	//
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	PreviousBillingRate *MoneyAmount `json:"previous_billing_rate,omitempty"`
 
 	// PreviousQuota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
 	PreviousQuota *AuditQuota `json:"previous_quota,omitempty"`
@@ -684,7 +783,10 @@ type AuditEvent struct {
 	// `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number);
 	// `webhook_endpoint.create`, `webhook_endpoint.update`, `webhook_endpoint.delete` and
 	// `webhook_endpoint.rotate_secret` (an owner changed a status callback endpoint; the target is the
-	// endpoint and `details.webhook_host` its host).
+	// endpoint and `details.webhook_host` its host); and, performed by the platform's administration
+	// tool, `billing.rate_set` (a new rate; `details.billing_rate` and `details.previous_billing_rate`),
+	// `billing.top_up` (`details.billing_amount` and `details.billing_reference`) and `billing.adjust`
+	// (`details.billing_amount`, which may be negative, and `details.billing_reason`).
 	Action AuditAction `json:"action"`
 
 	// Actor The actor or target of an event.
@@ -771,6 +873,97 @@ type AuditRatePolicy struct {
 	RequestsPerSecond int  `json:"requests_per_second"`
 }
 
+// BillingEntry defines model for BillingEntry.
+type BillingEntry struct {
+	// Amount The entry's amount; only an `adjustment` can be negative.
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	Amount MoneyAmount `json:"amount"`
+
+	// AvailableAfter An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+	// number. Display it as received; do not calculate with it.
+	//
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	AvailableAfter MoneyAmount `json:"available_after"`
+
+	// BlastId The blast whose price was reserved at once, or `null`.
+	BlastId   *BlastId           `json:"blast_id"`
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// MessageId The message reserved, charged or released, or `null`.
+	MessageId *MessageId `json:"message_id"`
+
+	// Reason An adjustment's reason, or `null`.
+	Reason *string `json:"reason"`
+
+	// Reference A top-up's reference, or `null`.
+	Reference *string `json:"reference"`
+
+	// ReservedAfter An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+	// number. Display it as received; do not calculate with it.
+	//
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	ReservedAfter MoneyAmount `json:"reserved_after"`
+
+	// Type `top_up` (credit added; `reference`), `adjustment` (a correction by the platform, positive or negative;
+	// `reason`), `reservation` (a message's or blast's price set aside at acceptance), `charge` (a message paid
+	// for when the provider accepted it) and `release` (a reservation returned because the message ended
+	// before provider acceptance).
+	Type BillingEntryType `json:"type"`
+}
+
+// BillingEntryList defines model for BillingEntryList.
+type BillingEntryList struct {
+	Data []BillingEntry `json:"data"`
+
+	// NextCursor Cursor for the next page, or `null` when there are no more items.
+	NextCursor *string `json:"next_cursor"`
+}
+
+// BillingEntryType `top_up` (credit added; `reference`), `adjustment` (a correction by the platform, positive or negative;
+// `reason`), `reservation` (a message's or blast's price set aside at acceptance), `charge` (a message paid
+// for when the provider accepted it) and `release` (a reservation returned because the message ended
+// before provider acceptance).
+type BillingEntryType string
+
+// BillingRate defines model for BillingRate.
+type BillingRate struct {
+	// PerSegment An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+	// number. Display it as received; do not calculate with it.
+	//
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	PerSegment MoneyAmount `json:"per_segment"`
+
+	// Since When this rate took effect (for messages accepted from then on).
+	Since time.Time `json:"since"`
+}
+
+// BillingSummary defines model for BillingSummary.
+type BillingSummary struct {
+	// AvailableBalance An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+	// number. Display it as received; do not calculate with it.
+	//
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	AvailableBalance MoneyAmount            `json:"available_balance"`
+	Currency         BillingSummaryCurrency `json:"currency"`
+
+	// Rate The current rate, or `null` when none is configured (the organization cannot send).
+	Rate *BillingRate `json:"rate"`
+
+	// ReservedBalance Reserved for accepted messages that are not yet charged or released.
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	ReservedBalance MoneyAmount `json:"reserved_balance"`
+}
+
+// BillingSummaryCurrency defines model for BillingSummary.Currency.
+type BillingSummaryCurrency string
+
 // Blast A blast with its counts per status (one item per status, adding up to `recipient_count`).
 type Blast struct {
 	AcceptedAt time.Time `json:"accepted_at"`
@@ -831,6 +1024,10 @@ type BlastList struct {
 // BlastPreview defines model for BlastPreview.
 type BlastPreview struct {
 	Characters int `json:"characters"`
+
+	// Cost What sending would cost now, computed by the server with the current rate and the shared segmentation
+	// function. Nothing is reserved: the price is fixed at acceptance, and the balance can change meanwhile.
+	Cost CostEstimate `json:"cost"`
 
 	// DuplicateCount Valid entries that repeat an earlier recipient (sent once).
 	DuplicateCount int `json:"duplicate_count"`
@@ -927,6 +1124,33 @@ type BlastSummary struct {
 
 // BlastSummaryChannel Submitted through the public API or the portal.
 type BlastSummaryChannel string
+
+// CostEstimate What sending would cost now, computed by the server with the current rate and the shared segmentation
+// function. Nothing is reserved: the price is fixed at acceptance, and the balance can change meanwhile.
+type CostEstimate struct {
+	// AvailableBalance An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+	// number. Display it as received; do not calculate with it.
+	//
+	//
+	// Examples: 12.3550, 0.3500, -5.0000
+	AvailableBalance MoneyAmount          `json:"available_balance"`
+	Currency         CostEstimateCurrency `json:"currency"`
+
+	// EstimatedCost Rate × segments (× recipients for a blast), or `null` without a rate.
+	EstimatedCost *MoneyAmount `json:"estimated_cost"`
+
+	// RateConfigured False when the organization has no rate; sending would be refused (`402 rate-not-configured`).
+	RateConfigured bool `json:"rate_configured"`
+
+	// RatePerSegment The current rate per segment, or `null` without a rate.
+	RatePerSegment *MoneyAmount `json:"rate_per_segment"`
+
+	// Sufficient True when a rate is configured and the available balance covers the estimated cost now.
+	Sufficient bool `json:"sufficient"`
+}
+
+// CostEstimateCurrency defines model for CostEstimate.Currency.
+type CostEstimateCurrency string
 
 // Encoding Encoding chosen by the platform from the message text.
 type Encoding string
@@ -1046,6 +1270,10 @@ type MessageEstimate struct {
 	// Characters Number of characters (Unicode code points) in the text.
 	Characters int `json:"characters"`
 
+	// Cost What sending would cost now, computed by the server with the current rate and the shared segmentation
+	// function. Nothing is reserved: the price is fixed at acceptance, and the balance can change meanwhile.
+	Cost CostEstimate `json:"cost"`
+
 	// Encoding Encoding chosen by the platform from the message text.
 	Encoding Encoding `json:"encoding"`
 
@@ -1079,6 +1307,12 @@ type MessageList struct {
 
 // MessageStatus Customer-visible status; the same values and meanings as the public API `MessageStatus`.
 type MessageStatus string
+
+// MoneyAmount An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+// number. Display it as received; do not calculate with it.
+//
+// Examples: 12.3550, 0.3500, -5.0000
+type MoneyAmount = string
 
 // OptOut defines model for OptOut.
 type OptOut struct {
@@ -1159,7 +1393,8 @@ type Problem struct {
 type QuotaValue = int64
 
 // Role Client portal role (MVP-03). `owner` and `sender` may read and send messages; `viewer` may only
-// read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log. User
+// read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log and the billing
+// page (`billing:read`). User
 // management is not part of this version.
 type Role string
 
@@ -1192,7 +1427,8 @@ type Session struct {
 		Email string `json:"email"`
 
 		// Role Client portal role (MVP-03). `owner` and `sender` may read and send messages; `viewer` may only
-		// read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log. User
+		// read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log and the billing
+		// page (`billing:read`). User
 		// management is not part of this version.
 		Role Role `json:"role"`
 	} `json:"user"`
@@ -1438,6 +1674,9 @@ type Forbidden = Problem
 // IdempotencyRequestInProgress RFC 9457 problem details; `detail` never contains internal error text.
 type IdempotencyRequestInProgress = Problem
 
+// InsufficientCredit RFC 9457 problem details; `detail` never contains internal error text.
+type InsufficientCredit = Problem
+
 // InternalError RFC 9457 problem details; `detail` never contains internal error text.
 type InternalError = Problem
 
@@ -1522,6 +1761,24 @@ type ListAuditEventsParams struct {
 
 	// OccurredBefore Only events before this time (RFC 3339); must be later than `occurred_from`.
 	OccurredBefore *time.Time `form:"occurred_before,omitempty" json:"occurred_before,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// GetBillingParams defines parameters for GetBilling.
+type GetBillingParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// ListBillingEntriesParams defines parameters for ListBillingEntries.
+type ListBillingEntriesParams struct {
+	// Limit Maximum number of items to return.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`, used with the same filters.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// XRequestID Optional correlation identifier, handled exactly as in the public API.
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
@@ -1820,6 +2077,12 @@ type ServerInterface interface {
 	// ListAuditEvents List security audit events
 	// (GET /portal/v1/audit-events)
 	ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams)
+	// GetBilling Read the organization's balance and rate
+	// (GET /portal/v1/billing)
+	GetBilling(w http.ResponseWriter, r *http.Request, params GetBillingParams)
+	// ListBillingEntries List the organization's ledger entries
+	// (GET /portal/v1/billing/entries)
+	ListBillingEntries(w http.ResponseWriter, r *http.Request, params ListBillingEntriesParams)
 	// PreviewBlast Check a blast before sending it (the review step)
 	// (POST /portal/v1/blast-previews)
 	PreviewBlast(w http.ResponseWriter, r *http.Request, params PreviewBlastParams)
@@ -1922,6 +2185,18 @@ func (_ Unimplemented) RevokeApiKey(w http.ResponseWriter, r *http.Request, apiK
 // ListAuditEvents List security audit events
 // (GET /portal/v1/audit-events)
 func (_ Unimplemented) ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetBilling Read the organization's balance and rate
+// (GET /portal/v1/billing)
+func (_ Unimplemented) GetBilling(w http.ResponseWriter, r *http.Request, params GetBillingParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListBillingEntries List the organization's ledger entries
+// (GET /portal/v1/billing/entries)
+func (_ Unimplemented) ListBillingEntries(w http.ResponseWriter, r *http.Request, params ListBillingEntriesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2372,6 +2647,114 @@ func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAuditEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBilling operation middleware
+func (siw *ServerInterfaceWrapper) GetBilling(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBillingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBilling(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBillingEntries operation middleware
+func (siw *ServerInterfaceWrapper) ListBillingEntries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBillingEntriesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBillingEntries(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4135,6 +4518,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/portal/v1/usage", wrapper.GetUsage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/billing", wrapper.GetBilling)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/billing/entries", wrapper.ListBillingEntries)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/portal/v1/audit-events", wrapper.ListAuditEvents)

@@ -16,6 +16,8 @@ package billing
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -324,6 +326,30 @@ func (s *Service) Summary(ctx context.Context, tenantID tenancy.ID) (Summary, er
 type Cursor struct {
 	CreatedAt time.Time
 	ID        [16]byte
+}
+
+// ErrInvalidCursor reports a cursor that ParseCursor cannot read.
+var ErrInvalidCursor = errors.New("invalid cursor")
+
+// String is the cursor's opaque form for an API (base64url of the entry's time and ID).
+func (c Cursor) String() string {
+	b := make([]byte, 0, 8+16)
+	b = binary.BigEndian.AppendUint64(b, uint64(c.CreatedAt.UnixMicro())) //nolint:gosec // G115: a time after 1970
+	b = append(b, c.ID[:]...)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// ParseCursor reads a cursor written by Cursor.String.
+func ParseCursor(s string) (Cursor, error) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil || len(b) != 8+16 {
+		return Cursor{}, ErrInvalidCursor
+	}
+	micros := int64(binary.BigEndian.Uint64(b[:8])) //nolint:gosec // G115: written by String
+	if micros <= 0 {
+		return Cursor{}, ErrInvalidCursor
+	}
+	return Cursor{CreatedAt: time.UnixMicro(micros).UTC(), ID: [16]byte(b[8:])}, nil
 }
 
 // Entries returns up to limit ledger entries older than after (nil: the newest), newest first, and whether more

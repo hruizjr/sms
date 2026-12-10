@@ -20,6 +20,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/config"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/httpserver"
@@ -220,6 +221,7 @@ func run() error {
 			Blasts:        messages,
 			OptOuts:       optOuts,
 			Webhooks:      webhooks,
+			Billing:       billing.NewService(db),
 			Metrics:       metrics,
 		},
 	})

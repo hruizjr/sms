@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7; opt-out lists implemented in Phase 4 Group 11; status callbacks implemented in Phase 4 Group 12 (§6) (billing and credit enforcement **not implemented**; `402 insufficient-credit` reserved, §5); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-12-10 |
+| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7; opt-out lists implemented in Phase 4 Group 11; status callbacks implemented in Phase 4 Group 12 (§6); prepaid credits enforced in Phase 4 Group 13 (`402 insufficient-credit` and `402 rate-not-configured`, §5); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-12-10 |
 
 The machine-readable source of truth is [`public-api-v1.yaml`](public-api-v1.yaml) (OpenAPI 3.1,
 ADR-0015). This guide explains the semantics behind it for reviewers and future implementers. The
@@ -143,7 +143,8 @@ decided (D-145).
 | `idempotency-key-missing` | 400 | `Idempotency-Key` header missing |
 | `idempotency-key-invalid` | 400 | `Idempotency-Key` value malformed |
 | `unauthenticated` | 401 | Missing, malformed, unknown, revoked, or expired API key |
-| `insufficient-credit` | 402 | **Reserved, not currently returned** — billing and credit enforcement are not implemented. Once implemented: not enough available credit to accept the message (D-146). Not the usage-quota response, which is `quota-exceeded` (`429`, implemented); see below |
+| `insufficient-credit` | 402 | `POST /v1/messages` and `POST /v1/blasts`: the price of the message, or of the whole blast, is more than the account's available prepaid balance; nothing was stored and the idempotency key was not recorded (Phase 4 Group 13, G13-5; D-146, D-094c). Not the usage-quota response, which is `quota-exceeded` (`429`); see below |
+| `rate-not-configured` | 402 | `POST /v1/messages` and `POST /v1/blasts`: the account has no rate, so it cannot send; nothing was stored (G13-3) |
 | `forbidden` | 403 | Key lacks the required permission, or the account may not use the operation |
 | `idempotency-request-in-progress` | 409 | Same key and identical body; the original is still being processed |
 | `payload-too-large` | 413 | Body exceeds the size limit |
@@ -154,7 +155,7 @@ decided (D-145).
 | `message-too-long` | 422 | Body needs more segments than product/provider policy allows (D-144) |
 | `recipient-opted-out` | 422 | The recipient (or, for a blast, every valid recipient) is on the organization's or the platform's opt-out list; nothing was stored (Phase 4 Group 11, G11-1, G11-2); see below |
 | `rate-limited` | 429 | The request-rate limit of the API key or the account was exceeded (which one is not said); `Retry-After` is the whole seconds until both would allow the request (Phase 4 Group 7, G7-4) |
-| `quota-exceeded` | 429 | `POST /v1/messages` and `POST /v1/blasts` only: accepting the message, or **all** of the blast's messages, would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored. The `reason` member says why: `quota_exhausted` (`Retry-After` until every exceeded quota's period has reset), `message_exceeds_quota` (the message alone exceeds a quota; no `Retry-After`) or `blast_exceeds_quota` (the blast alone exceeds a quota; no `Retry-After`) (G7-10, G7-20, G10-4). Not `402`, which remains reserved for insufficient credit |
+| `quota-exceeded` | 429 | `POST /v1/messages` and `POST /v1/blasts` only: accepting the message, or **all** of the blast's messages, would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored. The `reason` member says why: `quota_exhausted` (`Retry-After` until every exceeded quota's period has reset), `message_exceeds_quota` (the message alone exceeds a quota; no `Retry-After`) or `blast_exceeds_quota` (the blast alone exceeds a quota; no `Retry-After`) (G7-10, G7-20, G10-4). Never `402`, which is about prepaid credit |
 
 **Opt-out lists (Phase 4 Group 11, decision log §29).** Every outbound message is checked against two lists: the
 organization's own list (maintained with `POST /v1/opt-outs`, readable with `GET /v1/opt-outs`, and in the client portal)
@@ -168,11 +169,17 @@ and a platform-wide list, which is never exposed. The check happens twice:
 
 This supersedes the "reserved, not currently returned" wording of decision log §25.9 (G8-80, G8-81).
 
-**Billing and credit enforcement (not implemented).** No credit is checked, reserved or charged, so
-`402 insufficient-credit` is **reserved and not currently returned**. Its meaning once credit enforcement exists is
-owner-approved (D-146; not recorded for idempotency, D-094c). It is a different control from usage quotas:
-`429 quota-exceeded` **is implemented** (Phase 4 Group 7) and refuses a message that would exceed a configured
-message or segment quota. A quota refusal never uses `402`, and a quota says nothing about credit.
+**Prepaid credits (Phase 4 Group 13, decision log §31).** Each account has a rate per segment and a prepaid balance in
+Philippine pesos, stored as whole numbers of ₱0.0001 and written in the APIs as strings with exactly 4 decimals. At
+acceptance the price (rate × `segment_count`; for a blast, of every message at once) is **reserved**; it is **charged**
+when the message reaches provider acceptance and stays charged if the message is later `undelivered` or `unknown`; it
+is **released** when the message ends `rejected` or `failed` before provider acceptance; it **stays reserved** while
+`submission_uncertain` (its final treatment is D-096, still open). There are no automatic refunds. A message or blast
+the available balance cannot cover is refused whole with `402 insufficient-credit`, and an account without a rate
+receives `402 rate-not-configured`; neither is recorded for idempotency (D-094c). It is a different control from usage
+quotas: quotas are checked first, and a quota refusal is always `429 quota-exceeded`, never `402`. The public API has no
+balance endpoint; owners see the balance, rate and ledger in the client portal. Pricing and billing rules are
+owner-approved, pending partner approval (G13-3, G13-4, G13-5).
 
 `404`, `405`, `500`, and `503` use `about:blank` (a `503` from rate-limit or usage contention carries
 `Retry-After: 1`). A message of another account always returns `404`.
@@ -228,11 +235,12 @@ acceptance of ADR-0018 and ADR-0021 in the [decision log](../../docs/engineering
 | ---- | ---------------------------------- |
 | Replay header name `Idempotent-Replayed` | Provisional; name marked "TBD" in [API idempotency §3.5](../../docs/architecture/api-idempotency.md#35-outcomes) and not part of the D-094 decisions |
 | D-145 final domain | Placeholder until decided |
-| D-096 billing treatment of `unknown` and other uncertain messages | **Open**, separate decision; not settled by ADR-0021; no prices in this contract |
+| D-096 billing treatment of `unknown` and other uncertain messages | **Open** for `submission_uncertain` (its reservation is kept, G13-4); `unknown` after provider acceptance stays charged with no automatic refund (G13-4, owner-approved, pending partner approval); no prices in this contract |
 | D-099 webhook behaviour | **Decided 2026-12-10** (Phase 4 Group 12, decision log §30; scope items pending partner ratification); described in `status-callbacks-v1.yaml`, not in this contract (§6) |
 | Maximum segments per message (D-144, D-105) | Product/provider policy; `422 message-too-long` when exceeded |
 | Sender ID format and length per network | `TODO(telco-confirm)` (telco checklist §9) |
-| D-095, D-097, D-098, ADR-0019 | Open; not modelled in this contract |
+| D-095, D-097, D-098 | Open; not modelled in this contract |
+| ADR-0019 | Proposed; option B (whole ₱0.0001 units) selected by the owner and implemented provisionally (G13-1); no amounts in this contract |
 
 ## 8. Validation
 

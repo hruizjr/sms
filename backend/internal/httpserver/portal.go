@@ -102,6 +102,8 @@ type PortalDeps struct {
 	// Webhooks manages the organization's status callback endpoints (Phase 4 Group 12). Without it, the
 	// callback endpoint routes answer 404.
 	Webhooks WebhookService
+	// Billing reads the organization's prepaid credit: the Billing page and the cost estimates (Phase 4 Group 13).
+	Billing PortalBillingService
 	// Metrics counts limit refusals (optional).
 	Metrics LimitMetrics
 	// Now is the clock of the deduplication intervals of refusals recorded by the HTTP layer; nil
@@ -122,7 +124,7 @@ func portalPrincipalFrom(ctx context.Context) portal.Principal {
 // taken from the session only.
 func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 	if deps.Auth == nil || deps.Messages == nil || deps.APIKeys == nil || deps.Audit == nil || deps.SignInLimiter == nil ||
-		deps.RateLimiter == nil || deps.Usage == nil || deps.Blasts == nil {
+		deps.RateLimiter == nil || deps.Usage == nil || deps.Blasts == nil || deps.Billing == nil {
 		panic("httpserver: every PortalDeps service is required") // programmer error at startup
 	}
 	now := deps.Now
@@ -131,7 +133,7 @@ func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 	}
 	api := &portalAPI{
 		auth: deps.Auth, svc: deps.Messages, keys: deps.APIKeys, audit: deps.Audit, limiter: deps.SignInLimiter,
-		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, optOuts: deps.OptOuts, webhooks: deps.Webhooks, metrics: deps.Metrics, now: now, logger: logger,
+		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, optOuts: deps.OptOuts, webhooks: deps.Webhooks, billing: deps.Billing, metrics: deps.Metrics, now: now, logger: logger,
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(api.requireSession)
@@ -153,6 +155,7 @@ type portalAPI struct {
 	blasts   PortalBlastService
 	optOuts  OptOutService
 	webhooks WebhookService
+	billing  PortalBillingService
 	metrics  LimitMetrics
 	now      func() time.Time
 	logger   *slog.Logger
@@ -417,7 +420,8 @@ func (a *portalAPI) ListSenderIds(w http.ResponseWriter, r *http.Request, _ port
 // EstimateMessage implements POST /portal/v1/message-estimates with the one shared segmentation
 // function (messaging.Segment).
 func (a *portalAPI) EstimateMessage(w http.ResponseWriter, r *http.Request, _ portalapi.EstimateMessageParams) {
-	if _, ok := a.require(w, r, portal.PermissionMessagesSend); !ok {
+	p, ok := a.require(w, r, portal.PermissionMessagesSend)
+	if !ok {
 		return
 	}
 	raw, ok := readJSONBody(w, r, maxMessageRequestBytes)
@@ -446,6 +450,12 @@ func (a *portalAPI) EstimateMessage(w http.ResponseWriter, r *http.Request, _ po
 		seg := messaging.Segment(body)
 		est.Encoding, est.SegmentCount = portalapi.Encoding(seg.Encoding), seg.Segments
 	}
+	cost, err := a.costEstimate(r.Context(), p.TenantID, int64(est.SegmentCount))
+	if err != nil {
+		a.serverError(w, r, "estimate message cost", err)
+		return
+	}
+	est.Cost = cost
 	writeJSON(w, http.StatusOK, est)
 }
 
@@ -512,6 +522,8 @@ func (a *portalAPI) CreateMessage(w http.ResponseWriter, r *http.Request, params
 			a.metrics.ObserveQuotaRefusal(string(usage.ChannelPortal))
 		}
 		quotaExceeded(w, r, writePortalQuotaProblem, err, "organization")
+	case isCreditRefusal(err):
+		creditRefused(w, r, portalProblem, err)
 	case errors.Is(err, usage.ErrBusy):
 		limitsBusy(w, r, portalProblem)
 	case errors.Is(err, messaging.ErrIdempotencyKeyReused):
