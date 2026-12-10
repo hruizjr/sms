@@ -162,8 +162,12 @@ them relative to Group 8):**
    the adapter behind the provider interface, the simulator mimicking M360's documented SMS API, the token-protected
    delivery-report endpoint, DLR 8 shown as `delivered`, the 10-segment limit. Sender ID limits (11 characters,
    M360 provisioning) belong to the sender ID lifecycle (Group 8).
-2. **SMS blasts:** blast records, recipient-file upload and batch API submission, validation, review and confirmation,
-   asynchronous creation of one message per recipient, progress, per-blast report and CSV export.
+2. **SMS blasts — authorized 2026-12-09 as Group 10**
+   ([decision log §28](../engineering/decision-log.md#28-phase-4-group-10--sms-blasts-2026-12-09)): blast records,
+   recipient-file upload and paste in the portal and `POST /v1/blasts` in the public API (at most 100,000 entries),
+   validation and duplicate removal, server-side review and confirmation, the whole-blast quota rule, asynchronous
+   creation of one ordinary message per recipient, progress, per-recipient statuses and the CSV report. Opt-out lists
+   are a separate group, required before production use of blasts (G10-5).
 3. **Status callbacks (webhooks)** to API clients: signed, retried, deduplicated (`AGENTS.md` §12).
 4. **Prepaid credits** (MVP-20; needs ADR-0019, D-080 and D-083 decided).
 5. **Fair sending and capacity:** throughput limit at M360's contracted rate, fair sharing between organizations,

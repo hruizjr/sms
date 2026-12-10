@@ -35,7 +35,9 @@ type MessageService interface {
 // the /v1 endpoints.
 type PublicAPIDeps struct {
 	Messages MessageService
-	Auth     Authenticator
+	// Blasts serves /v1/blasts. Without it, the blast routes answer 404.
+	Blasts BlastService
+	Auth   Authenticator
 	// RateLimiter enforces the request-rate limits per API key and organization. It is required.
 	RateLimiter RequestRateLimiter
 	// Metrics counts limit refusals (optional).
@@ -64,7 +66,7 @@ func mountMessagesAPI(r chi.Router, deps PublicAPIDeps, logger *slog.Logger) {
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(requireAPIKey(deps.Auth, logger), limitPublicAPI(deps.RateLimiter, deps.Metrics, logger))
-		publicapi.HandlerWithOptions(&messagesAPI{svc: deps.Messages, metrics: deps.Metrics, logger: logger}, publicapi.ChiServerOptions{
+		publicapi.HandlerWithOptions(&messagesAPI{svc: deps.Messages, blasts: deps.Blasts, metrics: deps.Metrics, logger: logger}, publicapi.ChiServerOptions{
 			BaseRouter:       r,
 			ErrorHandlerFunc: parameterErrorHandler,
 		})
@@ -74,6 +76,7 @@ func mountMessagesAPI(r chi.Router, deps PublicAPIDeps, logger *slog.Logger) {
 // messagesAPI implements the generated publicapi.ServerInterface.
 type messagesAPI struct {
 	svc     MessageService
+	blasts  BlastService
 	metrics LimitMetrics
 	logger  *slog.Logger
 }
@@ -246,7 +249,7 @@ func toPublicMessage(m messaging.Message) publicapi.Message {
 		SenderId:        m.SenderID,
 		Status:          publicapi.MessageStatus(status),
 		StatusCategory:  publicapi.StatusCategory(status.Category()),
-		Encoding:        publicapi.MessageEncoding(m.Encoding),
+		Encoding:        publicapi.Encoding(m.Encoding),
 		SegmentCount:    m.SegmentCount,
 		AcceptedAt:      m.AcceptedAt.UTC(),
 		StatusUpdatedAt: m.StatusUpdatedAt.UTC(),

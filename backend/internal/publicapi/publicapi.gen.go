@@ -16,14 +16,32 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for MessageEncoding.
+// Defines values for BlastStatus.
 const (
-	Gsm7 MessageEncoding = "gsm7"
-	Ucs2 MessageEncoding = "ucs2"
+	Completed  BlastStatus = "completed"
+	Processing BlastStatus = "processing"
 )
 
-// Valid indicates whether the value is a known member of the MessageEncoding enum.
-func (e MessageEncoding) Valid() bool {
+// Valid indicates whether the value is a known member of the BlastStatus enum.
+func (e BlastStatus) Valid() bool {
+	switch e {
+	case Completed:
+		return true
+	case Processing:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Encoding.
+const (
+	Gsm7 Encoding = "gsm7"
+	Ucs2 Encoding = "ucs2"
+)
+
+// Valid indicates whether the value is a known member of the Encoding enum.
+func (e Encoding) Valid() bool {
 	switch e {
 	case Gsm7:
 		return true
@@ -91,6 +109,250 @@ func (e StatusCategory) Valid() bool {
 	}
 }
 
+// Blast A blast with its counts per status. The message text is never returned.
+type Blast struct {
+	// AcceptedAt When the platform accepted the blast (UTC). Every message of the blast has this `accepted_at`.
+	AcceptedAt time.Time `json:"accepted_at"`
+
+	// ClientReference The `client_reference` sent at acceptance, or `null`.
+	ClientReference *ClientReference `json:"client_reference"`
+
+	// DuplicateCount Entries of the request that repeated an earlier recipient and were not sent again.
+	DuplicateCount int `json:"duplicate_count"`
+
+	// Encoding Encoding chosen by the platform from the message text.
+	Encoding Encoding `json:"encoding"`
+
+	// Id Opaque blast identifier assigned at acceptance. It never changes.
+	//
+	// Examples: blast_01JDX3P8Q4ZK9R2V6T0B7N5M1C
+	Id BlastId `json:"id"`
+
+	// MessagesCreated Messages created so far (from 0 to `recipient_count`).
+	MessagesCreated int `json:"messages_created"`
+
+	// RecipientCount Distinct recipients, so the number of messages of the blast.
+	RecipientCount int `json:"recipient_count"`
+
+	// SegmentCount Number of SMS segments of each message of the blast.
+	SegmentCount int `json:"segment_count"`
+
+	// SenderId The sender name or number shown to the recipient. Required in every request: there is no
+	// account-level default sender ID (owner decision D-147, 2026-11-25). It must exactly match a
+	// sender ID approved for your account. Allowed characters and length per network depend on network registration
+	// rules (TODO(telco-confirm): sender ID format and length per network); `maxLength` here is only
+	// a structural bound.
+	//
+	//
+	// Examples: EXAMPLECO
+	SenderId SenderId `json:"sender_id"`
+
+	// Status Progress of a blast. New values may be added.
+	//
+	// - `processing` — some messages are still waiting to be handed to the provider (status `accepted`),
+	//   including messages not created yet.
+	// - `completed` — no message is waiting any more: each was handed to the provider or was not sent (see
+	//   the counts). Delivery reports can still change the status of individual messages.
+	Status BlastStatus `json:"status"`
+
+	// StatusCounts Number of the blast's messages in each status, one item per status in `MessageStatus` order
+	// (including statuses with a count of 0). The counts add up to `recipient_count`: recipients
+	// whose message is not created yet count as `accepted`. New statuses may add items.
+	StatusCounts []BlastStatusCount `json:"status_counts"`
+}
+
+// BlastCreateRequest defines model for BlastCreateRequest.
+type BlastCreateRequest struct {
+	// Body Message text sent to every recipient, with the rules of `MessageCreateRequest.body` (encoding,
+	// segments, at most 1,600 characters, `422 message-too-long`).
+	Body string `json:"body"`
+
+	// ClientReference Your own reference for the message (for example an order or session identifier), returned
+	// unchanged in every representation of the message. It is **not** an idempotency key: it is not
+	// checked for uniqueness and does not prevent duplicates. It must not contain personal data,
+	// secrets, or message content.
+	//
+	//
+	// Examples: login-7f3a2c
+	ClientReference *ClientReference `json:"client_reference,omitempty"`
+
+	// Recipients The recipients, from 1 to 100,000 entries (owner decision G10-3), each an E.164 phone number that
+	// the platform serves. Repeated numbers are allowed and receive the message once.
+	Recipients []PhoneNumber `json:"recipients"`
+
+	// SenderId The sender name or number shown to the recipient. Required in every request: there is no
+	// account-level default sender ID (owner decision D-147, 2026-11-25). It must exactly match a
+	// sender ID approved for your account. Allowed characters and length per network depend on network registration
+	// rules (TODO(telco-confirm): sender ID format and length per network); `maxLength` here is only
+	// a structural bound.
+	//
+	//
+	// Examples: EXAMPLECO
+	SenderId SenderId `json:"sender_id"`
+}
+
+// BlastId Opaque blast identifier assigned at acceptance. It never changes.
+//
+// Examples: blast_01JDX3P8Q4ZK9R2V6T0B7N5M1C
+type BlastId = string
+
+// BlastList defines model for BlastList.
+type BlastList struct {
+	Data []BlastSummary `json:"data"`
+
+	// NextCursor Cursor for the next page, or `null` when there are no more items.
+	NextCursor *string `json:"next_cursor"`
+}
+
+// BlastRecipient One distinct recipient of a blast and the current status of its message.
+type BlastRecipient struct {
+	// MessageId The recipient's message, or `null` until it is created.
+	MessageId *MessageId `json:"message_id"`
+
+	// Position Place among the blast's distinct recipients, in request order, from 1.
+	Position int `json:"position"`
+
+	// Status Customer-visible message status. Owner-approved set (D-099, 2026-11-25), extensible: new values
+	// may be added (see Compatibility). ADR-0021 (status model) was accepted on 2026-11-25, limited
+	// to these eight statuses and the initial reason codes; it does not settle the billing treatment
+	// of uncertain messages (D-096) or webhook behaviour (D-099), which remain open. The meaning of
+	// each value,
+	// and how it maps to the platform's internal lifecycle, is documented in
+	// `contracts/openapi/README.md`.
+	//
+	// - `accepted` — accepted by the platform; not yet acknowledged by any provider.
+	// - `provider_accepted` — the platform's immediate upstream SMS provider acknowledged and accepted
+	//   the message. This does **not** necessarily mean that the recipient's mobile network has
+	//   accepted it, and it is not a delivery report.
+	// - `submission_uncertain` — handed to the provider but the provider's answer was not received
+	//   (for example a timeout). The message **may already be delivered**. It is not resent
+	//   automatically; do not resend it yourself unless a duplicate SMS is acceptable.
+	// - `delivered` — provider-reported delivery outcome: the provider reported delivery to the
+	//   handset. This is the provider's report, not an independently verified fact.
+	// - `undelivered` — provider-reported delivery outcome: the provider reported a final
+	//   non-delivery (including expiry). This is the provider's report, not an independently
+	//   verified fact.
+	// - `unknown` — the provider accepted the message but no final report arrived within the
+	//   reporting window. **Not** proof of non-delivery; a late report can still change it.
+	// - `rejected` — not sent because the platform or the provider refused it (see `status_reason`).
+	// - `failed` — not sent because hand-off to the provider failed permanently or could not be
+	//   completed in time (see `status_reason`).
+	Status MessageStatus `json:"status"`
+
+	// StatusCategory Coarse grouping of `status`, stable even if new status values are added:
+	//
+	// - `in_progress` — the platform is still working on the message (`accepted`, `provider_accepted`).
+	// - `uncertain` — the outcome is not known and may still change (`submission_uncertain`, `unknown`).
+	// - `final` — a final outcome (`delivered`, `undelivered`, `rejected`, `failed`). A final status
+	//   is not replaced by in-progress information. Provider-reported finals (`delivered`,
+	//   `undelivered`) are the provider's report, not an independently verified fact.
+	StatusCategory StatusCategory `json:"status_category"`
+	StatusReason   *StatusReason  `json:"status_reason"`
+
+	// StatusUpdatedAt When the message's `status` last changed (UTC), or `null` until the message is created.
+	StatusUpdatedAt *time.Time `json:"status_updated_at"`
+
+	// To E.164 phone number, `+` followed by the country code and number, no spaces or punctuation.
+	//
+	// Examples: +639000000001
+	To PhoneNumber `json:"to"`
+}
+
+// BlastRecipientList defines model for BlastRecipientList.
+type BlastRecipientList struct {
+	Data []BlastRecipient `json:"data"`
+
+	// NextCursor Cursor for the next page, or `null` when there are no more items.
+	NextCursor *string `json:"next_cursor"`
+}
+
+// BlastStatus Progress of a blast. New values may be added.
+//
+//   - `processing` — some messages are still waiting to be handed to the provider (status `accepted`),
+//     including messages not created yet.
+//   - `completed` — no message is waiting any more: each was handed to the provider or was not sent (see
+//     the counts). Delivery reports can still change the status of individual messages.
+type BlastStatus string
+
+// BlastStatusCount The number of the blast's messages currently in one status (see `MessageStatus`).
+type BlastStatusCount struct {
+	Count int `json:"count"`
+
+	// Status Customer-visible message status. Owner-approved set (D-099, 2026-11-25), extensible: new values
+	// may be added (see Compatibility). ADR-0021 (status model) was accepted on 2026-11-25, limited
+	// to these eight statuses and the initial reason codes; it does not settle the billing treatment
+	// of uncertain messages (D-096) or webhook behaviour (D-099), which remain open. The meaning of
+	// each value,
+	// and how it maps to the platform's internal lifecycle, is documented in
+	// `contracts/openapi/README.md`.
+	//
+	// - `accepted` — accepted by the platform; not yet acknowledged by any provider.
+	// - `provider_accepted` — the platform's immediate upstream SMS provider acknowledged and accepted
+	//   the message. This does **not** necessarily mean that the recipient's mobile network has
+	//   accepted it, and it is not a delivery report.
+	// - `submission_uncertain` — handed to the provider but the provider's answer was not received
+	//   (for example a timeout). The message **may already be delivered**. It is not resent
+	//   automatically; do not resend it yourself unless a duplicate SMS is acceptable.
+	// - `delivered` — provider-reported delivery outcome: the provider reported delivery to the
+	//   handset. This is the provider's report, not an independently verified fact.
+	// - `undelivered` — provider-reported delivery outcome: the provider reported a final
+	//   non-delivery (including expiry). This is the provider's report, not an independently
+	//   verified fact.
+	// - `unknown` — the provider accepted the message but no final report arrived within the
+	//   reporting window. **Not** proof of non-delivery; a late report can still change it.
+	// - `rejected` — not sent because the platform or the provider refused it (see `status_reason`).
+	// - `failed` — not sent because hand-off to the provider failed permanently or could not be
+	//   completed in time (see `status_reason`).
+	Status MessageStatus `json:"status"`
+}
+
+// BlastSummary A blast without its counts per status (list items). The message text is never returned.
+type BlastSummary struct {
+	// AcceptedAt When the platform accepted the blast (UTC). Every message of the blast has this `accepted_at`.
+	AcceptedAt time.Time `json:"accepted_at"`
+
+	// ClientReference The `client_reference` sent at acceptance, or `null`.
+	ClientReference *ClientReference `json:"client_reference"`
+
+	// DuplicateCount Entries of the request that repeated an earlier recipient and were not sent again.
+	DuplicateCount int `json:"duplicate_count"`
+
+	// Encoding Encoding chosen by the platform from the message text.
+	Encoding Encoding `json:"encoding"`
+
+	// Id Opaque blast identifier assigned at acceptance. It never changes.
+	//
+	// Examples: blast_01JDX3P8Q4ZK9R2V6T0B7N5M1C
+	Id BlastId `json:"id"`
+
+	// MessagesCreated Messages created so far (from 0 to `recipient_count`).
+	MessagesCreated int `json:"messages_created"`
+
+	// RecipientCount Distinct recipients, so the number of messages of the blast.
+	RecipientCount int `json:"recipient_count"`
+
+	// SegmentCount Number of SMS segments of each message of the blast.
+	SegmentCount int `json:"segment_count"`
+
+	// SenderId The sender name or number shown to the recipient. Required in every request: there is no
+	// account-level default sender ID (owner decision D-147, 2026-11-25). It must exactly match a
+	// sender ID approved for your account. Allowed characters and length per network depend on network registration
+	// rules (TODO(telco-confirm): sender ID format and length per network); `maxLength` here is only
+	// a structural bound.
+	//
+	//
+	// Examples: EXAMPLECO
+	SenderId SenderId `json:"sender_id"`
+
+	// Status Progress of a blast. New values may be added.
+	//
+	// - `processing` — some messages are still waiting to be handed to the provider (status `accepted`),
+	//   including messages not created yet.
+	// - `completed` — no message is waiting any more: each was handed to the provider or was not sent (see
+	//   the counts). Delivery reports can still change the status of individual messages.
+	Status BlastStatus `json:"status"`
+}
+
 // ClientReference Your own reference for the message (for example an order or session identifier), returned
 // unchanged in every representation of the message. It is **not** an idempotency key: it is not
 // checked for uniqueness and does not prevent duplicates. It must not contain personal data,
@@ -98,6 +360,9 @@ func (e StatusCategory) Valid() bool {
 //
 // Examples: login-7f3a2c
 type ClientReference = string
+
+// Encoding Encoding chosen by the platform from the message text.
+type Encoding string
 
 // FieldError defines model for FieldError.
 type FieldError struct {
@@ -124,7 +389,7 @@ type Message struct {
 	ClientReference *ClientReference `json:"client_reference"`
 
 	// Encoding Encoding chosen by the platform from the message text.
-	Encoding MessageEncoding `json:"encoding"`
+	Encoding Encoding `json:"encoding"`
 
 	// Id Opaque message identifier assigned at acceptance. It never changes.
 	//
@@ -190,9 +455,6 @@ type Message struct {
 	// Examples: +639000000001
 	To PhoneNumber `json:"to"`
 }
-
-// MessageEncoding Encoding chosen by the platform from the message text.
-type MessageEncoding string
 
 // MessageCreateRequest defines model for MessageCreateRequest.
 type MessageCreateRequest struct {
@@ -298,6 +560,8 @@ type Problem struct {
 	// - `message_exceeds_quota` — the message alone is larger than a quota (for example more
 	//   segments than a daily segment quota), so it can never be accepted under the current quotas;
 	//   there is no `Retry-After`.
+	// - `blast_exceeds_quota` — the blast alone (all its messages or segments) is larger than a quota;
+	//   there is no `Retry-After`.
 	Reason *string `json:"reason,omitempty"`
 
 	// RequestId The request identifier (same as the `X-Request-ID` response header).
@@ -371,6 +635,12 @@ type RequestId = string
 // public domain (D-145).
 type BadRequest = Problem
 
+// BlastCreateTooManyRequests RFC 9457 Problem Details. `type` identifies the problem; `about:blank` is used for generic
+// HTTP errors whose meaning is given by `status` alone. `detail` is safe to show to developers
+// and never contains internal error text. Provisional: the problem type URI base depends on the
+// public domain (D-145).
+type BlastCreateTooManyRequests = Problem
+
 // Forbidden RFC 9457 Problem Details. `type` identifies the problem; `about:blank` is used for generic
 // HTTP errors whose meaning is given by `status` alone. `detail` is safe to show to developers
 // and never contains internal error text. Provisional: the problem type URI base depends on the
@@ -431,6 +701,12 @@ type ServiceUnavailable = Problem
 // public domain (D-145).
 type Unauthenticated = Problem
 
+// UnprocessableBlast RFC 9457 Problem Details. `type` identifies the problem; `about:blank` is used for generic
+// HTTP errors whose meaning is given by `status` alone. `detail` is safe to show to developers
+// and never contains internal error text. Provisional: the problem type URI base depends on the
+// public domain (D-145).
+type UnprocessableBlast = Problem
+
 // UnprocessableMessage RFC 9457 Problem Details. `type` identifies the problem; `about:blank` is used for generic
 // HTTP errors whose meaning is given by `status` alone. `detail` is safe to show to developers
 // and never contains internal error text. Provisional: the problem type URI base depends on the
@@ -442,6 +718,108 @@ type UnprocessableMessage = Problem
 // and never contains internal error text. Provisional: the problem type URI base depends on the
 // public domain (D-145).
 type UnsupportedMediaType = Problem
+
+// ListBlastsParams defines parameters for ListBlasts.
+type ListBlastsParams struct {
+	// Limit Maximum number of items to return.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`. Use it with the same filters as the request
+	// that produced it. Cursors may expire; an invalid or expired cursor returns `400`.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// XRequestID Optional identifier you choose to correlate this request with your own logs. If the value is 1-128
+	// characters, all from `[A-Za-z0-9._-]`, the platform uses it as this request's identifier and
+	// returns it unchanged in the `X-Request-ID` response header and in `request_id` of problem
+	// details. Any other value (empty, too long, or with other characters) is **ignored, not
+	// rejected**: the request is processed normally and the platform generates a new identifier. The
+	// identifier is for troubleshooting only; it has no effect on processing and is unrelated to
+	// `Idempotency-Key`. It need not be unique, and it must not contain personal data or secrets.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// CreateBlastParams defines parameters for CreateBlast.
+type CreateBlastParams struct {
+	// IdempotencyKey A unique value you generate for each **intended operation** (recommended: a random UUID) and
+	// reuse unchanged on every retry of that operation.
+	//
+	// - Scope: your account + this operation. The same key sent with any of your account's API keys
+	//   refers to the same operation; keys never collide across accounts.
+	// - The value may be sent as a plain token or as a quoted string (`"..."`, the IETF draft's
+	//   Structured Field String form); both forms name the same key.
+	// - **Comparison: the normalized request body only.** A retry is compared with the original by
+	//   its JSON body after parsing, so whitespace and field order do not matter. `X-Request-ID` and
+	//   other tracing or transport headers are **not** part of the comparison; a retry may carry a
+	//   different `X-Request-ID`.
+	// - Outcomes for the same account, operation, and key, checked in this order:
+	//   1. **Different normalized body:** `422` (`idempotency-key-reused`), whether the original
+	//      request is still being processed or has completed. Nothing is processed.
+	//   2. **Identical body, original still being processed:** `409`
+	//      (`idempotency-request-in-progress`) with `Retry-After`. Retry later with the same key and
+	//      body.
+	//   3. **Identical body, original completed:** the original `202` response and body are replayed,
+	//      with `Idempotent-Replayed: true`. No second message or charge is created.
+	// - Requests rejected by validation (`400`, `422` other than `idempotency-key-reused`), by
+	//   authentication or authorization (`401`, `403`), for insufficient credit (`402`), by rate
+	//   limiting (`429 rate-limited`), or by a usage quota (`429 quota-exceeded`) are not recorded, so you
+	//   may correct the problem, or wait, and retry with the same key.
+	// - **Retention: seven days.** A recorded key is kept for seven days (168 hours) after the
+	//   original request was accepted. Within that period every request with the key is handled as
+	//   described above.
+	// - **After the retention period** the key is forgotten. A request that reuses it is processed
+	//   as a **new** request: it is not compared with the earlier body (no `422`), no earlier
+	//   response is replayed, and it can create a second message, a second charge, and a second SMS.
+	//   Do not retry with an old key after seven days; to check whether an earlier message was
+	//   accepted, use `GET /v1/messages?client_reference=...` (or the message `id` if you have it).
+	//
+	// ADR-0018, accepted by the owner on 2026-11-25 (with D-094a–e): the key is required; scope is
+	// account + operation; validation, authentication, authorization, insufficient-credit, and
+	// rate-limit rejections are not recorded; retention is seven days; outcomes as listed above.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// XRequestID Optional identifier you choose to correlate this request with your own logs. If the value is 1-128
+	// characters, all from `[A-Za-z0-9._-]`, the platform uses it as this request's identifier and
+	// returns it unchanged in the `X-Request-ID` response header and in `request_id` of problem
+	// details. Any other value (empty, too long, or with other characters) is **ignored, not
+	// rejected**: the request is processed normally and the platform generates a new identifier. The
+	// identifier is for troubleshooting only; it has no effect on processing and is unrelated to
+	// `Idempotency-Key`. It need not be unique, and it must not contain personal data or secrets.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// GetBlastParams defines parameters for GetBlast.
+type GetBlastParams struct {
+	// XRequestID Optional identifier you choose to correlate this request with your own logs. If the value is 1-128
+	// characters, all from `[A-Za-z0-9._-]`, the platform uses it as this request's identifier and
+	// returns it unchanged in the `X-Request-ID` response header and in `request_id` of problem
+	// details. Any other value (empty, too long, or with other characters) is **ignored, not
+	// rejected**: the request is processed normally and the platform generates a new identifier. The
+	// identifier is for troubleshooting only; it has no effect on processing and is unrelated to
+	// `Idempotency-Key`. It need not be unique, and it must not contain personal data or secrets.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// ListBlastRecipientsParams defines parameters for ListBlastRecipients.
+type ListBlastRecipientsParams struct {
+	// Status Return only recipients whose message is currently in this status.
+	Status *MessageStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Limit Maximum number of recipients to return.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`. Use it with the same filters as the request
+	// that produced it. Cursors may expire; an invalid or expired cursor returns `400`.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// XRequestID Optional identifier you choose to correlate this request with your own logs. If the value is 1-128
+	// characters, all from `[A-Za-z0-9._-]`, the platform uses it as this request's identifier and
+	// returns it unchanged in the `X-Request-ID` response header and in `request_id` of problem
+	// details. Any other value (empty, too long, or with other characters) is **ignored, not
+	// rejected**: the request is processed normally and the platform generates a new identifier. The
+	// identifier is for troubleshooting only; it has no effect on processing and is unrelated to
+	// `Idempotency-Key`. It need not be unique, and it must not contain personal data or secrets.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
 
 // ListMessagesParams defines parameters for ListMessages.
 type ListMessagesParams struct {
@@ -535,11 +913,26 @@ type GetMessageParams struct {
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
+// CreateBlastJSONRequestBody defines body for CreateBlast for application/json ContentType.
+type CreateBlastJSONRequestBody = BlastCreateRequest
+
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = MessageCreateRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListBlasts List blasts
+	// (GET /v1/blasts)
+	ListBlasts(w http.ResponseWriter, r *http.Request, params ListBlastsParams)
+	// CreateBlast Accept an SMS blast (one message to many recipients)
+	// (POST /v1/blasts)
+	CreateBlast(w http.ResponseWriter, r *http.Request, params CreateBlastParams)
+	// GetBlast Get a blast and its counts per status
+	// (GET /v1/blasts/{blast_id})
+	GetBlast(w http.ResponseWriter, r *http.Request, blastId BlastId, params GetBlastParams)
+	// ListBlastRecipients List a blast's recipients and their message statuses
+	// (GET /v1/blasts/{blast_id}/recipients)
+	ListBlastRecipients(w http.ResponseWriter, r *http.Request, blastId BlastId, params ListBlastRecipientsParams)
 	// ListMessages List messages
 	// (GET /v1/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, params ListMessagesParams)
@@ -554,6 +947,30 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
+
+// ListBlasts List blasts
+// (GET /v1/blasts)
+func (_ Unimplemented) ListBlasts(w http.ResponseWriter, r *http.Request, params ListBlastsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateBlast Accept an SMS blast (one message to many recipients)
+// (POST /v1/blasts)
+func (_ Unimplemented) CreateBlast(w http.ResponseWriter, r *http.Request, params CreateBlastParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetBlast Get a blast and its counts per status
+// (GET /v1/blasts/{blast_id})
+func (_ Unimplemented) GetBlast(w http.ResponseWriter, r *http.Request, blastId BlastId, params GetBlastParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListBlastRecipients List a blast's recipients and their message statuses
+// (GET /v1/blasts/{blast_id}/recipients)
+func (_ Unimplemented) ListBlastRecipients(w http.ResponseWriter, r *http.Request, blastId BlastId, params ListBlastRecipientsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // ListMessages List messages
 // (GET /v1/messages)
@@ -581,6 +998,276 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListBlasts operation middleware
+func (siw *ServerInterfaceWrapper) ListBlasts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBlastsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBlasts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBlast operation middleware
+func (siw *ServerInterfaceWrapper) CreateBlast(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateBlastParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBlast(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBlast operation middleware
+func (siw *ServerInterfaceWrapper) GetBlast(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "blast_id" -------------
+	var blastId BlastId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "blast_id", chi.URLParam(r, "blast_id"), &blastId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "blast_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBlastParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBlast(w, r, blastId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBlastRecipients operation middleware
+func (siw *ServerInterfaceWrapper) ListBlastRecipients(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "blast_id" -------------
+	var blastId BlastId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "blast_id", chi.URLParam(r, "blast_id"), &blastId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "blast_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBlastRecipientsParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBlastRecipients(w, r, blastId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListMessages operation middleware
 func (siw *ServerInterfaceWrapper) ListMessages(w http.ResponseWriter, r *http.Request) {
@@ -937,6 +1624,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/messages/{message_id}", wrapper.GetMessage)
 	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/blasts", wrapper.ListBlasts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/blasts", wrapper.CreateBlast)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/blasts/{blast_id}", wrapper.GetBlast)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/blasts/{blast_id}/recipients", wrapper.ListBlastRecipients)
+	})
 
 	return r
 }
@@ -948,6 +1647,16 @@ type BadRequestApplicationProblemPlusJSONResponse struct {
 	Body Problem
 
 	Headers BadRequestResponseHeaders
+}
+
+type BlastCreateTooManyRequestsResponseHeaders struct {
+	RetryAfter *int
+	XRequestID *string
+}
+type BlastCreateTooManyRequestsApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers BlastCreateTooManyRequestsResponseHeaders
 }
 
 type ForbiddenResponseHeaders struct {
@@ -1045,6 +1754,15 @@ type UnauthenticatedApplicationProblemPlusJSONResponse struct {
 	Headers UnauthenticatedResponseHeaders
 }
 
+type UnprocessableBlastResponseHeaders struct {
+	XRequestID *string
+}
+type UnprocessableBlastApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers UnprocessableBlastResponseHeaders
+}
+
 type UnprocessableMessageResponseHeaders struct {
 	XRequestID *string
 }
@@ -1061,6 +1779,754 @@ type UnsupportedMediaTypeApplicationProblemPlusJSONResponse struct {
 	Body Problem
 
 	Headers UnsupportedMediaTypeResponseHeaders
+}
+
+type ListBlastsRequestObject struct {
+	Params ListBlastsParams
+}
+
+type ListBlastsResponseObject interface {
+	VisitListBlastsResponse(w http.ResponseWriter) error
+}
+
+type ListBlasts200ResponseHeaders struct {
+	XRequestID *string
+}
+
+type ListBlasts200JSONResponse struct {
+	Body    BlastList
+	Headers ListBlasts200ResponseHeaders
+}
+
+func (response ListBlasts200JSONResponse) VisitListBlastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlasts400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlasts400ApplicationProblemPlusJSONResponse) VisitListBlastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlasts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlasts401ApplicationProblemPlusJSONResponse) VisitListBlastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlasts403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlasts403ApplicationProblemPlusJSONResponse) VisitListBlastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlasts429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlasts429ApplicationProblemPlusJSONResponse) VisitListBlastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlasts500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlasts500ApplicationProblemPlusJSONResponse) VisitListBlastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlasts503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlasts503ApplicationProblemPlusJSONResponse) VisitListBlastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlastRequestObject struct {
+	Params CreateBlastParams
+	Body   *CreateBlastJSONRequestBody
+}
+
+type CreateBlastResponseObject interface {
+	VisitCreateBlastResponse(w http.ResponseWriter) error
+}
+
+type CreateBlast202ResponseHeaders struct {
+	IdempotentReplayed *string
+	Location           *string
+	XRequestID         *string
+}
+
+type CreateBlast202JSONResponse struct {
+	Body    Blast
+	Headers CreateBlast202ResponseHeaders
+}
+
+func (response CreateBlast202JSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.IdempotentReplayed != nil {
+		w.Header().Set("Idempotent-Replayed", fmt.Sprint(*response.Headers.IdempotentReplayed))
+	}
+	if response.Headers.Location != nil {
+		w.Header().Set("Location", fmt.Sprint(*response.Headers.Location))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast400ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast401ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast403ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast409ApplicationProblemPlusJSONResponse struct {
+	IdempotencyRequestInProgressApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast409ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast413ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast415ApplicationProblemPlusJSONResponse struct {
+	UnsupportedMediaTypeApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast415ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableBlastApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast422ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast429ApplicationProblemPlusJSONResponse struct {
+	BlastCreateTooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast429ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast500ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBlast503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast503ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlastRequestObject struct {
+	BlastId BlastId `json:"blast_id"`
+	Params  GetBlastParams
+}
+
+type GetBlastResponseObject interface {
+	VisitGetBlastResponse(w http.ResponseWriter) error
+}
+
+type GetBlast200ResponseHeaders struct {
+	XRequestID *string
+}
+
+type GetBlast200JSONResponse struct {
+	Body    Blast
+	Headers GetBlast200ResponseHeaders
+}
+
+func (response GetBlast200JSONResponse) VisitGetBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlast400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlast400ApplicationProblemPlusJSONResponse) VisitGetBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlast401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlast401ApplicationProblemPlusJSONResponse) VisitGetBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlast403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlast403ApplicationProblemPlusJSONResponse) VisitGetBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlast404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlast404ApplicationProblemPlusJSONResponse) VisitGetBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlast429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlast429ApplicationProblemPlusJSONResponse) VisitGetBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlast500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlast500ApplicationProblemPlusJSONResponse) VisitGetBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBlast503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetBlast503ApplicationProblemPlusJSONResponse) VisitGetBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlastRecipientsRequestObject struct {
+	BlastId BlastId `json:"blast_id"`
+	Params  ListBlastRecipientsParams
+}
+
+type ListBlastRecipientsResponseObject interface {
+	VisitListBlastRecipientsResponse(w http.ResponseWriter) error
+}
+
+type ListBlastRecipients200ResponseHeaders struct {
+	XRequestID *string
+}
+
+type ListBlastRecipients200JSONResponse struct {
+	Body    BlastRecipientList
+	Headers ListBlastRecipients200ResponseHeaders
+}
+
+func (response ListBlastRecipients200JSONResponse) VisitListBlastRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlastRecipients400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlastRecipients400ApplicationProblemPlusJSONResponse) VisitListBlastRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlastRecipients401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlastRecipients401ApplicationProblemPlusJSONResponse) VisitListBlastRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlastRecipients403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlastRecipients403ApplicationProblemPlusJSONResponse) VisitListBlastRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlastRecipients404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlastRecipients404ApplicationProblemPlusJSONResponse) VisitListBlastRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlastRecipients429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlastRecipients429ApplicationProblemPlusJSONResponse) VisitListBlastRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlastRecipients500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlastRecipients500ApplicationProblemPlusJSONResponse) VisitListBlastRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBlastRecipients503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListBlastRecipients503ApplicationProblemPlusJSONResponse) VisitListBlastRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListMessagesRequestObject struct {
@@ -1657,6 +3123,18 @@ func (response GetMessage503ApplicationProblemPlusJSONResponse) VisitGetMessageR
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListBlasts List blasts
+	// (GET /v1/blasts)
+	ListBlasts(ctx context.Context, request ListBlastsRequestObject) (ListBlastsResponseObject, error)
+	// CreateBlast Accept an SMS blast (one message to many recipients)
+	// (POST /v1/blasts)
+	CreateBlast(ctx context.Context, request CreateBlastRequestObject) (CreateBlastResponseObject, error)
+	// GetBlast Get a blast and its counts per status
+	// (GET /v1/blasts/{blast_id})
+	GetBlast(ctx context.Context, request GetBlastRequestObject) (GetBlastResponseObject, error)
+	// ListBlastRecipients List a blast's recipients and their message statuses
+	// (GET /v1/blasts/{blast_id}/recipients)
+	ListBlastRecipients(ctx context.Context, request ListBlastRecipientsRequestObject) (ListBlastRecipientsResponseObject, error)
 	// ListMessages List messages
 	// (GET /v1/messages)
 	ListMessages(ctx context.Context, request ListMessagesRequestObject) (ListMessagesResponseObject, error)
@@ -1705,6 +3183,119 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListBlasts operation middleware
+func (sh *strictHandler) ListBlasts(w http.ResponseWriter, r *http.Request, params ListBlastsParams) {
+	var request ListBlastsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListBlasts(ctx, request.(ListBlastsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBlasts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBlastsResponseObject); ok {
+		if err := validResponse.VisitListBlastsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBlast operation middleware
+func (sh *strictHandler) CreateBlast(w http.ResponseWriter, r *http.Request, params CreateBlastParams) {
+	var request CreateBlastRequestObject
+
+	request.Params = params
+
+	var body CreateBlastJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateBlast(ctx, request.(CreateBlastRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBlast")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBlastResponseObject); ok {
+		if err := validResponse.VisitCreateBlastResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBlast operation middleware
+func (sh *strictHandler) GetBlast(w http.ResponseWriter, r *http.Request, blastId BlastId, params GetBlastParams) {
+	var request GetBlastRequestObject
+
+	request.BlastId = blastId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetBlast(ctx, request.(GetBlastRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBlast")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBlastResponseObject); ok {
+		if err := validResponse.VisitGetBlastResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBlastRecipients operation middleware
+func (sh *strictHandler) ListBlastRecipients(w http.ResponseWriter, r *http.Request, blastId BlastId, params ListBlastRecipientsParams) {
+	var request ListBlastRecipientsRequestObject
+
+	request.BlastId = blastId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListBlastRecipients(ctx, request.(ListBlastRecipientsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBlastRecipients")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBlastRecipientsResponseObject); ok {
+		if err := validResponse.VisitListBlastRecipientsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListMessages operation middleware

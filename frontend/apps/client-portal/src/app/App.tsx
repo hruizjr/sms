@@ -6,6 +6,9 @@ import { AppShell } from '../components/layout/AppShell';
 import { PageHeader } from '../components/layout/PageHeader';
 import { ApiKeysPage } from '../features/api-keys/ApiKeysPage';
 import { AuditLogPage } from '../features/audit-log/AuditLogPage';
+import { BlastDetailPage } from '../features/blasts/BlastDetailPage';
+import { BlastsPage } from '../features/blasts/BlastsPage';
+import { NewBlastPage } from '../features/blasts/NewBlastPage';
 import { SignInPage } from '../features/auth/SignInPage';
 import { SessionProvider, useSession } from '../features/auth/session';
 import { ComposePage } from '../features/messages/ComposePage';
@@ -24,14 +27,17 @@ export type AppProps = {
 };
 
 /**
- * The client portal (Phase 4 Groups 3 to 7): sign-in, the organization's messages, message details,
- * single-SMS composition, API key management and the security audit log, against the
- * session-authenticated portal API.
+ * The client portal (Phase 4 Groups 3 to 7 and 10): sign-in, the organization's messages, message
+ * details, single-SMS composition, SMS blasts, API key management and the security audit log, against
+ * the session-authenticated portal API.
  * Routes:
  *
  *   /messages        message list (also the start page, "/")
  *   /messages/new    compose and send one SMS
  *   /messages/{id}   message details and status history
+ *   /blasts          SMS blasts (one message to many recipients)
+ *   /blasts/new      compose, review and send a blast
+ *   /blasts/{id}     a blast's progress, statuses, recipients and CSV report
  *   /api-keys        API keys of the public API (owners)
  *   /audit-log       the organization's security audit log (owners)
  *   /usage           the organization's accepted-message usage and quotas (all roles)
@@ -48,6 +54,7 @@ export function App({ transport = browserTransport, newIdempotencyKey }: AppProp
 }
 
 const MESSAGE_PATH = /^\/messages\/([A-Za-z0-9_-]{1,64})$/;
+const BLAST_PATH = /^\/blasts\/([A-Za-z0-9_-]{1,64})$/;
 
 function Portal({ newIdempotencyKey }: { newIdempotencyKey: (() => string) | undefined }) {
   const { state, signOut, retry } = useSession();
@@ -94,12 +101,23 @@ function Portal({ newIdempotencyKey }: { newIdempotencyKey: (() => string) | und
   let page;
   let routeKey;
   const detail = MESSAGE_PATH.exec(path);
+  const blast = BLAST_PATH.exec(path);
   if (path === '/' || path === '/messages') {
     page = <MessagesPage />;
     routeKey = 'messages';
   } else if (path === '/messages/new') {
     page = <ComposePage {...(newIdempotencyKey ? { newIdempotencyKey } : {})} />;
     routeKey = 'compose';
+  } else if (path === '/blasts') {
+    page = <BlastsPage />;
+    routeKey = 'blasts';
+  } else if (path === '/blasts/new') {
+    page = <NewBlastPage {...(newIdempotencyKey ? { newIdempotencyKey } : {})} />;
+    routeKey = 'new-blast';
+  } else if (blast?.[1] !== undefined) {
+    const justSent = new URLSearchParams(window.location.search).has('sent');
+    page = <BlastDetailPage id={blast[1]} justSent={justSent} />;
+    routeKey = `blast:${blast[1]}`;
   } else if (path === '/api-keys') {
     page = <ApiKeysPage />;
     routeKey = 'api-keys';

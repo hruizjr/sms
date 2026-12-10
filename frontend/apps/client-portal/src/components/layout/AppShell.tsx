@@ -56,6 +56,13 @@ const NAV: NavSection[] = [
         isCurrent: (p) => p === '/messages/new',
       },
       {
+        to: '/blasts',
+        label: 'Blasts',
+        icon: 'send',
+        permission: 'messages:read',
+        isCurrent: (p) => p.startsWith('/blasts'),
+      },
+      {
         to: '/usage',
         label: 'Usage',
         icon: 'chart',

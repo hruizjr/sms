@@ -36,6 +36,14 @@ export type AuditParty = Schemas['AuditParty'];
 export type UsageSummary = Schemas['UsageSummary'];
 export type UsagePeriod = Schemas['UsagePeriod'];
 export type UsageQuota = Schemas['UsageQuota'];
+export type Blast = Schemas['Blast'];
+export type BlastSummary = Schemas['BlastSummary'];
+export type BlastList = Schemas['BlastList'];
+export type BlastCreateRequest = Schemas['BlastCreateRequest'];
+export type BlastPreview = Schemas['BlastPreview'];
+export type BlastRecipient = Schemas['BlastRecipient'];
+export type BlastRecipientList = Schemas['BlastRecipientList'];
+export type InvalidRecipient = Schemas['InvalidRecipient'];
 export type Problem = Schemas['Problem'];
 export type FieldError = Schemas['FieldError'];
 
@@ -98,7 +106,27 @@ export type ApiClient = {
   revokeApiKey(id: string): Promise<ApiKey>;
   listAuditEvents(params?: AuditEventQuery): Promise<AuditEventList>;
   getUsage(): Promise<UsageSummary>;
+  /** The review step of a blast: counts, segments and invalid entries; nothing is stored. */
+  previewBlast(request: BlastCreateRequest): Promise<BlastPreview>;
+  createBlast(
+    request: BlastCreateRequest,
+    idempotencyKey: string,
+  ): Promise<{ blast: Blast; replayed: boolean }>;
+  listBlasts(params?: { cursor?: string; limit?: number }): Promise<BlastList>;
+  getBlast(id: string): Promise<Blast>;
+  listBlastRecipients(
+    id: string,
+    params?: { cursor?: string; limit?: number; status?: MessageStatus },
+  ): Promise<BlastRecipientList>;
 };
+
+/**
+ * The address of a blast's CSV report. It is downloaded by a normal link (same origin, the session
+ * cookie), not through this client.
+ */
+export function blastReportUrl(id: string): string {
+  return `${BASE}/blasts/${encodeURIComponent(id)}/reports`;
+}
 
 /** Filters and paging of the audit log; times are RFC 3339 (UTC). */
 export type AuditEventQuery = {
@@ -234,6 +262,38 @@ export function createApiClient({
     },
     async getUsage() {
       return (await request('GET', '/usage')).data as UsageSummary;
+    },
+    async previewBlast(body) {
+      return (await request('POST', '/blast-previews', { body })).data as BlastPreview;
+    },
+    async createBlast(body, idempotencyKey) {
+      const { data, response } = await request('POST', '/blasts', {
+        body,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+      return {
+        blast: data as Blast,
+        replayed: response.headers.get('Idempotent-Replayed') === 'true',
+      };
+    },
+    async listBlasts(params = {}) {
+      const query = new URLSearchParams();
+      if (params.limit !== undefined) query.set('limit', String(params.limit));
+      if (params.cursor !== undefined) query.set('cursor', params.cursor);
+      const suffix = query.size > 0 ? `?${query.toString()}` : '';
+      return (await request('GET', `/blasts${suffix}`)).data as BlastList;
+    },
+    async getBlast(id) {
+      return (await request('GET', `/blasts/${encodeURIComponent(id)}`)).data as Blast;
+    },
+    async listBlastRecipients(id, params = {}) {
+      const query = new URLSearchParams();
+      if (params.limit !== undefined) query.set('limit', String(params.limit));
+      if (params.cursor !== undefined) query.set('cursor', params.cursor);
+      if (params.status !== undefined) query.set('status', params.status);
+      const suffix = query.size > 0 ? `?${query.toString()}` : '';
+      return (await request('GET', `/blasts/${encodeURIComponent(id)}/recipients${suffix}`))
+        .data as BlastRecipientList;
     },
   };
 }

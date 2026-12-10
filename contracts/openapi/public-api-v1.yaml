@@ -75,7 +75,7 @@ info:
       policies may differ. Exceeding a limit returns `429` with the problem type `rate-limited` and a
       `Retry-After` header: the whole seconds until both buckets would accept the request. The response
       does not say which limit was exceeded. Successful responses carry no rate-limit headers.
-    - **Usage quotas** (`POST /v1/messages` only, optional per account). Your account may have daily
+    - **Usage quotas** (`POST /v1/messages` and `POST /v1/blasts` only, optional per account). Your account may have daily
       and monthly quotas on accepted messages and on accepted SMS segments, over calendar days and months
       in `Asia/Manila` time. No quota is configured by default. A message that would exceed a quota is
       refused entirely with `429` and the problem type `quota-exceeded`: nothing is stored and the
@@ -85,6 +85,12 @@ info:
       than a quota, for example more segments than a daily segment quota; there is no `Retry-After`,
       because waiting cannot help).
       Messages submitted through the client portal count towards the same quotas.
+    - **Blasts** (`POST /v1/blasts`): one blast request is **one** request of the *submit* buckets,
+      whatever its number of recipients. Its quotas apply to the **whole blast**: every one of its messages
+      and segments is counted at acceptance, and a blast that does not fit is refused entirely
+      (`quota_exhausted`, or `blast_exceeds_quota` when the blast alone is larger than a quota). A blast is
+      never accepted in part. The rate at which the platform hands a blast's messages to the provider is not
+      a request-rate limit; it does not use your buckets.
     - **Idempotent replays** are requests too: they count against the request-rate limits, but a replay
       of an accepted message never counts against a quota again.
 
@@ -98,6 +104,8 @@ servers:
 tags:
   - name: Messages
     description: Submit SMS messages and read their status.
+  - name: Blasts
+    description: Submit one message to many recipients (an SMS blast) and read the status of every message.
 security:
   - api_key: []
 paths:
@@ -373,6 +381,293 @@ paths:
                     segment_count: 1
                     accepted_at: '2026-11-25T10:30:00Z'
                     status_updated_at: '2026-11-26T10:30:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/blasts:
+    post:
+      tags: [Blasts]
+      operationId: createBlast
+      summary: Accept an SMS blast (one message to many recipients)
+      description: |
+        Accepts one message text for up to 100,000 recipients as one **blast**, for asynchronous
+        processing. The platform creates one message per distinct recipient; each has its own status, exactly
+        like a message submitted with `POST /v1/messages`.
+
+        **Acceptance is not submission and not delivery.** On success the platform has validated and stored
+        the blast and its recipients and returns the blast with `status: processing`. The platform then
+        creates the blast's messages in the background and hands them to the upstream SMS provider; follow
+        them with `GET /v1/blasts/{blast_id}` (counts per status) and `GET /v1/blasts/{blast_id}/recipients`
+        (one status per recipient).
+
+        **All or nothing.** Every recipient must be an E.164 phone number that the platform serves (Philippine
+        mobile numbers only); if any is not, the whole request is refused with `400 validation-error`, and the
+        `errors` list the first 100 invalid entries by position (`/recipients/<index>`, from 0). A recipient
+        listed more than once receives the message once; the repeats are counted in `duplicate_count`. If
+        the whole blast does not fit in the account's usage quotas, it is refused with `429 quota-exceeded`
+        and nothing is stored: a blast is never accepted in part.
+
+        **Not checked yet:** recipients are not checked against any suppression or opt-out list (see the
+        API description); this is required before production.
+
+        **Idempotency.** As for `POST /v1/messages`: the `Idempotency-Key` header is required, the normalized
+        body (with the recipients in the order given) is compared, and an identical retry replays the
+        original `202` (`Idempotent-Replayed: true`) without creating a second blast. Keys of blasts and of
+        single messages are separate: the operation is part of the key's scope.
+
+        **Required permission:** `messages:send`.
+        **Rate limits:** one request of the *submit* buckets of the API key and the account, whatever the
+        number of recipients (see *Rate limits and quotas*); `429 rate-limited`. **Quotas:** the whole
+        blast (every message and segment) against the account's quotas; `429 quota-exceeded`.
+        **Body size:** at most 4 MiB; `413` above.
+      x-required-permission: messages:send
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlastCreateRequest'
+            examples:
+              blast:
+                summary: A blast to three recipients (synthetic data)
+                value:
+                  sender_id: EXAMPLECO
+                  body: Our store opens at 9:00 this Saturday.
+                  recipients: ['+639000000001', '+639000000002', '+639000000003']
+                  client_reference: weekend-notice
+      responses:
+        '202':
+          description: |
+            Accepted for processing. The body is the blast as it was at acceptance: no message created yet,
+            every recipient counted as `accepted`. On an idempotent replay the same status code and body are
+            returned with `Idempotent-Replayed: true`; the replay shows the acceptance-time state.
+          headers:
+            Location:
+              description: Path of the created blast resource.
+              schema:
+                type: string
+                example: /v1/blasts/blast_01JDX3P8Q4ZK9R2V6T0B7N5M1C
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Blast'
+              examples:
+                accepted:
+                  summary: Newly accepted blast
+                  value:
+                    id: blast_01JDX3P8Q4ZK9R2V6T0B7N5M1C
+                    client_reference: weekend-notice
+                    sender_id: EXAMPLECO
+                    encoding: gsm7
+                    segment_count: 1
+                    recipient_count: 3
+                    duplicate_count: 0
+                    messages_created: 0
+                    status: processing
+                    status_counts:
+                      - {status: accepted, count: 3}
+                      - {status: provider_accepted, count: 0}
+                      - {status: submission_uncertain, count: 0}
+                      - {status: delivered, count: 0}
+                      - {status: undelivered, count: 0}
+                      - {status: unknown, count: 0}
+                      - {status: rejected, count: 0}
+                      - {status: failed, count: 0}
+                    accepted_at: '2026-12-09T08:15:30Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyRequestInProgress'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/UnprocessableBlast'
+        '429':
+          $ref: '#/components/responses/BlastCreateTooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags: [Blasts]
+      operationId: listBlasts
+      summary: List blasts
+      description: |
+        Lists the calling account's blasts, newest acceptance first, with cursor pagination. List items carry
+        the blast's `status` but not its counts per status; read one blast for those.
+
+        **Required permission:** `messages:read`.
+        **Rate limits:** the *read* buckets of the API key and the account; `429 rate-limited`. No quota
+        applies.
+      x-required-permission: messages:read
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of blasts.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlastList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/blasts/{blast_id}:
+    get:
+      tags: [Blasts]
+      operationId: getBlast
+      summary: Get a blast and its counts per status
+      description: |
+        Returns one blast with the number of its messages in each status. The counts always add up to
+        `recipient_count`: recipients whose message is not created yet count as `accepted`.
+
+        A blast that does not exist **or belongs to another account** returns `404`.
+
+        **Required permission:** `messages:read`.
+        **Rate limits:** the *read* buckets of the API key and the account; `429 rate-limited`. No quota
+        applies.
+      x-required-permission: messages:read
+      parameters:
+        - name: blast_id
+          in: path
+          required: true
+          description: The blast `id` returned at acceptance.
+          schema:
+            $ref: '#/components/schemas/BlastId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The blast.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Blast'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/blasts/{blast_id}/recipients:
+    get:
+      tags: [Blasts]
+      operationId: listBlastRecipients
+      summary: List a blast's recipients and their message statuses
+      description: |
+        Lists the blast's distinct recipients in the order they were submitted (`position` from 1), each with
+        the current status of its message, with cursor pagination. A recipient whose message is not created
+        yet has `message_id: null` and `status: accepted`. Use `message_id` with `GET /v1/messages/{message_id}`
+        for one message's details.
+
+        A blast that does not exist **or belongs to another account** returns `404`.
+
+        **Required permission:** `messages:read`.
+        **Rate limits:** the *read* buckets of the API key and the account; `429 rate-limited`. No quota
+        applies.
+      x-required-permission: messages:read
+      parameters:
+        - name: blast_id
+          in: path
+          required: true
+          description: The blast `id` returned at acceptance.
+          schema:
+            $ref: '#/components/schemas/BlastId'
+        - name: status
+          in: query
+          required: false
+          description: Return only recipients whose message is currently in this status.
+          schema:
+            $ref: '#/components/schemas/MessageStatus'
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of recipients to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of recipients.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlastRecipientList'
+              examples:
+                page:
+                  summary: A page with a further page available
+                  value:
+                    data:
+                      - position: 1
+                        to: '+639000000001'
+                        message_id: msg_01JDX3P8Q4ZK9R2V6T0B7N5M1C
+                        status: provider_accepted
+                        status_category: in_progress
+                        status_reason: null
+                        status_updated_at: '2026-12-09T08:15:41Z'
+                      - position: 2
+                        to: '+639000000002'
+                        message_id: null
+                        status: accepted
+                        status_category: in_progress
+                        status_reason: null
+                        status_updated_at: null
+                    next_cursor: eyJwIjoyLCJmIjoiYWxsIn0
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -769,6 +1064,61 @@ components:
                 detail: This message alone is larger than a usage quota of the account, so it cannot be accepted under the current quotas.
                 reason: message_exceeds_quota
                 request_id: 9b2f4c1e7d3a5b70
+    UnprocessableBlast:
+      description: |
+        The blast is well-formed but cannot be accepted. Nothing was stored. Problem types:
+
+        - `idempotency-key-reused` — the key was already used for a blast request with a different
+          normalized body.
+        - `sender-id-not-approved` — `sender_id` is not an approved sender ID of the account.
+        - `message-too-long` — the body needs more segments than the platform allows.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.example.invalid/problems/sender-id-not-approved
+            title: Sender ID not approved
+            status: 422
+            detail: The sender_id is not an approved sender ID for this account.
+            request_id: 9b2f4c1e7d3a5b71
+    BlastCreateTooManyRequests:
+      description: |
+        The blast was not accepted, and nothing was stored. Problem types:
+
+        - `rate-limited` — the request-rate limit of the API key or the account was exceeded.
+          `Retry-After` (always present) is the whole seconds until both would accept the request.
+        - `quota-exceeded` — the whole blast (every one of its messages and segments) does not fit in one
+          of the account's usage quotas. The `reason` member says why:
+          - `quota_exhausted` — the usage already counted in the current period leaves no room for the
+            whole blast. `Retry-After` (present) is the whole seconds until every exceeded quota's period has
+            reset.
+          - `blast_exceeds_quota` — the blast alone is larger than a quota. `Retry-After` is **absent**:
+            waiting cannot help; send a smaller blast or ask for the quota to be changed.
+
+        In both cases the `Idempotency-Key` is not recorded: retry later with the same key and body.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            blastExceedsQuota:
+              summary: The blast alone is larger than a quota (no Retry-After)
+              value:
+                type: https://api.example.invalid/problems/quota-exceeded
+                title: Usage quota exceeded
+                status: 429
+                detail: This blast alone is larger than a usage quota of the account, so it cannot be accepted under the current quotas.
+                reason: blast_exceeds_quota
+                request_id: 9b2f4c1e7d3a5b72
     RateLimited:
       description: |
         Too many requests (`rate-limited`): the request-rate limit of the API key or the account was
@@ -959,6 +1309,10 @@ components:
           type: string
           description: Human-readable explanation in English. Do not parse it.
           maxLength: 500
+    Encoding:
+      type: string
+      description: Encoding chosen by the platform from the message text.
+      enum: [gsm7, ucs2]
     Message:
       type: object
       required:
@@ -997,9 +1351,7 @@ components:
             - $ref: '#/components/schemas/StatusReason'
             - type: 'null'
         encoding:
-          type: string
-          description: Encoding chosen by the platform from the message text.
-          enum: [gsm7, ucs2]
+          $ref: '#/components/schemas/Encoding'
         segment_count:
           type: integer
           minimum: 1
@@ -1022,6 +1374,179 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Message'
+        next_cursor:
+          description: Cursor for the next page, or `null` when there are no more items.
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+    BlastId:
+      type: string
+      description: Opaque blast identifier assigned at acceptance. It never changes.
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9_-]+$'
+      examples: [blast_01JDX3P8Q4ZK9R2V6T0B7N5M1C]
+    BlastCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [sender_id, body, recipients]
+      properties:
+        sender_id:
+          $ref: '#/components/schemas/SenderId'
+        body:
+          type: string
+          description: |
+            Message text sent to every recipient, with the rules of `MessageCreateRequest.body` (encoding,
+            segments, at most 1,600 characters, `422 message-too-long`).
+          minLength: 1
+          maxLength: 1600
+        recipients:
+          type: array
+          description: |
+            The recipients, from 1 to 100,000 entries (owner decision G10-3), each an E.164 phone number that
+            the platform serves. Repeated numbers are allowed and receive the message once.
+          minItems: 1
+          maxItems: 100000
+          items:
+            $ref: '#/components/schemas/PhoneNumber'
+        client_reference:
+          $ref: '#/components/schemas/ClientReference'
+    BlastStatus:
+      type: string
+      description: |
+        Progress of a blast. New values may be added.
+
+        - `processing` — some messages are still waiting to be handed to the provider (status `accepted`),
+          including messages not created yet.
+        - `completed` — no message is waiting any more: each was handed to the provider or was not sent (see
+          the counts). Delivery reports can still change the status of individual messages.
+      enum: [processing, completed]
+    BlastStatusCount:
+      type: object
+      description: The number of the blast's messages currently in one status (see `MessageStatus`).
+      required: [status, count]
+      properties:
+        status:
+          $ref: '#/components/schemas/MessageStatus'
+        count:
+          type: integer
+          minimum: 0
+    BlastSummary:
+      type: object
+      description: A blast without its counts per status (list items). The message text is never returned.
+      required:
+        - id
+        - client_reference
+        - sender_id
+        - encoding
+        - segment_count
+        - recipient_count
+        - duplicate_count
+        - messages_created
+        - status
+        - accepted_at
+      properties:
+        id:
+          $ref: '#/components/schemas/BlastId'
+        client_reference:
+          oneOf:
+            - $ref: '#/components/schemas/ClientReference'
+            - type: 'null'
+          description: The `client_reference` sent at acceptance, or `null`.
+        sender_id:
+          $ref: '#/components/schemas/SenderId'
+        encoding:
+          $ref: '#/components/schemas/Encoding'
+        segment_count:
+          type: integer
+          minimum: 1
+          description: Number of SMS segments of each message of the blast.
+        recipient_count:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          description: Distinct recipients, so the number of messages of the blast.
+        duplicate_count:
+          type: integer
+          minimum: 0
+          description: Entries of the request that repeated an earlier recipient and were not sent again.
+        messages_created:
+          type: integer
+          minimum: 0
+          description: Messages created so far (from 0 to `recipient_count`).
+        status:
+          $ref: '#/components/schemas/BlastStatus'
+        accepted_at:
+          type: string
+          format: date-time
+          description: When the platform accepted the blast (UTC). Every message of the blast has this `accepted_at`.
+    Blast:
+      description: A blast with its counts per status. The message text is never returned.
+      allOf:
+        - $ref: '#/components/schemas/BlastSummary'
+        - type: object
+          required: [status_counts]
+          properties:
+            status_counts:
+              type: array
+              description: |
+                Number of the blast's messages in each status, one item per status in `MessageStatus` order
+                (including statuses with a count of 0). The counts add up to `recipient_count`: recipients
+                whose message is not created yet count as `accepted`. New statuses may add items.
+              items:
+                $ref: '#/components/schemas/BlastStatusCount'
+    BlastList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BlastSummary'
+        next_cursor:
+          description: Cursor for the next page, or `null` when there are no more items.
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+    BlastRecipient:
+      type: object
+      description: One distinct recipient of a blast and the current status of its message.
+      required: [position, to, message_id, status, status_category, status_reason, status_updated_at]
+      properties:
+        position:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          description: Place among the blast's distinct recipients, in request order, from 1.
+        to:
+          $ref: '#/components/schemas/PhoneNumber'
+        message_id:
+          oneOf:
+            - $ref: '#/components/schemas/MessageId'
+            - type: 'null'
+          description: The recipient's message, or `null` until it is created.
+        status:
+          $ref: '#/components/schemas/MessageStatus'
+        status_category:
+          $ref: '#/components/schemas/StatusCategory'
+        status_reason:
+          oneOf:
+            - $ref: '#/components/schemas/StatusReason'
+            - type: 'null'
+        status_updated_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the message's `status` last changed (UTC), or `null` until the message is created.
+    BlastRecipientList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BlastRecipient'
         next_cursor:
           description: Cursor for the next page, or `null` when there are no more items.
           oneOf:
@@ -1072,6 +1597,8 @@ components:
               message; `Retry-After` gives the seconds until every exceeded quota's period has reset.
             - `message_exceeds_quota` — the message alone is larger than a quota (for example more
               segments than a daily segment quota), so it can never be accepted under the current quotas;
+              there is no `Retry-After`.
+            - `blast_exceeds_quota` — the blast alone (all its messages or segments) is larger than a quota;
               there is no `Retry-After`.
         errors:
           type: array

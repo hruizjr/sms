@@ -12,8 +12,9 @@ import (
 	"github.com/hruizjr/sms/backend/internal/middleware"
 )
 
-// MaxRequestBodyBytes caps request bodies for every route (AGENTS.md §9). Routes may set a lower
-// limit (POST /v1/messages does).
+// MaxRequestBodyBytes caps request bodies for every route (AGENTS.md §9) except blast submissions, which
+// are capped at MaxBlastRequestBytes (limitRequestBody). Routes may set a lower limit (POST /v1/messages
+// does).
 const MaxRequestBodyBytes = 1 << 20 // 1 MiB
 
 // RouterDeps are the dependencies of the application router.
@@ -68,7 +69,7 @@ func newRouter(deps RouterDeps, extra func(chi.Router)) http.Handler {
 		middleware.AccessLog(deps.Logger),
 		middleware.Metrics(deps.Metrics),
 		middleware.Recover(deps.Logger, http.HandlerFunc(internalError)),
-		middleware.LimitRequestBody(MaxRequestBodyBytes),
+		limitRequestBody,
 	)
 	r.NotFound(notFound)
 	r.MethodNotAllowed(methodNotAllowed)

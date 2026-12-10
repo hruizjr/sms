@@ -94,6 +94,8 @@ type PortalDeps struct {
 	RateLimiter RequestRateLimiter
 	// Usage reads the organization's usage for the usage page.
 	Usage PortalUsageService
+	// Blasts reviews, accepts and reads SMS blasts (Phase 4 Group 10).
+	Blasts PortalBlastService
 	// Metrics counts limit refusals (optional).
 	Metrics LimitMetrics
 	// Now is the clock of the deduplication intervals of refusals recorded by the HTTP layer; nil
@@ -114,7 +116,7 @@ func portalPrincipalFrom(ctx context.Context) portal.Principal {
 // taken from the session only.
 func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 	if deps.Auth == nil || deps.Messages == nil || deps.APIKeys == nil || deps.Audit == nil || deps.SignInLimiter == nil ||
-		deps.RateLimiter == nil || deps.Usage == nil {
+		deps.RateLimiter == nil || deps.Usage == nil || deps.Blasts == nil {
 		panic("httpserver: every PortalDeps service is required") // programmer error at startup
 	}
 	now := deps.Now
@@ -123,7 +125,7 @@ func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 	}
 	api := &portalAPI{
 		auth: deps.Auth, svc: deps.Messages, keys: deps.APIKeys, audit: deps.Audit, limiter: deps.SignInLimiter,
-		rates: deps.RateLimiter, usage: deps.Usage, metrics: deps.Metrics, now: now, logger: logger,
+		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, metrics: deps.Metrics, now: now, logger: logger,
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(api.requireSession)
@@ -142,6 +144,7 @@ type portalAPI struct {
 	limiter SignInLimiter
 	rates   RequestRateLimiter
 	usage   PortalUsageService
+	blasts  PortalBlastService
 	metrics LimitMetrics
 	now     func() time.Time
 	logger  *slog.Logger

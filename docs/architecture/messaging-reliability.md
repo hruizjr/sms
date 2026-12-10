@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — pending owner review (supports ADR-0020, ADR-0021); ADR-0021 accepted with limited scope 2026-11-25 (customer-visible statuses only); D-095 interim rule added 2026-11-26 (§4); sender ID authorization at submission added 2026-11-29 (§4.1, owner decisions G8-64 and G8-72 to G8-73; approved, not implemented); §3.1 `REJECTED`: validation removed as a cause, `provider_rejected` documented as the implemented path, suppression not implemented (2026-11-29, G8-80, G8-81) | Project owner | 2026-11-29 |
+| Draft — pending owner review (supports ADR-0020, ADR-0021); ADR-0021 accepted with limited scope 2026-11-25 (customer-visible statuses only); D-095 interim rule added 2026-11-26 (§4); sender ID authorization at submission added 2026-11-29 (§4.1, owner decisions G8-64 and G8-72 to G8-73; approved, not implemented); §3.1 `REJECTED`: validation removed as a cause, `provider_rejected` documented as the implemented path, suppression not implemented (2026-11-29, G8-80, G8-81); SMS blast expansion added to §2.4 (2026-12-09, Group 10) | Project owner | 2026-12-09 |
 
 **This document is authoritative** for internal event-delivery guarantees, the transactional outbox,
 message lifecycle milestones, provider submission outcomes, and delivery receipt (DLR) handling, as
@@ -94,6 +94,16 @@ Rules:
   redelivery can safely retry it.
 - Poison events (that always fail) go to a dead-letter store after bounded attempts, with the error, and
   are visible to operators.
+
+**SMS blasts (implemented, Phase 4 Group 10, [decision log §28](../engineering/decision-log.md#28-phase-4-group-10--sms-blasts-2026-12-09)).**
+The dispatcher's creation of a blast's messages ("expansion") is a consumer of the accepted blast. It uses a
+**conditional state transition** on the blast's progress counter: each chunk locks the blast row, creates the messages
+of recipients `messages_created + 1` to `+ 1,000` together with their dispatch jobs, history and usage records, links
+them to the recipients and advances the counter, all in one transaction. A crash before commit leaves nothing; a
+second dispatcher skips the locked blast; positions up to the committed counter are never expanded again, and a chunk
+that creates fewer messages than its positions is rolled back and reported. Each
+recipient's message then follows this document like any other message: the blast adds no new submission or receipt
+path, and a blast is never resent as a whole.
 
 ### 2.5 Ordering
 

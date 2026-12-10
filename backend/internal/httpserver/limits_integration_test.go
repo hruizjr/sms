@@ -59,8 +59,8 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 		}
 		rates := ratelimit.New(db, clock)
 		deps, _ := testDeps(true)
-		deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Auth: keys, RateLimiter: rates}
-		deps.Portal = &PortalDeps{Messages: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db),
+		deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Blasts: msgs, Auth: keys, RateLimiter: rates}
+		deps.Portal = &PortalDeps{Messages: msgs, Blasts: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db),
 			SignInLimiter: testSignInLimiter(t, db), RateLimiter: rates, Usage: usage.NewService(db)}
 		return NewRouter(deps)
 	}

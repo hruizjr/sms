@@ -71,7 +71,8 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		SELECT array_agg(tablename || ' ' || tableowner ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public'`)
 	if want := []string{
 		"api_key_rate_buckets sms_migrator", "api_key_rate_limits sms_migrator",
-		"api_keys sms_migrator", "dispatch_jobs sms_migrator", "goose_db_version sms_migrator",
+		"api_keys sms_migrator", "blast_bodies sms_migrator", "blast_recipients sms_migrator", "blasts sms_migrator",
+		"dispatch_jobs sms_migrator", "goose_db_version sms_migrator",
 		"idempotency_keys sms_migrator", "message_bodies sms_migrator", "message_receipts sms_migrator",
 		"message_status_history sms_migrator", "message_usage sms_migrator", "messages sms_migrator",
 		"organization_rate_buckets sms_migrator", "organization_rate_limits sms_migrator", "platform_security_events sms_migrator",
@@ -178,6 +179,17 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	grant("message_usage", []string{"SELECT"}, map[string][]string{"INSERT": {
 		"tenant_id", "message_id", "channel", "api_key_id", "portal_user_id", "accepted_at", "usage_date", "encoding",
 		"segment_count", "idempotency_reference", "request_id"}})
+	// SMS blasts (Phase 4 Group 10). The blast's ID and acceptance time are assigned by the database; only the
+	// expansion progress can be updated.
+	grant("blasts", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "client_reference", "sender_id", "encoding", "segment_count", "recipient_count", "duplicate_count",
+			"channel", "api_key_id", "portal_user_id", "idempotency_reference", "request_id"},
+		"UPDATE": {"messages_created", "expanded_at", "updated_at"}})
+	grant("blast_bodies", []string{"SELECT", "INSERT"}, map[string][]string{"INSERT": {"tenant_id", "blast_id", "body"}})
+	grant("blast_recipients", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "blast_id", "position", "destination"}, "UPDATE": {"message_id"}})
+	want = append(want, "messages.accepted_at INSERT", "messages.blast_id INSERT", "idempotency_keys.blast_id INSERT",
+		"idempotency_keys.blast_id UPDATE")
 	slices.Sort(want)
 	if !slices.Equal(privileges, want) {
 		t.Errorf("sms_app privileges = %v, want %v", privileges, want)
@@ -310,7 +322,8 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 	}{
 		{"bootstrap superuser", roles.Admin, []string{"is a superuser", "has BYPASSRLS", "has CREATEROLE"}},
 		{"migration role", roles.Migrator, []string{
-			"owns tables or other relations: api_key_rate_buckets, api_key_rate_limits, api_keys, dispatch_jobs, " +
+			"owns tables or other relations: api_key_rate_buckets, api_key_rate_limits, api_keys, " +
+				"blast_bodies, blast_recipients, blasts, dispatch_jobs, " +
 				"goose_db_version, goose_db_version_id_seq, " +
 				"idempotency_keys, message_bodies, message_receipts, messages, message_status_history, message_usage, " +
 				"organization_rate_buckets, organization_rate_limits, platform_security_events, " +
@@ -321,7 +334,8 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"reject_audit_event_change(), reject_usage_record_change(), " +
 				"take_rate_tokens(uuid,uuid,text,timestamp with time zone,text,integer,integer,integer,integer)",
 			"may create objects in schemas: public",
-			"has TRUNCATE on: api_key_rate_buckets, api_key_rate_limits, api_keys, dispatch_jobs, goose_db_version, " +
+			"has TRUNCATE on: api_key_rate_buckets, api_key_rate_limits, api_keys, " +
+				"blast_bodies, blast_recipients, blasts, dispatch_jobs, goose_db_version, " +
 				"idempotency_keys, message_bodies, message_receipts, " +
 				"messages, message_status_history, message_usage, organization_rate_buckets, organization_rate_limits, " +
 				"platform_security_events, portal_login_directory, portal_sessions, " +
@@ -477,7 +491,7 @@ func TestIntegrationProvisioningUpgradesAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	runMigrations(t, ctx, migrator, migrations.FS)
-	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261128180000 {
+	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261209120000 {
 		t.Errorf("version after upgrade = %d", v)
 	}
 	if err := database.CheckApplicationRole(ctx, open(t, dbtest.RoleConfig(t, adminCfg, dbroles.App)).Pool()); err != nil {

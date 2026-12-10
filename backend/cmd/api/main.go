@@ -191,6 +191,7 @@ func run() error {
 		TrustedProxies: cfg.HTTP.Proxies.Prefixes,
 		PublicAPI: &httpserver.PublicAPIDeps{
 			Messages:    messages,
+			Blasts:      messages,
 			Auth:        keys,
 			RateLimiter: rates,
 			Metrics:     metrics,
@@ -203,6 +204,7 @@ func run() error {
 			SignInLimiter: signIns,
 			RateLimiter:   rates,
 			Usage:         usageMeter,
+			Blasts:        messages,
 			Metrics:       metrics,
 		},
 	})

@@ -194,14 +194,18 @@ const (
 	// ReasonMessageExceedsQuota: the message alone is larger than a quota (for example more segments than
 	// a daily segment quota), so no period reset helps (RetryAfter == 0).
 	ReasonMessageExceedsQuota QuotaReason = "message_exceeds_quota"
+	// ReasonBlastExceedsQuota: the blast alone (all its messages or segments) is larger than a quota, so no
+	// period reset helps (RetryAfter == 0; G10-4).
+	ReasonBlastExceedsQuota QuotaReason = "blast_exceeds_quota"
 )
 
 // QuotaExceededError reports that accepting the message would exceed one or more configured quotas.
 type QuotaExceededError struct {
 	// Exceeded are the quotas that would be exceeded.
 	Exceeded []Limit
-	// Reason is ReasonMessageExceedsQuota if the message alone is larger than any exceeded quota (even
-	// when another exceeded quota would reset), otherwise ReasonQuotaExhausted.
+	// Reason is ReasonMessageExceedsQuota (ReasonBlastExceedsQuota for a blast) if the message (the blast)
+	// alone is larger than any exceeded quota (even when another exceeded quota would reset), otherwise
+	// ReasonQuotaExhausted.
 	Reason QuotaReason
 	// RetryAfter is the time until every exceeded quota's period has reset (the latest of them), in whole
 	// seconds and at least one second. It is zero for ReasonMessageExceedsQuota: waiting cannot help.
@@ -276,37 +280,90 @@ func Record(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, a Acceptance) e
 	return checkQuota(quota, map[PeriodKind]Totals{
 		PeriodDay:   {Messages: row.DayMessages, Segments: row.DaySegments},
 		PeriodMonth: {Messages: row.MonthMessages, Segments: row.MonthSegments},
-	}, a)
+	}, request{messages: 1, segments: int64(a.Segments), at: a.AcceptedAt, tooLarge: ReasonMessageExceedsQuota})
 }
 
-// checkQuota returns a *QuotaExceededError if a total (which includes this message) exceeds its quota.
-func checkQuota(quota Quota, totals map[PeriodKind]Totals, a Acceptance) error {
+// BlastReservation is a whole blast as ReserveBlast adds it to the counters (G10-4).
+type BlastReservation struct {
+	AcceptedAt time.Time // the blast's accepted_at, assigned by PostgreSQL
+	Messages   int       // distinct recipients: one message each
+	Segments   int       // segments of each message
+}
+
+// ReserveBlast adds a whole blast to the organization's day and month counters through tx, which MUST be the
+// blast-acceptance transaction of database.DB.InTenantTx for tenantID, and checks the configured quotas
+// against the totals that include every message of the blast (owner decision G10-4: a blast that does not fit
+// is refused whole). It returns a *QuotaExceededError (reason quota_exhausted, or blast_exceeds_quota when the
+// blast alone is larger than a quota) or ErrBusy; the caller MUST then roll the transaction back. The blast's
+// usage records are written later, when its messages are created, without counting them again.
+func ReserveBlast(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, b BlastReservation) error {
+	if b.Messages < 1 || b.Segments < 1 {
+		return fmt.Errorf("%w: blast of %d messages of %d segments", ErrInvalidOrigin, b.Messages, b.Segments)
+	}
+	q := sqlcgen.New(tx)
+	tid := pgtype.UUID{Bytes: tenantID, Valid: true}
+	messages, segments := int64(b.Messages), int64(b.Messages)*int64(b.Segments)
+	totals := map[PeriodKind]Totals{}
+	// Day before month, the order of record_message_usage, so acceptances never wait for each other in a cycle.
+	for _, period := range []struct {
+		kind  PeriodKind
+		start time.Time
+	}{{PeriodDay, Day(b.AcceptedAt)}, {PeriodMonth, Month(b.AcceptedAt)}} {
+		row, err := q.AddToUsageCounter(ctx, sqlcgen.AddToUsageCounterParams{
+			TenantID: tid, Period: string(period.kind), PeriodStart: pgDate(period.start), Messages: messages, Segments: segments,
+		})
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "55P03" { // lock_not_available
+			return ErrBusy
+		}
+		if err != nil {
+			return fmt.Errorf("reserve blast usage: %w", err)
+		}
+		totals[period.kind] = Totals{Messages: row.MessageCount, Segments: row.SegmentCount}
+	}
+	quota, err := getQuota(ctx, q, tid)
+	if err != nil {
+		return fmt.Errorf("reserve blast usage: %w", err)
+	}
+	return checkQuota(quota, totals, request{messages: messages, segments: segments, at: b.AcceptedAt, tooLarge: ReasonBlastExceedsQuota})
+}
+
+// request is what checkQuota checks: the messages and segments of one acceptance (a message or a blast).
+type request struct {
+	messages, segments int64
+	at                 time.Time
+	// tooLarge is the reason when the request alone is larger than an exceeded quota.
+	tooLarge QuotaReason
+}
+
+// checkQuota returns a *QuotaExceededError if a total (which includes the request) exceeds its quota.
+func checkQuota(quota Quota, totals map[PeriodKind]Totals, req request) error {
 	var exceeded []Limit
 	var latestReset time.Time
 	impossible := false
 	for _, l := range quota.Limits() {
-		total, own := totals[l.Period].Messages, int64(1)
+		total, own := totals[l.Period].Messages, req.messages
 		if l.Metric == MetricSegments {
-			total, own = totals[l.Period].Segments, int64(a.Segments)
+			total, own = totals[l.Period].Segments, req.segments
 		}
 		if total <= l.Value {
 			continue
 		}
 		exceeded = append(exceeded, l)
 		if own > l.Value {
-			impossible = true // this message alone exceeds the quota: no period reset helps
+			impossible = true // the request alone exceeds the quota: no period reset helps
 		}
-		if end := PeriodEnd(l.Period, a.AcceptedAt); end.After(latestReset) {
+		if end := PeriodEnd(l.Period, req.at); end.After(latestReset) {
 			latestReset = end
 		}
 	}
 	if len(exceeded) == 0 {
 		return nil
 	}
-	e := &QuotaExceededError{Exceeded: exceeded, Reason: ReasonMessageExceedsQuota}
+	e := &QuotaExceededError{Exceeded: exceeded, Reason: req.tooLarge}
 	if !impossible {
 		e.Reason = ReasonQuotaExhausted
-		e.RetryAfter = time.Duration(max(int64(math.Ceil(latestReset.Sub(a.AcceptedAt).Seconds())), 1)) * time.Second
+		e.RetryAfter = time.Duration(max(int64(math.Ceil(latestReset.Sub(req.at).Seconds())), 1)) * time.Second
 	}
 	return e
 }
