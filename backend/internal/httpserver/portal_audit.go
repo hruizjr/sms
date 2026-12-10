@@ -10,6 +10,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/audit"
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
+	"github.com/hruizjr/sms/backend/internal/webhook"
 )
 
 // ListAuditEvents implements GET /portal/v1/audit-events: the organization's security audit log,
@@ -96,7 +97,7 @@ func toPortalAuditEvent(e audit.Entry) portalapi.AuditEvent {
 	}
 	d := e.Details
 	out.Details = portalapi.AuditDetails{ApiKeyName: optionalString(d.APIKeyName), Via: optionalString(d.Via), SenderId: optionalString(d.SenderID),
-		PhoneNumberMasked: optionalString(d.PhoneNumberMasked)}
+		PhoneNumberMasked: optionalString(d.PhoneNumberMasked), WebhookHost: optionalString(d.WebhookHost), WebhookEnabled: d.WebhookEnabled}
 	if d.OptOutCount > 0 {
 		count := d.OptOutCount
 		out.Details.OptOutCount = &count
@@ -161,9 +162,12 @@ func toPortalAuditParty(p audit.Party) portalapi.AuditParty {
 	out := portalapi.AuditParty{Type: portalapi.AuditPartyType(p.Type), Email: optionalString(p.Email)}
 	if p.ID != ([16]byte{}) {
 		var id string
-		if p.Type == string(audit.TargetAPIKey) {
+		switch p.Type {
+		case string(audit.TargetAPIKey):
 			id = apikey.Key{ID: p.ID}.IDString() // the form the API key list uses
-		} else {
+		case string(audit.TargetWebhookEndpoint):
+			id = webhook.EndpointID(p.ID).String() // the form the endpoint list uses
+		default:
 			id = pgtype.UUID{Bytes: p.ID, Valid: true}.String()
 		}
 		out.Id = &id

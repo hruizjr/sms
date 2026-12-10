@@ -450,7 +450,7 @@ func (s *Service) Deliveries(ctx context.Context, tenantID tenancy.ID, id Endpoi
 				CompletedAt: utcPtr(r.CompletedAt), CreatedAt: r.CreatedAt.UTC(),
 			}
 			if r.MessageID.Valid {
-				m := [16]byte(r.MessageID.Bytes)
+				m := r.MessageID.Bytes
 				d.MessageID = &m
 			}
 			if r.LastResponseStatus != nil {

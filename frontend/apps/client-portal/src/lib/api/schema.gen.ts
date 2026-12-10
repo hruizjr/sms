@@ -418,6 +418,133 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/portal/v1/webhook-endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List callback endpoints
+         * @description The organization's status callback endpoints, oldest first (at most 5). A signing secret is never
+         *     returned here. `callbacks_available` is `false` when the platform cannot create endpoints or deliver
+         *     callbacks yet (its encryption key is not configured). Requires `webhooks:manage`.
+         */
+        get: operations["listWebhookEndpoints"];
+        put?: never;
+        /**
+         * Add a callback endpoint
+         * @description Adds an endpoint that will receive a signed `POST` for every change of a message's customer-visible
+         *     status (and test events), for every message of the organization (decision log §30, G12-1 to G12-5).
+         *     The URL must use `https` and its host must be public: private, loopback, link-local and similar
+         *     addresses are refused (`400`), and are refused again at every connection. The owner must re-enter their
+         *     current password, as for API keys (`403 reauthentication-failed` otherwise). At most 5 endpoints
+         *     (`409 endpoint-limit-reached`). The response contains the signing secret (`secret`) **once**.
+         *     `503 webhooks-unavailable`: callbacks are not configured on the platform. Recorded in the audit log
+         *     with the URL's host only. Requires `webhooks:manage`.
+         */
+        post: operations["createWebhookEndpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/webhook-endpoints/{webhook_endpoint_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a callback endpoint
+         * @description Deletes the endpoint, its pending deliveries and its delivery log. An endpoint of another organization
+         *     is reported as `404`. Recorded in the audit log. Requires `webhooks:manage`.
+         */
+        delete: operations["deleteWebhookEndpoint"];
+        options?: never;
+        head?: never;
+        /**
+         * Enable, disable or describe a callback endpoint
+         * @description Changes `enabled` and/or `description` (`null` or an empty string removes it). Disabling an endpoint
+         *     stops its callbacks: its pending deliveries end as `failed` (`endpoint_disabled`) and new events are no
+         *     longer sent to it. Recorded in the audit log when something changed. Requires `webhooks:manage`.
+         */
+        patch: operations["updateWebhookEndpoint"];
+        trace?: never;
+    };
+    "/portal/v1/webhook-endpoints/{webhook_endpoint_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a callback endpoint's delivery log
+         * @description The endpoint's deliveries, most recent first, with cursor pagination: which event, its state
+         *     (`pending`, `delivered`, `failed`), the number of attempts, the last response status or failure, and
+         *     when the next attempt is due. A failed delivery is not resent; the message's status can always be read
+         *     with the messages endpoints. Requires `webhooks:manage`.
+         */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/webhook-endpoints/{webhook_endpoint_id}/secret-rotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace a callback endpoint's signing secret
+         * @description Generates a new signing secret and returns it **once**. The old secret stops working immediately: callbacks
+         *     sent from then on (retries included) are signed with the new one. The owner must re-enter their current
+         *     password. Recorded in the audit log. Requires `webhooks:manage`.
+         */
+        post: operations["rotateWebhookEndpointSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/webhook-endpoints/{webhook_endpoint_id}/test-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test event
+         * @description Queues a `webhook.test` event for this endpoint; it is delivered within seconds like any other event and
+         *     appears in the delivery log. The endpoint must be enabled (`409 endpoint-disabled`). Not recorded in the
+         *     audit log. Requires `webhooks:manage`.
+         */
+        post: operations["sendWebhookTestEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -493,10 +620,13 @@ export interface components {
          *     organization's or an API key's request-rate policy was set, or returned to the default; the
          *     target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
          *     changed); `opt_out.add` (a portal user or an API key added numbers to the opt-out list;
-         *     `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number).
+         *     `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number);
+         *     `webhook_endpoint.create`, `webhook_endpoint.update`, `webhook_endpoint.delete` and
+         *     `webhook_endpoint.rotate_secret` (an owner changed a status callback endpoint; the target is the
+         *     endpoint and `details.webhook_host` its host).
          * @enum {string}
          */
-        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove";
+        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove" | "webhook_endpoint.create" | "webhook_endpoint.update" | "webhook_endpoint.delete" | "webhook_endpoint.rotate_secret";
         /** @description Structured, non-secret details. Only the fields that apply are present. */
         AuditDetails: {
             /** @description The name of the API key that was created or revoked. */
@@ -542,6 +672,10 @@ export interface components {
             sender_id?: string;
             /** @description The administration tool that performed a system action (`smsctl`). */
             via?: string;
+            /** @description Whether the endpoint is enabled after the change (`webhook_endpoint.*` except `delete`). */
+            webhook_enabled?: boolean;
+            /** @description The callback endpoint's host (`webhook_endpoint.*` only); its path and query are never recorded. */
+            webhook_host?: string;
         };
         /**
          * @description One security event of the organization. Never contains passwords, session tokens, API keys or
@@ -588,11 +722,11 @@ export interface components {
             id: string | null;
             /**
              * @description Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
-             *     `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`
-             *     or `api_key`.
+             *     `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`,
+             *     `api_key` or `webhook_endpoint`.
              * @enum {string}
              */
-            type: "portal_user" | "anonymous" | "system" | "portal_session" | "api_key";
+            type: "portal_user" | "anonymous" | "system" | "portal_session" | "api_key" | "webhook_endpoint";
         };
         /** @description The organization's usage quotas (after or before a `quota.update`); `null` is no quota. */
         AuditQuota: {
@@ -799,7 +933,7 @@ export interface components {
          * @description A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
          * @enum {string}
          */
-        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read" | "opt_outs:remove";
+        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read" | "opt_outs:remove" | "webhooks:manage";
         /**
          * @description E.164 phone number. Only Philippine mobile numbers (`+639…`) are served.
          * @example +639000000001
@@ -942,6 +1076,106 @@ export interface components {
              */
             time_zone: "Asia/Manila";
             today: components["schemas"]["UsagePeriod"];
+        };
+        WebhookDelivery: {
+            attempt_count: number;
+            completed_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The event's ID, sent as `webhook-id`. */
+            event_id: string;
+            /** @enum {string} */
+            event_type: "message.status_changed" | "webhook.test";
+            id: string;
+            last_attempt_at: string | null;
+            /**
+             * @description Why the last attempt failed: `timeout`, `connection_error`, `tls_error`, `blocked_destination` (the
+             *     host resolved to a private or otherwise refused address), `redirect` (redirects are not followed),
+             *     `http_status` (a non-`2xx` response), `endpoint_disabled` or `internal_error`; `null` after a success
+             *     or before the first attempt.
+             */
+            last_error: string | null;
+            /** @description The HTTP status of the last response, or `null` when none arrived. */
+            last_response_status: number | null;
+            /** @description The message whose status changed, or `null` for a test event. */
+            message_id: components["schemas"]["MessageId"] | null;
+            /** @description When the next attempt is due (`pending` only), or `null`. */
+            next_attempt_at: string | null;
+            state: components["schemas"]["WebhookDeliveryState"];
+            /** @description The status the event announced, or `null` for a test event. */
+            status: components["schemas"]["MessageStatus"] | null;
+        };
+        WebhookDeliveryList: {
+            data: components["schemas"]["WebhookDelivery"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description `pending` (waiting for its first attempt or a retry), `delivered` (a `2xx` response) or `failed` (retries
+         *     ended 24 hours after the event, or the endpoint was disabled).
+         * @enum {string}
+         */
+        WebhookDeliveryState: "pending" | "delivered" | "failed";
+        WebhookEndpoint: {
+            /** Format: date-time */
+            created_at: string;
+            description: string | null;
+            enabled: boolean;
+            id: components["schemas"]["WebhookEndpointId"];
+            /** @description When the signing secret was last replaced, or `null`. */
+            secret_rotated_at: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The URL callbacks are posted to. */
+            url: string;
+        };
+        WebhookEndpointCreateRequest: {
+            /**
+             * Format: password
+             * @description The signed-in owner's current password (re-authentication). Never stored or logged.
+             */
+            current_password: string;
+            /** @description A note to recognize the endpoint (leading and trailing spaces are removed; no control characters). */
+            description?: string | null;
+            /**
+             * @description An `https` URL whose host is a public address; no user name, password or fragment.
+             * @example https://hooks.example.com/sms-status
+             */
+            url: string;
+        };
+        /**
+         * @description Opaque endpoint identifier.
+         * @example whep_068FQ0JZ8X1Q2T7N5M4K3J2H1G
+         */
+        WebhookEndpointId: string;
+        WebhookEndpointList: {
+            /** @description `false` when the platform cannot create endpoints or deliver callbacks yet. */
+            callbacks_available: boolean;
+            data: components["schemas"]["WebhookEndpoint"][];
+        };
+        WebhookEndpointUpdateRequest: {
+            /** @description The new description; `null` or `""` removes it. */
+            description?: string | null;
+            enabled?: boolean;
+        };
+        WebhookEndpointWithSecret: {
+            /**
+             * @description The signing secret (`whsec_` followed by Base64). Callbacks carry `webhook-signature`: `v1,` and the
+             *     Base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}` under the Base64-decoded part of this
+             *     secret (the Standard Webhooks convention). Returned only in this response.
+             */
+            secret: string;
+            webhook_endpoint: components["schemas"]["WebhookEndpoint"];
+        };
+        WebhookSecretRotateRequest: {
+            /**
+             * Format: password
+             * @description The signed-in owner's current password (re-authentication). Never stored or logged.
+             */
+            current_password: string;
+        };
+        WebhookTestEventQueued: {
+            /** @description The test event's ID (its `webhook-id`). */
+            event_id: string;
         };
     };
     responses: {
@@ -1271,6 +1505,50 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /**
+         * @description `endpoint-limit-reached`: the organization already has 5 endpoints. `endpoint-disabled`: a test event
+         *     needs an enabled endpoint.
+         */
+        WebhookConflict: {
+            headers: {
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.example.invalid/problems/endpoint-limit-reached",
+                 *       "title": "Endpoint limit reached",
+                 *       "status": 409,
+                 *       "detail": "The organization already has 5 callback endpoints. Delete one first.",
+                 *       "request_id": "9b2f4c1e7d3a5b70"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description Status callbacks are not configured on the platform (`webhooks-unavailable`): endpoints cannot be
+         *     added, secrets rotated or test events sent. Nothing was changed.
+         */
+        WebhooksUnavailable: {
+            headers: {
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.example.invalid/problems/webhooks-unavailable",
+                 *       "title": "Status callbacks unavailable",
+                 *       "status": 503,
+                 *       "detail": "Status callbacks are not available yet.",
+                 *       "request_id": "9b2f4c1e7d3a5b71"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         /** @description The blast `id` returned at acceptance. */
@@ -1294,6 +1572,8 @@ export interface components {
         Limit: number;
         /** @description Optional correlation identifier, handled exactly as in the public API. */
         RequestId: string;
+        /** @description The endpoint's `id`. */
+        WebhookEndpointIdPath: components["schemas"]["WebhookEndpointId"];
     };
     requestBodies: never;
     headers: {
@@ -2099,6 +2379,274 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listWebhookEndpoints: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's endpoints. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookEndpointList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createWebhookEndpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookEndpointCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. `secret` is shown only in this response. */
+            201: {
+                headers: {
+                    /** @description `no-store`: the response contains a secret and must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookEndpointWithSecret"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["WebhookConflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["WebhooksUnavailable"];
+        };
+    };
+    deleteWebhookEndpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The endpoint's `id`. */
+                webhook_endpoint_id: components["parameters"]["WebhookEndpointIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateWebhookEndpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The endpoint's `id`. */
+                webhook_endpoint_id: components["parameters"]["WebhookEndpointIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookEndpointUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The endpoint after the change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookEndpoint"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`, used with the same filters. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of items to return. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The endpoint's `id`. */
+                webhook_endpoint_id: components["parameters"]["WebhookEndpointIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the delivery log. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveryList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    rotateWebhookEndpointSecret: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The endpoint's `id`. */
+                webhook_endpoint_id: components["parameters"]["WebhookEndpointIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookSecretRotateRequest"];
+            };
+        };
+        responses: {
+            /** @description The endpoint and its new secret, shown only in this response. */
+            200: {
+                headers: {
+                    /** @description `no-store`: the response contains a secret and must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookEndpointWithSecret"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["WebhooksUnavailable"];
+        };
+    };
+    sendWebhookTestEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The endpoint's `id`. */
+                webhook_endpoint_id: components["parameters"]["WebhookEndpointIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued. */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookTestEventQueued"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["WebhookConflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["WebhooksUnavailable"];
         };
     };
 }

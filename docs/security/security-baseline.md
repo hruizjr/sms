@@ -215,6 +215,12 @@ program; §11 lists the security engineering still required. Nothing here is leg
   of content; exported CSV/Excel cells sanitized against formula injection.
 - Outbound webhooks: HMAC signatures with timestamps (replay protection), URL validation against private,
   loopback, link-local and cloud metadata addresses (SSRF), timeouts, limited redirects.
+  **Implemented for status callbacks (Phase 4 Group 12, decision log §30):** Standard Webhooks HMAC-SHA256
+  signatures with a timestamp; `https` and public hosts only, checked when an endpoint is saved and again for every
+  resolved address at connection time (dialer control); no proxy; **no redirects followed**; 10-second timeout; at
+  most 4 KiB of a response read; per-endpoint secrets stored encrypted (AES-256-GCM, `WEBHOOK_SECRET_KEY`) and shown
+  once; endpoint changes audited with the host only. Private destinations are allowed only by a development setting
+  refused in production.
 
 ## 8. Abuse prevention (messaging-specific)
 

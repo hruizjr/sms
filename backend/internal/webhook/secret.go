@@ -53,12 +53,13 @@ func NewCipher(key []byte) (*Cipher, error) {
 
 // Seal encrypts secret for tenantID: the version byte, a random nonce and the sealed secret.
 func (c *Cipher) Seal(tenantID [16]byte, secret []byte) ([]byte, error) {
-	out := make([]byte, 1+c.aead.NonceSize(), 1+c.aead.NonceSize()+len(secret)+c.aead.Overhead())
-	out[0] = sealVersion
-	if _, err := rand.Read(out[1:]); err != nil {
+	nonce := make([]byte, c.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
 		return nil, fmt.Errorf("generate nonce: %w", err)
 	}
-	return c.aead.Seal(out, out[1:], secret, additionalData(tenantID)), nil
+	out := make([]byte, 0, 1+len(nonce)+len(secret)+c.aead.Overhead())
+	out = append(append(out, sealVersion), nonce...)
+	return c.aead.Seal(out, nonce, secret, additionalData(tenantID)), nil
 }
 
 // Open decrypts a secret sealed for tenantID (the dispatcher, to sign callbacks).

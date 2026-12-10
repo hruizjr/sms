@@ -87,6 +87,7 @@ export function sessionFor(role: 'owner' | 'sender' | 'viewer' = 'owner'): Sessi
               'audit_log:read',
               'usage:read',
               'opt_outs:remove',
+              'webhooks:manage',
             ],
     csrf_token: CSRF,
     expires_at: '2026-11-27T20:00:00Z',

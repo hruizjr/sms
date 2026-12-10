@@ -1,0 +1,199 @@
+openapi: 3.1.1
+info:
+  title: SMS Platform Status Callbacks
+  version: 0.1.0-draft
+  summary: The signed HTTP callbacks the platform sends to your endpoints when a message's status changes.
+  description: |
+    **Status: draft contract (Phase 4 Group 12, decision log §30), implemented against the simulator provider only
+    (no real network).**
+
+    These are not operations of the public API: the platform sends them as `POST` requests to the `https`
+    endpoints an organization owner adds in the client portal (at most 5 per account). The payload fields have the
+    same meaning as in the public API (`public-api-v1.yaml`), whose schemas are referenced here.
+
+    - **At least once, not ordered.** Deduplicate by `webhook-id`; order the events of one message by
+      `data.status_updated_at`. The platform does not promise exactly-once delivery of callbacks or of SMS.
+    - **Retries** for 24 hours after the event, then never again; the current status can always be read with
+      `GET /v1/messages/{message_id}`.
+    - **Signed** with the endpoint's secret (the Standard Webhooks convention). Message text is never sent.
+  contact:
+    name: Platform owner (to be published)
+tags:
+  - name: Status callbacks
+    description: Callbacks the platform sends to your HTTPS endpoints.
+webhooks:
+  message.status_changed:
+    post:
+      tags: [Status callbacks]
+      security: []
+      operationId: messageStatusChanged
+      summary: A message's status changed
+      description: |
+        Sent to every enabled callback endpoint of your account each time the customer-visible `status` of one
+        of your messages changes, for messages submitted through this API, the client portal or a blast. Endpoints
+        are added by an organization owner in the client portal (at most 5); they must use `https` and a public
+        host.
+
+        **Delivery is at least once and not ordered.** The same event (same `webhook-id`) can arrive more than
+        once: deduplicate by `webhook-id`. Events for one message can arrive out of order: compare
+        `data.status_updated_at` and keep the latest. A callback is not proof of anything the `status` itself
+        does not say (see `MessageStatus`).
+
+        **Your response.** Any `2xx` within 10 seconds acknowledges the event; the response body is ignored.
+        A redirect, any other status, a timeout or a connection or TLS failure is a failed attempt; redirects
+        are not followed. Failed attempts are retried with increasing delays (about 30 seconds, doubling, at
+        most one hour apart, randomized) until 24 hours after the event; after that the event is not sent
+        again. You can always read the current status with `GET /v1/messages/{message_id}`.
+
+        **Verify the signature** before trusting a callback, with the endpoint's signing secret (`whsec_`
+        followed by Base64; shown once in the portal). The signed content is
+        `{webhook-id}.{webhook-timestamp}.{raw request body}`; `webhook-signature` is `v1,` followed by the
+        Base64 HMAC-SHA256 of that content under the Base64-decoded part of the secret (the Standard Webhooks
+        convention; existing Standard Webhooks libraries can verify it). Compare in constant time and refuse
+        timestamps more than 5 minutes from your clock to limit replays. After a secret is replaced, every
+        callback (retries included) is signed with the new secret only.
+      parameters:
+        - $ref: '#/components/parameters/WebhookIdHeader'
+        - $ref: '#/components/parameters/WebhookTimestampHeader'
+        - $ref: '#/components/parameters/WebhookSignatureHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageStatusChangedEvent'
+            example:
+              id: evt_068FQ0JZ8X1Q2T7N5M4K3J2H1G
+              type: message.status_changed
+              created_at: '2026-11-25T08:15:41Z'
+              data:
+                message_id: msg_01JDX3P8Q4ZK9R2V6T0B7N5M1C
+                client_reference: login-7f3a2c
+                to: '+639000000001'
+                sender_id: EXAMPLECO
+                blast_id: null
+                status: delivered
+                status_category: final
+                status_reason: null
+                status_updated_at: '2026-11-25T08:15:41Z'
+      responses:
+        '200':
+          description: Any `2xx` response acknowledges the event.
+  webhook.test:
+    post:
+      tags: [Status callbacks]
+      security: []
+      operationId: webhookTest
+      summary: A test event sent from the client portal
+      description: |
+        Sent only to the endpoint an owner tested in the client portal; signed and retried like any other event.
+        `data` is empty. Use it to check that your endpoint receives and verifies callbacks.
+      parameters:
+        - $ref: '#/components/parameters/WebhookIdHeader'
+        - $ref: '#/components/parameters/WebhookTimestampHeader'
+        - $ref: '#/components/parameters/WebhookSignatureHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookTestEvent'
+      responses:
+        '200':
+          description: Any `2xx` response acknowledges the event.
+components:
+  parameters:
+    WebhookIdHeader:
+      name: webhook-id
+      in: header
+      required: true
+      description: The event's ID; the same for every attempt of the same event. Deduplicate by it.
+      schema:
+        type: string
+        maxLength: 64
+        examples: [evt_068FQ0JZ8X1Q2T7N5M4K3J2H1G]
+    WebhookTimestampHeader:
+      name: webhook-timestamp
+      in: header
+      required: true
+      description: When this attempt was signed, in whole seconds since the Unix epoch.
+      schema:
+        type: string
+        pattern: '^[0-9]{1,12}$'
+        examples: ['1764058541']
+    WebhookSignatureHeader:
+      name: webhook-signature
+      in: header
+      required: true
+      description: '`v1,` followed by the Base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`.'
+      schema:
+        type: string
+        maxLength: 256
+        examples: ['v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=']
+  schemas:
+    MessageStatusChangedEvent:
+      type: object
+      description: A `message.status_changed` callback.
+      required: [id, type, created_at, data]
+      properties:
+        id:
+          type: string
+          maxLength: 64
+          description: The event's ID (equal to the `webhook-id` header).
+        type:
+          type: string
+          const: message.status_changed
+        created_at:
+          type: string
+          format: date-time
+          description: When the platform recorded the event.
+        data:
+          type: object
+          required: [message_id, client_reference, to, sender_id, blast_id, status, status_category, status_reason,
+                     status_updated_at]
+          properties:
+            message_id:
+              $ref: './public-api-v1.yaml#/components/schemas/MessageId'
+            client_reference:
+              oneOf:
+                - $ref: './public-api-v1.yaml#/components/schemas/ClientReference'
+                - type: 'null'
+            to:
+              $ref: './public-api-v1.yaml#/components/schemas/PhoneNumber'
+            sender_id:
+              $ref: './public-api-v1.yaml#/components/schemas/SenderId'
+            blast_id:
+              description: The blast the message belongs to, or `null`.
+              oneOf:
+                - $ref: './public-api-v1.yaml#/components/schemas/BlastId'
+                - type: 'null'
+            status:
+              $ref: './public-api-v1.yaml#/components/schemas/MessageStatus'
+            status_category:
+              $ref: './public-api-v1.yaml#/components/schemas/StatusCategory'
+            status_reason:
+              oneOf:
+                - $ref: './public-api-v1.yaml#/components/schemas/StatusReason'
+                - type: 'null'
+            status_updated_at:
+              type: string
+              format: date-time
+              description: When the message entered this status. Use it to order events of one message.
+    WebhookTestEvent:
+      type: object
+      description: A `webhook.test` callback.
+      required: [id, type, created_at, data]
+      properties:
+        id:
+          type: string
+          maxLength: 64
+        type:
+          type: string
+          const: webhook.test
+        created_at:
+          type: string
+          format: date-time
+        data:
+          type: object
+          additionalProperties: false
+          maxProperties: 0

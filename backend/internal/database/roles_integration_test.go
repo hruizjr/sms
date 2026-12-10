@@ -82,6 +82,7 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"portal_users sms_migrator", "provider_receipts sms_migrator", "security_audit_events sms_migrator",
 		"sender_ids sms_migrator", "submission_attempts sms_migrator", "tenants sms_migrator",
 		"usage_counters sms_migrator", "usage_quotas sms_migrator",
+		"webhook_deliveries sms_migrator", "webhook_endpoints sms_migrator", "webhook_events sms_migrator",
 	}; !slices.Equal(owners, want) {
 		t.Errorf("table owners = %v, want %v", owners, want)
 	}
@@ -194,6 +195,15 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	grant("opt_outs", []string{"SELECT", "DELETE"}, map[string][]string{
 		"INSERT": {"tenant_id", "phone_number", "channel", "portal_user_id", "api_key_id"}})
 	grant("platform_opt_outs", []string{"SELECT", "DELETE"}, map[string][]string{"INSERT": {"phone_number"}})
+	// Status callbacks (Phase 4 Group 12): events are insert-only; the database assigns IDs and times.
+	grant("webhook_endpoints", []string{"SELECT", "DELETE"}, map[string][]string{
+		"INSERT": {"tenant_id", "url", "description", "secret_ciphertext", "created_by"},
+		"UPDATE": {"description", "is_enabled", "secret_ciphertext", "secret_rotated_at", "updated_at"}})
+	grant("webhook_events", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "event_type", "message_id", "status", "status_reason", "status_updated_at"}})
+	grant("webhook_deliveries", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "event_id", "endpoint_id", "expires_at"},
+		"UPDATE": {"state", "attempt_count", "next_attempt_at", "last_attempt_at", "last_response_status", "last_error", "completed_at"}})
 	want = append(want, "messages.accepted_at INSERT", "messages.blast_id INSERT", "idempotency_keys.blast_id INSERT",
 		"idempotency_keys.blast_id UPDATE")
 	slices.Sort(want)
@@ -335,7 +345,8 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"opt_outs, organization_rate_buckets, organization_rate_limits, platform_opt_outs, platform_security_events, " +
 				"portal_login_directory, portal_sessions, portal_sign_in_failure_budgets, portal_sign_in_request_buckets, " +
 				"portal_users, provider_receipts, " +
-				"security_audit_events, sender_ids, submission_attempts, tenants, usage_counters, usage_quotas",
+				"security_audit_events, sender_ids, submission_attempts, tenants, usage_counters, usage_quotas, " +
+				"webhook_deliveries, webhook_endpoints, webhook_events",
 			"owns functions: record_message_usage(uuid,uuid,text,uuid,uuid,timestamp with time zone,date,date,text,integer,bytea,text), " +
 				"reject_audit_event_change(), reject_usage_record_change(), " +
 				"take_rate_tokens(uuid,uuid,text,timestamp with time zone,text,integer,integer,integer,integer)",
@@ -347,7 +358,7 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"platform_opt_outs, platform_security_events, portal_login_directory, portal_sessions, " +
 				"portal_sign_in_failure_budgets, portal_sign_in_request_buckets, portal_users, provider_receipts, " +
 				"security_audit_events, sender_ids, " +
-				"submission_attempts, tenants, usage_counters, usage_quotas"}},
+				"submission_attempts, tenants, usage_counters, usage_quotas, webhook_deliveries, webhook_endpoints, webhook_events"}},
 	}
 	for _, tc := range refused {
 		db, err := database.Open(ctx, tc.cfg, "sms-roleguard-test", database.RequireApplicationRole())
@@ -497,7 +508,7 @@ func TestIntegrationProvisioningUpgradesAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	runMigrations(t, ctx, migrator, migrations.FS)
-	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261210120000 {
+	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261210180000 {
 		t.Errorf("version after upgrade = %d", v)
 	}
 	if err := database.CheckApplicationRole(ctx, open(t, dbtest.RoleConfig(t, adminCfg, dbroles.App)).Pool()); err != nil {

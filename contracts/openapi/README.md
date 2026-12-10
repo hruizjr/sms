@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7; opt-out lists implemented in Phase 4 Group 11 (billing and credit enforcement **not implemented**; `402 insufficient-credit` reserved, §5); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-12-10 |
+| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7; opt-out lists implemented in Phase 4 Group 11; status callbacks implemented in Phase 4 Group 12 (§6) (billing and credit enforcement **not implemented**; `402 insufficient-credit` reserved, §5); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-12-10 |
 
 The machine-readable source of truth is [`public-api-v1.yaml`](public-api-v1.yaml) (OpenAPI 3.1,
 ADR-0015). This guide explains the semantics behind it for reviewers and future implementers. The
@@ -24,7 +24,7 @@ provider adapters ([messaging reliability §5.1](../../docs/architecture/messagi
 | In this contract | Not in this contract (and why) |
 | ---------------- | ------------------------------ |
 | `POST /v1/messages` — accept one message to one recipient | ~~Bulk sending~~ — deferred on 2026-11-25 (D-094e), **added on 2026-12-09 as SMS blasts** (Phase 4 Group 10, decision log §28; see the next rows) |
-| `GET /v1/messages/{message_id}` — current status of one message | **Webhooks / status callbacks** — deferred in the candidate MVP (product brief §5); principles in §6 |
+| `GET /v1/messages/{message_id}` — current status of one message | **Status callbacks (webhooks)** — in their own contract, [`status-callbacks-v1.yaml`](status-callbacks-v1.yaml) (Phase 4 Group 12); see §6 |
 | `GET /v1/messages` — list with cursor pagination and filters | **Cost estimate / prices / balances** — monetary representation is open (ADR-0019) |
 | `POST /v1/blasts` — accept one message text to up to 100,000 recipients (an **SMS blast**); `GET /v1/blasts`, `GET /v1/blasts/{blast_id}` (progress and counts per status), `GET /v1/blasts/{blast_id}/recipients` (per-recipient statuses) (Phase 4 Group 10, G10-1) | **Removing opt-out numbers** through the API — portal owners only (G11-4); the platform-wide list is never exposed |
 | `POST /v1/opt-outs`, `GET /v1/opt-outs` — add numbers to the organization's opt-out list, read it (Phase 4 Group 11, G11-3) | |
@@ -63,7 +63,8 @@ Owner-approved set (D-099, 2026-11-25), including `submission_uncertain` as a se
 (D-096, customer-visible part); new values may be added later within `/v1`. The internal states come
 from messaging reliability §3.1. ADR-0021 was accepted on 2026-11-25, **limited to** these eight
 statuses and the initial reason codes; it does not settle the billing treatment of `unknown` and other
-uncertain messages (D-096) or webhook behaviour (D-099), which remain separate open decisions. Every
+uncertain messages (D-096), which remains a separate open decision. Webhook behaviour (D-099) was decided on
+2026-12-10 (Phase 4 Group 12, §6). Every
 internal state maps to exactly one customer status. Clients should branch on `status_category` for robustness, since new status
 values may be added within `/v1`.
 
@@ -182,15 +183,20 @@ middleware (`backend/internal/middleware/requestid.go`): a supplied value of 1-1
 `[A-Za-z0-9._-]` is reused; any other value is ignored (not rejected) and a new identifier is
 generated.
 
-## 6. Webhooks (not in this contract)
+## 6. Status callbacks (webhooks; their own contract)
 
-Webhooks are deferred in the candidate MVP. When they are added (as a separate, owner-approved
-change under `contracts/webhooks/`), they must follow the rules already set elsewhere: delivered
-**at least once** with a stable event ID for deduplication ([messaging reliability §2.4](../../docs/architecture/messaging-reliability.md#24-consumer-requirements-duplicate-detection-and-handling)),
-signed with HMAC and a timestamp, sent only to URLs validated against SSRF
-([security baseline §7](../../docs/security/security-baseline.md#7-application-and-api-security)),
-carrying the same status values as §3, and possibly arriving out of order (clients use
-`status_updated_at` and `GET` as the authority).
+Status callbacks were authorized on 2026-12-10 (Phase 4 Group 12,
+[decision log §30](../../docs/engineering/decision-log.md#30-phase-4-group-12--status-callbacks-webhooks-2026-12-10)).
+They are described in [`status-callbacks-v1.yaml`](status-callbacks-v1.yaml) (OpenAPI 3.1 `webhooks`, no paths),
+kept out of this contract so that no server code is generated for them; its payload schemas reference this
+contract's. Endpoints are managed by organization owners in the client portal (`portal-api-v1.yaml`, tag
+*Webhooks*); there is no public API operation for them. As set earlier, callbacks are delivered
+**at least once** with a stable event ID (`webhook-id`) for deduplication ([messaging reliability §2.4](../../docs/architecture/messaging-reliability.md#24-consumer-requirements-duplicate-detection-and-handling)),
+signed with HMAC and a timestamp (the Standard Webhooks convention), sent only to URLs validated against SSRF
+when saved and at every connection ([security baseline §7](../../docs/security/security-baseline.md#7-application-and-api-security)),
+carry the same status values as §3, and may arrive out of order (clients use `status_updated_at` and `GET` as the
+authority). Failed callbacks are retried for 24 hours after the event; the message text is never sent.
+`contracts/tests/status-callbacks-v1.test.mjs` checks these rules.
 
 ## 7. Owner decisions and remaining provisional items
 
@@ -223,7 +229,7 @@ acceptance of ADR-0018 and ADR-0021 in the [decision log](../../docs/engineering
 | Replay header name `Idempotent-Replayed` | Provisional; name marked "TBD" in [API idempotency §3.5](../../docs/architecture/api-idempotency.md#35-outcomes) and not part of the D-094 decisions |
 | D-145 final domain | Placeholder until decided |
 | D-096 billing treatment of `unknown` and other uncertain messages | **Open**, separate decision; not settled by ADR-0021; no prices in this contract |
-| D-099 webhook behaviour | **Open**, separate decision; not settled by ADR-0021; no webhooks in this contract |
+| D-099 webhook behaviour | **Decided 2026-12-10** (Phase 4 Group 12, decision log §30; scope items pending partner ratification); described in `status-callbacks-v1.yaml`, not in this contract (§6) |
 | Maximum segments per message (D-144, D-105) | Product/provider policy; `422 message-too-long` when exceeded |
 | Sender ID format and length per network | `TODO(telco-confirm)` (telco checklist §9) |
 | D-095, D-097, D-098, ADR-0019 | Open; not modelled in this contract |

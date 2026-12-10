@@ -238,8 +238,8 @@ type BlastRecipient struct {
 	// Status Customer-visible message status. Owner-approved set (D-099, 2026-11-25), extensible: new values
 	// may be added (see Compatibility). ADR-0021 (status model) was accepted on 2026-11-25, limited
 	// to these eight statuses and the initial reason codes; it does not settle the billing treatment
-	// of uncertain messages (D-096) or webhook behaviour (D-099), which remain open. The meaning of
-	// each value,
+	// of uncertain messages (D-096), which remains open. Status callbacks (`status-callbacks-v1.yaml`)
+	// announce every change of this value (Phase 4 Group 12, decision log §30). The meaning of each value,
 	// and how it maps to the platform's internal lifecycle, is documented in
 	// `contracts/openapi/README.md`.
 	//
@@ -304,8 +304,8 @@ type BlastStatusCount struct {
 	// Status Customer-visible message status. Owner-approved set (D-099, 2026-11-25), extensible: new values
 	// may be added (see Compatibility). ADR-0021 (status model) was accepted on 2026-11-25, limited
 	// to these eight statuses and the initial reason codes; it does not settle the billing treatment
-	// of uncertain messages (D-096) or webhook behaviour (D-099), which remain open. The meaning of
-	// each value,
+	// of uncertain messages (D-096), which remains open. Status callbacks (`status-callbacks-v1.yaml`)
+	// announce every change of this value (Phase 4 Group 12, decision log §30). The meaning of each value,
 	// and how it maps to the platform's internal lifecycle, is documented in
 	// `contracts/openapi/README.md`.
 	//
@@ -440,8 +440,8 @@ type Message struct {
 	// Status Customer-visible message status. Owner-approved set (D-099, 2026-11-25), extensible: new values
 	// may be added (see Compatibility). ADR-0021 (status model) was accepted on 2026-11-25, limited
 	// to these eight statuses and the initial reason codes; it does not settle the billing treatment
-	// of uncertain messages (D-096) or webhook behaviour (D-099), which remain open. The meaning of
-	// each value,
+	// of uncertain messages (D-096), which remains open. Status callbacks (`status-callbacks-v1.yaml`)
+	// announce every change of this value (Phase 4 Group 12, decision log §30). The meaning of each value,
 	// and how it maps to the platform's internal lifecycle, is documented in
 	// `contracts/openapi/README.md`.
 	//
@@ -537,8 +537,8 @@ type MessageList struct {
 // MessageStatus Customer-visible message status. Owner-approved set (D-099, 2026-11-25), extensible: new values
 // may be added (see Compatibility). ADR-0021 (status model) was accepted on 2026-11-25, limited
 // to these eight statuses and the initial reason codes; it does not settle the billing treatment
-// of uncertain messages (D-096) or webhook behaviour (D-099), which remain open. The meaning of
-// each value,
+// of uncertain messages (D-096), which remains open. Status callbacks (`status-callbacks-v1.yaml`)
+// announce every change of this value (Phase 4 Group 12, decision log §30). The meaning of each value,
 // and how it maps to the platform's internal lifecycle, is documented in
 // `contracts/openapi/README.md`.
 //

@@ -6,8 +6,8 @@ info:
   description: |
     **Status: draft contract (Phase 3 Group 3), implemented in Phase 4 Group 2 against the simulator provider
     only (no real network). Request-rate limits, usage quotas and usage metering are implemented (Phase 4
-    Group 7); opt-out lists are enforced (Phase 4 Group 11); billing and credit enforcement are not implemented
-    yet.**
+    Group 7); opt-out lists are enforced (Phase 4 Group 11); status callbacks are sent (Phase 4 Group 12,
+    described in `status-callbacks-v1.yaml`); billing and credit enforcement are not implemented yet.**
 
     - **Credit:** no credit is checked or reserved. `402 insufficient-credit` is **reserved and not
       currently returned**. It is not the usage-quota response: a message over a configured usage quota
@@ -1368,8 +1368,8 @@ components:
         Customer-visible message status. Owner-approved set (D-099, 2026-11-25), extensible: new values
         may be added (see Compatibility). ADR-0021 (status model) was accepted on 2026-11-25, limited
         to these eight statuses and the initial reason codes; it does not settle the billing treatment
-        of uncertain messages (D-096) or webhook behaviour (D-099), which remain open. The meaning of
-        each value,
+        of uncertain messages (D-096), which remains open. Status callbacks (`status-callbacks-v1.yaml`)
+        announce every change of this value (Phase 4 Group 12, decision log §30). The meaning of each value,
         and how it maps to the platform's internal lifecycle, is documented in
         `contracts/openapi/README.md`.
 

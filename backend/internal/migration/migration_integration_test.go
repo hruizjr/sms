@@ -37,7 +37,8 @@ const (
 	securityVersion  = 20261128120000 // migrations/20261128120000_create_security_audit_and_sign_in_limits.sql
 	limitsVersion    = 20261128180000 // migrations/20261128180000_create_api_limits_and_usage.sql
 	blastsVersion    = 20261209120000 // migrations/20261209120000_create_blasts.sql
-	latestVersion    = 20261210120000 // migrations/20261210120000_create_opt_outs.sql
+	optOutsVersion   = 20261210120000 // migrations/20261210120000_create_opt_outs.sql
+	latestVersion    = 20261210180000 // migrations/20261210180000_create_webhooks.sql
 )
 
 func testContext(t *testing.T) context.Context {
@@ -128,7 +129,10 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.provider_receipts sms_migrator", "public.security_audit_events sms_migrator", "public.sender_ids sms_migrator",
 		"public.submission_attempts sms_migrator", "public.tenants sms_migrator",
 		"public.usage_counters sms_migrator", "public.usage_quotas sms_migrator",
+		"public.webhook_deliveries sms_migrator", "public.webhook_endpoints sms_migrator", "public.webhook_events sms_migrator",
 	}
+	group12 := []string{"public.webhook_deliveries sms_migrator", "public.webhook_endpoints sms_migrator",
+		"public.webhook_events sms_migrator"}
 	group11 := []string{"public.opt_outs sms_migrator", "public.platform_opt_outs sms_migrator"}
 	group10 := []string{"public.blast_bodies sms_migrator", "public.blast_recipients sms_migrator", "public.blasts sms_migrator"}
 	group7 := []string{"public.api_key_rate_buckets sms_migrator", "public.api_key_rate_limits sms_migrator",
@@ -136,7 +140,8 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.organization_rate_limits sms_migrator", "public.usage_counters sms_migrator", "public.usage_quotas sms_migrator"}
 	group6 := []string{"public.platform_security_events sms_migrator", "public.portal_sign_in_failure_budgets sms_migrator",
 		"public.portal_sign_in_request_buckets sms_migrator", "public.security_audit_events sms_migrator"}
-	afterBlasts := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group11, s) })
+	afterOptOuts := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group12, s) })
+	afterBlasts := slices.DeleteFunc(slices.Clone(afterOptOuts), func(s string) bool { return slices.Contains(group11, s) })
 	afterLimits := slices.DeleteFunc(slices.Clone(afterBlasts), func(s string) bool { return slices.Contains(group10, s) })
 	afterSecurity := slices.DeleteFunc(slices.Clone(afterLimits), func(s string) bool { return slices.Contains(group7, s) })
 	afterPortal := slices.DeleteFunc(slices.Clone(afterSecurity), func(s string) bool { return slices.Contains(group6, s) })
@@ -152,11 +157,18 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		t.Errorf("second Up() = %d results, %v; want 0, nil", len(again), err)
 	}
 
-	// Down rolls back one migration at a time (local development and tests only): first the opt-out tables, then
-	// the blast tables,
+	// Down rolls back one migration at a time (local development and tests only): first the webhook tables, then
+	// the opt-out tables, then the blast tables,
 	// then the API limits and usage tables, then the security audit and sign-in limit tables, then the portal
 	// tables, then the messaging tables, then the tenants table, then the baseline. Rolling back past
 	// zero is reported.
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("Down() error: %v", err)
+	}
+	assertVersion(t, ctx, runner, optOutsVersion)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, afterOptOuts) {
+		t.Errorf("tables after rolling back the webhooks migration = %v, want %v", got, afterOptOuts)
+	}
 	if _, err := runner.Down(ctx); err != nil {
 		t.Fatalf("Down() error: %v", err)
 	}
@@ -376,8 +388,12 @@ func TestIntegrationSecurityMigrationLockTimeout(t *testing.T) {
 			OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ux_api_keys__tenant_id_id')`, "api_keys"},
 		{"blasts migration", blastsVersion, limitsVersion, `SELECT to_regclass('blasts') IS NOT NULL
 			OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'messages' AND column_name = 'blast_id')`, "messages"},
-		{"opt-outs migration", latestVersion, blastsVersion, `SELECT to_regclass('opt_outs') IS NOT NULL
+		{"opt-outs migration", optOutsVersion, blastsVersion, `SELECT to_regclass('opt_outs') IS NOT NULL
 			OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'blasts' AND column_name = 'opted_out_count')`,
+			"security_audit_events"},
+		{"webhooks migration", latestVersion, optOutsVersion, `SELECT to_regclass('webhook_endpoints') IS NOT NULL
+			OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_security_audit_events__action'
+				AND pg_get_constraintdef(oid) LIKE '%webhook_endpoint%')`,
 			"security_audit_events"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

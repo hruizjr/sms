@@ -99,6 +99,9 @@ type PortalDeps struct {
 	// OptOuts maintains the organization's opt-out list (Phase 4 Group 11). Without it, the opt-out routes
 	// answer 404.
 	OptOuts OptOutService
+	// Webhooks manages the organization's status callback endpoints (Phase 4 Group 12). Without it, the
+	// callback endpoint routes answer 404.
+	Webhooks WebhookService
 	// Metrics counts limit refusals (optional).
 	Metrics LimitMetrics
 	// Now is the clock of the deduplication intervals of refusals recorded by the HTTP layer; nil
@@ -128,7 +131,7 @@ func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 	}
 	api := &portalAPI{
 		auth: deps.Auth, svc: deps.Messages, keys: deps.APIKeys, audit: deps.Audit, limiter: deps.SignInLimiter,
-		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, optOuts: deps.OptOuts, metrics: deps.Metrics, now: now, logger: logger,
+		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, optOuts: deps.OptOuts, webhooks: deps.Webhooks, metrics: deps.Metrics, now: now, logger: logger,
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(api.requireSession)
@@ -140,18 +143,19 @@ func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 }
 
 type portalAPI struct {
-	auth    PortalAuthenticator
-	svc     PortalMessageService
-	keys    PortalAPIKeyService
-	audit   PortalAuditService
-	limiter SignInLimiter
-	rates   RequestRateLimiter
-	usage   PortalUsageService
-	blasts  PortalBlastService
-	optOuts OptOutService
-	metrics LimitMetrics
-	now     func() time.Time
-	logger  *slog.Logger
+	auth     PortalAuthenticator
+	svc      PortalMessageService
+	keys     PortalAPIKeyService
+	audit    PortalAuditService
+	limiter  SignInLimiter
+	rates    RequestRateLimiter
+	usage    PortalUsageService
+	blasts   PortalBlastService
+	optOuts  OptOutService
+	webhooks WebhookService
+	metrics  LimitMetrics
+	now      func() time.Time
+	logger   *slog.Logger
 }
 
 var _ portalapi.ServerInterface = (*portalAPI)(nil)

@@ -382,6 +382,9 @@ Choosing a capability for the MVP does not make it buildable. These decisions or
 - **Open questions:** do launch API customers require webhooks on day one (CU-21)?
 - **Owner decision (2026-11-26, EX-1 review):** **Post-MVP.** API clients poll (`GET /v1/messages/{message_id}`) initially; webhook
   infrastructure is deferred. Webhook semantics stay open (D-099).
+- **Owner decision (2026-12-10, Phase 4 Group 12, decision log §30):** status callbacks authorized and implemented
+  (M360-6 reversed the deferral; scope pending partner ratification): per-organization endpoints managed by owners in
+  the portal, every customer-visible status change, signed, at least once, retried for 24 hours.
 
 ### MVP-19 — Analytics dashboards
 - **Problem:** clients want trends and delivery rates.

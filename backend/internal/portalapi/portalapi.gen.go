@@ -52,22 +52,26 @@ func (e ApiKeyScope) Valid() bool {
 
 // Defines values for AuditAction.
 const (
-	AuditActionApiKeyCreate             AuditAction = "api_key.create"
-	AuditActionApiKeyList               AuditAction = "api_key.list"
-	AuditActionApiKeyRevoke             AuditAction = "api_key.revoke"
-	AuditActionAuditLogList             AuditAction = "audit_log.list"
-	AuditActionOptOutAdd                AuditAction = "opt_out.add"
-	AuditActionOptOutRemove             AuditAction = "opt_out.remove"
-	AuditActionPortalAccountLocked      AuditAction = "portal.account_locked"
-	AuditActionPortalSignIn             AuditAction = "portal.sign_in"
-	AuditActionPortalSignOut            AuditAction = "portal.sign_out"
-	AuditActionPortalUserCreate         AuditAction = "portal_user.create"
-	AuditActionPortalUserSessionsRevoke AuditAction = "portal_user.sessions_revoke"
-	AuditActionPortalUserUnlock         AuditAction = "portal_user.unlock"
-	AuditActionQuotaUpdate              AuditAction = "quota.update"
-	AuditActionRateLimitReset           AuditAction = "rate_limit.reset"
-	AuditActionRateLimitUpdate          AuditAction = "rate_limit.update"
-	AuditActionSenderIdApprove          AuditAction = "sender_id.approve"
+	AuditActionApiKeyCreate                AuditAction = "api_key.create"
+	AuditActionApiKeyList                  AuditAction = "api_key.list"
+	AuditActionApiKeyRevoke                AuditAction = "api_key.revoke"
+	AuditActionAuditLogList                AuditAction = "audit_log.list"
+	AuditActionOptOutAdd                   AuditAction = "opt_out.add"
+	AuditActionOptOutRemove                AuditAction = "opt_out.remove"
+	AuditActionPortalAccountLocked         AuditAction = "portal.account_locked"
+	AuditActionPortalSignIn                AuditAction = "portal.sign_in"
+	AuditActionPortalSignOut               AuditAction = "portal.sign_out"
+	AuditActionPortalUserCreate            AuditAction = "portal_user.create"
+	AuditActionPortalUserSessionsRevoke    AuditAction = "portal_user.sessions_revoke"
+	AuditActionPortalUserUnlock            AuditAction = "portal_user.unlock"
+	AuditActionQuotaUpdate                 AuditAction = "quota.update"
+	AuditActionRateLimitReset              AuditAction = "rate_limit.reset"
+	AuditActionRateLimitUpdate             AuditAction = "rate_limit.update"
+	AuditActionSenderIdApprove             AuditAction = "sender_id.approve"
+	AuditActionWebhookEndpointCreate       AuditAction = "webhook_endpoint.create"
+	AuditActionWebhookEndpointDelete       AuditAction = "webhook_endpoint.delete"
+	AuditActionWebhookEndpointRotateSecret AuditAction = "webhook_endpoint.rotate_secret"
+	AuditActionWebhookEndpointUpdate       AuditAction = "webhook_endpoint.update"
 )
 
 // Valid indicates whether the value is a known member of the AuditAction enum.
@@ -104,6 +108,14 @@ func (e AuditAction) Valid() bool {
 	case AuditActionRateLimitUpdate:
 		return true
 	case AuditActionSenderIdApprove:
+		return true
+	case AuditActionWebhookEndpointCreate:
+		return true
+	case AuditActionWebhookEndpointDelete:
+		return true
+	case AuditActionWebhookEndpointRotateSecret:
+		return true
+	case AuditActionWebhookEndpointUpdate:
 		return true
 	default:
 		return false
@@ -172,11 +184,12 @@ func (e AuditOutcome) Valid() bool {
 
 // Defines values for AuditPartyType.
 const (
-	AuditPartyTypeAnonymous     AuditPartyType = "anonymous"
-	AuditPartyTypeApiKey        AuditPartyType = "api_key"
-	AuditPartyTypePortalSession AuditPartyType = "portal_session"
-	AuditPartyTypePortalUser    AuditPartyType = "portal_user"
-	AuditPartyTypeSystem        AuditPartyType = "system"
+	AuditPartyTypeAnonymous       AuditPartyType = "anonymous"
+	AuditPartyTypeApiKey          AuditPartyType = "api_key"
+	AuditPartyTypePortalSession   AuditPartyType = "portal_session"
+	AuditPartyTypePortalUser      AuditPartyType = "portal_user"
+	AuditPartyTypeSystem          AuditPartyType = "system"
+	AuditPartyTypeWebhookEndpoint AuditPartyType = "webhook_endpoint"
 )
 
 // Valid indicates whether the value is a known member of the AuditPartyType enum.
@@ -191,6 +204,8 @@ func (e AuditPartyType) Valid() bool {
 	case AuditPartyTypePortalUser:
 		return true
 	case AuditPartyTypeSystem:
+		return true
+	case AuditPartyTypeWebhookEndpoint:
 		return true
 	default:
 		return false
@@ -289,34 +304,34 @@ func (e InvalidRecipientCode) Valid() bool {
 
 // Defines values for MessageStatus.
 const (
-	Accepted            MessageStatus = "accepted"
-	Delivered           MessageStatus = "delivered"
-	Failed              MessageStatus = "failed"
-	ProviderAccepted    MessageStatus = "provider_accepted"
-	Rejected            MessageStatus = "rejected"
-	SubmissionUncertain MessageStatus = "submission_uncertain"
-	Undelivered         MessageStatus = "undelivered"
-	Unknown             MessageStatus = "unknown"
+	MessageStatusAccepted            MessageStatus = "accepted"
+	MessageStatusDelivered           MessageStatus = "delivered"
+	MessageStatusFailed              MessageStatus = "failed"
+	MessageStatusProviderAccepted    MessageStatus = "provider_accepted"
+	MessageStatusRejected            MessageStatus = "rejected"
+	MessageStatusSubmissionUncertain MessageStatus = "submission_uncertain"
+	MessageStatusUndelivered         MessageStatus = "undelivered"
+	MessageStatusUnknown             MessageStatus = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the MessageStatus enum.
 func (e MessageStatus) Valid() bool {
 	switch e {
-	case Accepted:
+	case MessageStatusAccepted:
 		return true
-	case Delivered:
+	case MessageStatusDelivered:
 		return true
-	case Failed:
+	case MessageStatusFailed:
 		return true
-	case ProviderAccepted:
+	case MessageStatusProviderAccepted:
 		return true
-	case Rejected:
+	case MessageStatusRejected:
 		return true
-	case SubmissionUncertain:
+	case MessageStatusSubmissionUncertain:
 		return true
-	case Undelivered:
+	case MessageStatusUndelivered:
 		return true
-	case Unknown:
+	case MessageStatusUnknown:
 		return true
 	default:
 		return false
@@ -343,12 +358,13 @@ func (e OptOutAddedVia) Valid() bool {
 
 // Defines values for Permission.
 const (
-	PermissionApiKeysManage Permission = "api_keys:manage"
-	PermissionAuditLogRead  Permission = "audit_log:read"
-	PermissionMessagesRead  Permission = "messages:read"
-	PermissionMessagesSend  Permission = "messages:send"
-	PermissionOptOutsRemove Permission = "opt_outs:remove"
-	PermissionUsageRead     Permission = "usage:read"
+	PermissionApiKeysManage  Permission = "api_keys:manage"
+	PermissionAuditLogRead   Permission = "audit_log:read"
+	PermissionMessagesRead   Permission = "messages:read"
+	PermissionMessagesSend   Permission = "messages:send"
+	PermissionOptOutsRemove  Permission = "opt_outs:remove"
+	PermissionUsageRead      Permission = "usage:read"
+	PermissionWebhooksManage Permission = "webhooks:manage"
 )
 
 // Valid indicates whether the value is a known member of the Permission enum.
@@ -365,6 +381,8 @@ func (e Permission) Valid() bool {
 	case PermissionOptOutsRemove:
 		return true
 	case PermissionUsageRead:
+		return true
+	case PermissionWebhooksManage:
 		return true
 	default:
 		return false
@@ -464,6 +482,45 @@ func (e UsageSummaryTimeZone) Valid() bool {
 	}
 }
 
+// Defines values for WebhookDeliveryEventType.
+const (
+	MessageStatusChanged WebhookDeliveryEventType = "message.status_changed"
+	WebhookTest          WebhookDeliveryEventType = "webhook.test"
+)
+
+// Valid indicates whether the value is a known member of the WebhookDeliveryEventType enum.
+func (e WebhookDeliveryEventType) Valid() bool {
+	switch e {
+	case MessageStatusChanged:
+		return true
+	case WebhookTest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookDeliveryState.
+const (
+	WebhookDeliveryStateDelivered WebhookDeliveryState = "delivered"
+	WebhookDeliveryStateFailed    WebhookDeliveryState = "failed"
+	WebhookDeliveryStatePending   WebhookDeliveryState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the WebhookDeliveryState enum.
+func (e WebhookDeliveryState) Valid() bool {
+	switch e {
+	case WebhookDeliveryStateDelivered:
+		return true
+	case WebhookDeliveryStateFailed:
+		return true
+	case WebhookDeliveryStatePending:
+		return true
+	default:
+		return false
+	}
+}
+
 // ApiKey An API key's metadata. Never contains the key's secret or its stored hash.
 type ApiKey struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -539,7 +596,10 @@ type ApiKeyScope string
 // organization's or an API key's request-rate policy was set, or returned to the default; the
 // target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
 // changed); `opt_out.add` (a portal user or an API key added numbers to the opt-out list;
-// `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number).
+// `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number);
+// `webhook_endpoint.create`, `webhook_endpoint.update`, `webhook_endpoint.delete` and
+// `webhook_endpoint.rotate_secret` (an owner changed a status callback endpoint; the target is the
+// endpoint and `details.webhook_host` its host).
 type AuditAction string
 
 // AuditDetails Structured, non-secret details. Only the fields that apply are present.
@@ -594,6 +654,12 @@ type AuditDetails struct {
 
 	// Via The administration tool that performed a system action (`smsctl`).
 	Via *string `json:"via,omitempty"`
+
+	// WebhookEnabled Whether the endpoint is enabled after the change (`webhook_endpoint.*` except `delete`).
+	WebhookEnabled *bool `json:"webhook_enabled,omitempty"`
+
+	// WebhookHost The callback endpoint's host (`webhook_endpoint.*` only); its path and query are never recorded.
+	WebhookHost *string `json:"webhook_host,omitempty"`
 }
 
 // AuditDetailsRateLimitOperation The operation of the changed policy (`rate_limit.*` only).
@@ -615,7 +681,10 @@ type AuditEvent struct {
 	// organization's or an API key's request-rate policy was set, or returned to the default; the
 	// target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
 	// changed); `opt_out.add` (a portal user or an API key added numbers to the opt-out list;
-	// `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number).
+	// `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number);
+	// `webhook_endpoint.create`, `webhook_endpoint.update`, `webhook_endpoint.delete` and
+	// `webhook_endpoint.rotate_secret` (an owner changed a status callback endpoint; the target is the
+	// endpoint and `details.webhook_host` its host).
 	Action AuditAction `json:"action"`
 
 	// Actor The actor or target of an event.
@@ -667,14 +736,14 @@ type AuditParty struct {
 	Id *string `json:"id"`
 
 	// Type Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
-	// `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`
-	// or `api_key`.
+	// `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`,
+	// `api_key` or `webhook_endpoint`.
 	Type AuditPartyType `json:"type"`
 }
 
 // AuditPartyType Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
-// `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`
-// or `api_key`.
+// `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`,
+// `api_key` or `webhook_endpoint`.
 type AuditPartyType string
 
 // AuditQuota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
@@ -1213,6 +1282,127 @@ type UsageSummary struct {
 // UsageSummaryTimeZone The time zone of the calendar days and months (`Asia/Manila`).
 type UsageSummaryTimeZone string
 
+// WebhookDelivery defines model for WebhookDelivery.
+type WebhookDelivery struct {
+	AttemptCount int        `json:"attempt_count"`
+	CompletedAt  *time.Time `json:"completed_at"`
+	CreatedAt    time.Time  `json:"created_at"`
+
+	// EventId The event's ID, sent as `webhook-id`.
+	EventId       string                   `json:"event_id"`
+	EventType     WebhookDeliveryEventType `json:"event_type"`
+	Id            string                   `json:"id"`
+	LastAttemptAt *time.Time               `json:"last_attempt_at"`
+
+	// LastError Why the last attempt failed: `timeout`, `connection_error`, `tls_error`, `blocked_destination` (the
+	// host resolved to a private or otherwise refused address), `redirect` (redirects are not followed),
+	// `http_status` (a non-`2xx` response), `endpoint_disabled` or `internal_error`; `null` after a success
+	// or before the first attempt.
+	LastError *string `json:"last_error"`
+
+	// LastResponseStatus The HTTP status of the last response, or `null` when none arrived.
+	LastResponseStatus *int `json:"last_response_status"`
+
+	// MessageId The message whose status changed, or `null` for a test event.
+	MessageId *MessageId `json:"message_id"`
+
+	// NextAttemptAt When the next attempt is due (`pending` only), or `null`.
+	NextAttemptAt *time.Time `json:"next_attempt_at"`
+
+	// State `pending` (waiting for its first attempt or a retry), `delivered` (a `2xx` response) or `failed` (retries
+	// ended 24 hours after the event, or the endpoint was disabled).
+	State WebhookDeliveryState `json:"state"`
+
+	// Status The status the event announced, or `null` for a test event.
+	Status *MessageStatus `json:"status"`
+}
+
+// WebhookDeliveryEventType defines model for WebhookDelivery.EventType.
+type WebhookDeliveryEventType string
+
+// WebhookDeliveryList defines model for WebhookDeliveryList.
+type WebhookDeliveryList struct {
+	Data       []WebhookDelivery `json:"data"`
+	NextCursor *string           `json:"next_cursor"`
+}
+
+// WebhookDeliveryState `pending` (waiting for its first attempt or a retry), `delivered` (a `2xx` response) or `failed` (retries
+// ended 24 hours after the event, or the endpoint was disabled).
+type WebhookDeliveryState string
+
+// WebhookEndpoint defines model for WebhookEndpoint.
+type WebhookEndpoint struct {
+	CreatedAt   time.Time `json:"created_at"`
+	Description *string   `json:"description"`
+	Enabled     bool      `json:"enabled"`
+
+	// Id Opaque endpoint identifier.
+	//
+	// Examples: whep_068FQ0JZ8X1Q2T7N5M4K3J2H1G
+	Id WebhookEndpointId `json:"id"`
+
+	// SecretRotatedAt When the signing secret was last replaced, or `null`.
+	SecretRotatedAt *time.Time `json:"secret_rotated_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+
+	// Url The URL callbacks are posted to.
+	Url string `json:"url"`
+}
+
+// WebhookEndpointCreateRequest defines model for WebhookEndpointCreateRequest.
+type WebhookEndpointCreateRequest struct {
+	// CurrentPassword The signed-in owner's current password (re-authentication). Never stored or logged.
+	CurrentPassword *string `json:"current_password,omitempty"`
+
+	// Description A note to recognize the endpoint (leading and trailing spaces are removed; no control characters).
+	Description *string `json:"description,omitempty"`
+
+	// Url An `https` URL whose host is a public address; no user name, password or fragment.
+	//
+	// Examples: https://hooks.example.com/sms-status
+	Url string `json:"url"`
+}
+
+// WebhookEndpointId Opaque endpoint identifier.
+//
+// Examples: whep_068FQ0JZ8X1Q2T7N5M4K3J2H1G
+type WebhookEndpointId = string
+
+// WebhookEndpointList defines model for WebhookEndpointList.
+type WebhookEndpointList struct {
+	// CallbacksAvailable `false` when the platform cannot create endpoints or deliver callbacks yet.
+	CallbacksAvailable bool              `json:"callbacks_available"`
+	Data               []WebhookEndpoint `json:"data"`
+}
+
+// WebhookEndpointUpdateRequest defines model for WebhookEndpointUpdateRequest.
+type WebhookEndpointUpdateRequest struct {
+	// Description The new description; `null` or `""` removes it.
+	Description *string `json:"description,omitempty"`
+	Enabled     *bool   `json:"enabled,omitempty"`
+}
+
+// WebhookEndpointWithSecret defines model for WebhookEndpointWithSecret.
+type WebhookEndpointWithSecret struct {
+	// Secret The signing secret (`whsec_` followed by Base64). Callbacks carry `webhook-signature`: `v1,` and the
+	// Base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}` under the Base64-decoded part of this
+	// secret (the Standard Webhooks convention). Returned only in this response.
+	Secret          string          `json:"secret"`
+	WebhookEndpoint WebhookEndpoint `json:"webhook_endpoint"`
+}
+
+// WebhookSecretRotateRequest defines model for WebhookSecretRotateRequest.
+type WebhookSecretRotateRequest struct {
+	// CurrentPassword The signed-in owner's current password (re-authentication). Never stored or logged.
+	CurrentPassword *string `json:"current_password,omitempty"`
+}
+
+// WebhookTestEventQueued defines model for WebhookTestEventQueued.
+type WebhookTestEventQueued struct {
+	// EventId The test event's ID (its `webhook-id`).
+	EventId string `json:"event_id"`
+}
+
 // BlastIdPath Opaque blast identifier assigned at acceptance.
 type BlastIdPath = BlastId
 
@@ -1230,6 +1420,11 @@ type Limit = int
 
 // RequestId defines model for RequestId.
 type RequestId = string
+
+// WebhookEndpointIdPath Opaque endpoint identifier.
+//
+// Examples: whep_068FQ0JZ8X1Q2T7N5M4K3J2H1G
+type WebhookEndpointIdPath = WebhookEndpointId
 
 // BadRequest RFC 9457 problem details; `detail` never contains internal error text.
 type BadRequest = Problem
@@ -1275,6 +1470,12 @@ type UnprocessableMessage = Problem
 
 // UnsupportedMediaType RFC 9457 problem details; `detail` never contains internal error text.
 type UnsupportedMediaType = Problem
+
+// WebhookConflict RFC 9457 problem details; `detail` never contains internal error text.
+type WebhookConflict = Problem
+
+// WebhooksUnavailable RFC 9457 problem details; `detail` never contains internal error text.
+type WebhooksUnavailable = Problem
 
 // ListApiKeysParams defines parameters for ListApiKeys.
 type ListApiKeysParams struct {
@@ -1507,6 +1708,74 @@ type GetUsageParams struct {
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
+// ListWebhookEndpointsParams defines parameters for ListWebhookEndpoints.
+type ListWebhookEndpointsParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// CreateWebhookEndpointParams defines parameters for CreateWebhookEndpoint.
+type CreateWebhookEndpointParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteWebhookEndpointParams defines parameters for DeleteWebhookEndpoint.
+type DeleteWebhookEndpointParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// UpdateWebhookEndpointParams defines parameters for UpdateWebhookEndpoint.
+type UpdateWebhookEndpointParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ListWebhookDeliveriesParams defines parameters for ListWebhookDeliveries.
+type ListWebhookDeliveriesParams struct {
+	// Limit Maximum number of items to return.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`, used with the same filters.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// RotateWebhookEndpointSecretParams defines parameters for RotateWebhookEndpointSecret.
+type RotateWebhookEndpointSecretParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// SendWebhookTestEventParams defines parameters for SendWebhookTestEvent.
+type SendWebhookTestEventParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = ApiKeyCreateRequest
 
@@ -1527,6 +1796,15 @@ type AddOptOutsJSONRequestBody = OptOutAddRequest
 
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
+
+// CreateWebhookEndpointJSONRequestBody defines body for CreateWebhookEndpoint for application/json ContentType.
+type CreateWebhookEndpointJSONRequestBody = WebhookEndpointCreateRequest
+
+// UpdateWebhookEndpointJSONRequestBody defines body for UpdateWebhookEndpoint for application/json ContentType.
+type UpdateWebhookEndpointJSONRequestBody = WebhookEndpointUpdateRequest
+
+// RotateWebhookEndpointSecretJSONRequestBody defines body for RotateWebhookEndpointSecret for application/json ContentType.
+type RotateWebhookEndpointSecretJSONRequestBody = WebhookSecretRotateRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -1596,6 +1874,27 @@ type ServerInterface interface {
 	// GetUsage Read the organization's usage
 	// (GET /portal/v1/usage)
 	GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams)
+	// ListWebhookEndpoints List callback endpoints
+	// (GET /portal/v1/webhook-endpoints)
+	ListWebhookEndpoints(w http.ResponseWriter, r *http.Request, params ListWebhookEndpointsParams)
+	// CreateWebhookEndpoint Add a callback endpoint
+	// (POST /portal/v1/webhook-endpoints)
+	CreateWebhookEndpoint(w http.ResponseWriter, r *http.Request, params CreateWebhookEndpointParams)
+	// DeleteWebhookEndpoint Delete a callback endpoint
+	// (DELETE /portal/v1/webhook-endpoints/{webhook_endpoint_id})
+	DeleteWebhookEndpoint(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params DeleteWebhookEndpointParams)
+	// UpdateWebhookEndpoint Enable, disable or describe a callback endpoint
+	// (PATCH /portal/v1/webhook-endpoints/{webhook_endpoint_id})
+	UpdateWebhookEndpoint(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params UpdateWebhookEndpointParams)
+	// ListWebhookDeliveries Read a callback endpoint's delivery log
+	// (GET /portal/v1/webhook-endpoints/{webhook_endpoint_id}/deliveries)
+	ListWebhookDeliveries(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params ListWebhookDeliveriesParams)
+	// RotateWebhookEndpointSecret Replace a callback endpoint's signing secret
+	// (POST /portal/v1/webhook-endpoints/{webhook_endpoint_id}/secret-rotations)
+	RotateWebhookEndpointSecret(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params RotateWebhookEndpointSecretParams)
+	// SendWebhookTestEvent Send a test event
+	// (POST /portal/v1/webhook-endpoints/{webhook_endpoint_id}/test-events)
+	SendWebhookTestEvent(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params SendWebhookTestEventParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -1731,6 +2030,48 @@ func (_ Unimplemented) SignIn(w http.ResponseWriter, r *http.Request, params Sig
 // GetUsage Read the organization's usage
 // (GET /portal/v1/usage)
 func (_ Unimplemented) GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWebhookEndpoints List callback endpoints
+// (GET /portal/v1/webhook-endpoints)
+func (_ Unimplemented) ListWebhookEndpoints(w http.ResponseWriter, r *http.Request, params ListWebhookEndpointsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateWebhookEndpoint Add a callback endpoint
+// (POST /portal/v1/webhook-endpoints)
+func (_ Unimplemented) CreateWebhookEndpoint(w http.ResponseWriter, r *http.Request, params CreateWebhookEndpointParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteWebhookEndpoint Delete a callback endpoint
+// (DELETE /portal/v1/webhook-endpoints/{webhook_endpoint_id})
+func (_ Unimplemented) DeleteWebhookEndpoint(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params DeleteWebhookEndpointParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateWebhookEndpoint Enable, disable or describe a callback endpoint
+// (PATCH /portal/v1/webhook-endpoints/{webhook_endpoint_id})
+func (_ Unimplemented) UpdateWebhookEndpoint(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params UpdateWebhookEndpointParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWebhookDeliveries Read a callback endpoint's delivery log
+// (GET /portal/v1/webhook-endpoints/{webhook_endpoint_id}/deliveries)
+func (_ Unimplemented) ListWebhookDeliveries(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params ListWebhookDeliveriesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RotateWebhookEndpointSecret Replace a callback endpoint's signing secret
+// (POST /portal/v1/webhook-endpoints/{webhook_endpoint_id}/secret-rotations)
+func (_ Unimplemented) RotateWebhookEndpointSecret(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params RotateWebhookEndpointSecretParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SendWebhookTestEvent Send a test event
+// (POST /portal/v1/webhook-endpoints/{webhook_endpoint_id}/test-events)
+func (_ Unimplemented) SendWebhookTestEvent(w http.ResponseWriter, r *http.Request, webhookEndpointId WebhookEndpointIdPath, params SendWebhookTestEventParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3173,6 +3514,479 @@ func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ListWebhookEndpoints operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookEndpoints(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWebhookEndpointsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebhookEndpoints(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) CreateWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateWebhookEndpointParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWebhookEndpoint(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_endpoint_id" -------------
+	var webhookEndpointId WebhookEndpointIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_endpoint_id", chi.URLParam(r, "webhook_endpoint_id"), &webhookEndpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteWebhookEndpointParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWebhookEndpoint(w, r, webhookEndpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_endpoint_id" -------------
+	var webhookEndpointId WebhookEndpointIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_endpoint_id", chi.URLParam(r, "webhook_endpoint_id"), &webhookEndpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateWebhookEndpointParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateWebhookEndpoint(w, r, webhookEndpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWebhookDeliveries operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_endpoint_id" -------------
+	var webhookEndpointId WebhookEndpointIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_endpoint_id", chi.URLParam(r, "webhook_endpoint_id"), &webhookEndpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWebhookDeliveriesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebhookDeliveries(w, r, webhookEndpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RotateWebhookEndpointSecret operation middleware
+func (siw *ServerInterfaceWrapper) RotateWebhookEndpointSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_endpoint_id" -------------
+	var webhookEndpointId WebhookEndpointIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_endpoint_id", chi.URLParam(r, "webhook_endpoint_id"), &webhookEndpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RotateWebhookEndpointSecretParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RotateWebhookEndpointSecret(w, r, webhookEndpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendWebhookTestEvent operation middleware
+func (siw *ServerInterfaceWrapper) SendWebhookTestEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_endpoint_id" -------------
+	var webhookEndpointId WebhookEndpointIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_endpoint_id", chi.URLParam(r, "webhook_endpoint_id"), &webhookEndpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SendWebhookTestEventParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendWebhookTestEvent(w, r, webhookEndpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -3351,6 +4165,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/portal/v1/opt-outs/{opt_out_id}", wrapper.RemoveOptOut)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/webhook-endpoints", wrapper.ListWebhookEndpoints)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/portal/v1/webhook-endpoints", wrapper.CreateWebhookEndpoint)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/portal/v1/webhook-endpoints/{webhook_endpoint_id}", wrapper.DeleteWebhookEndpoint)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/portal/v1/webhook-endpoints/{webhook_endpoint_id}", wrapper.UpdateWebhookEndpoint)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/portal/v1/webhook-endpoints/{webhook_endpoint_id}/secret-rotations", wrapper.RotateWebhookEndpointSecret)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/portal/v1/webhook-endpoints/{webhook_endpoint_id}/test-events", wrapper.SendWebhookTestEvent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/webhook-endpoints/{webhook_endpoint_id}/deliveries", wrapper.ListWebhookDeliveries)
 	})
 
 	return r

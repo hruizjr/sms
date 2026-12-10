@@ -88,6 +88,13 @@ const NAV: NavSection[] = [
         permission: 'api_keys:manage',
         isCurrent: (p) => p.startsWith('/api-keys'),
       },
+      {
+        to: '/webhooks',
+        label: 'Status callbacks',
+        icon: 'link',
+        permission: 'webhooks:manage',
+        isCurrent: (p) => p.startsWith('/webhooks'),
+      },
     ],
   },
   {

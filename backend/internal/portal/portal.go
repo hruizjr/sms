@@ -94,7 +94,8 @@ type Permission string
 // its security audit log (Phase 4 Group 6; the owner is the organization's account administrator).
 // Every role reads the organization's usage (Phase 4 Group 7, G7-12). Owners and senders add numbers to the
 // organization's opt-out list (messages:send) and every role reads it (messages:read); only the Owner removes
-// numbers from it (Phase 4 Group 11, G11-3, G11-4). User management is not implemented.
+// numbers from it (Phase 4 Group 11, G11-3, G11-4). Only the Owner manages status callback endpoints (Phase 4
+// Group 12, G12-1). User management is not implemented.
 const (
 	PermissionMessagesRead  Permission = "messages:read"
 	PermissionMessagesSend  Permission = "messages:send"
@@ -102,13 +103,15 @@ const (
 	PermissionAuditLogRead  Permission = "audit_log:read"
 	PermissionUsageRead     Permission = "usage:read"
 	PermissionOptOutsRemove Permission = "opt_outs:remove"
+	// PermissionWebhooksManage manages the organization's status callback endpoints (Phase 4 Group 12, G12-1).
+	PermissionWebhooksManage Permission = "webhooks:manage"
 )
 
 // Permissions returns the permissions of r, in a fixed order.
 func (r Role) Permissions() []Permission {
 	switch r {
 	case RoleOwner:
-		return []Permission{PermissionMessagesRead, PermissionMessagesSend, PermissionAPIKeysManage, PermissionAuditLogRead, PermissionUsageRead, PermissionOptOutsRemove}
+		return []Permission{PermissionMessagesRead, PermissionMessagesSend, PermissionAPIKeysManage, PermissionAuditLogRead, PermissionUsageRead, PermissionOptOutsRemove, PermissionWebhooksManage}
 	case RoleSender:
 		return []Permission{PermissionMessagesRead, PermissionMessagesSend, PermissionUsageRead}
 	case RoleViewer:

@@ -80,7 +80,7 @@ func ValidateURL(raw string, allowPrivate bool) (string, error) {
 		return "", &URLError{Reason: "The URL is not valid."}
 	}
 	switch {
-	case u.Scheme != "https" && !(allowPrivate && u.Scheme == "http"):
+	case u.Scheme != "https" && (!allowPrivate || u.Scheme != "http"):
 		return "", &URLError{Reason: "The URL must start with https://."}
 	case u.Opaque != "" || u.Host == "":
 		return "", &URLError{Reason: "The URL has no host."}
