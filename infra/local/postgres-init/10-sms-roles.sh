@@ -28,7 +28,10 @@
 : "${SMS_MIGRATOR_PASSWORD:?SMS_MIGRATOR_PASSWORD is not set: add DB_MIGRATOR_PASSWORD to infra/local/.env and recreate the postgres container}"
 : "${SMS_APP_PASSWORD:?SMS_APP_PASSWORD is not set: add DB_APP_PASSWORD to infra/local/.env and recreate the postgres container}"
 
-psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+# Fails closed: if provisioning fails, no password is set and the script's status is non-zero (the
+# last command is the status check), so a refusal is never hidden by a later successful step.
+sms_roles_ok=true
+psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL' || sms_roles_ok=false
 \set QUIET on
 \i /sms/provision-roles.sql
 \getenv migrator_password SMS_MIGRATOR_PASSWORD
@@ -38,23 +41,24 @@ ALTER ROLE sms_app PASSWORD :'app_password';
 \echo sms-roles: sms_migrator and sms_app provisioned
 SQL
 
-if [ -n "${SMS_ADMIN_PASSWORD:-}" ]; then
-  psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+if [ "$sms_roles_ok" = true ] && [ -n "${SMS_ADMIN_PASSWORD:-}" ]; then
+  psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL' || sms_roles_ok=false
 \set QUIET on
 \getenv admin_password SMS_ADMIN_PASSWORD
 ALTER ROLE sms_admin PASSWORD :'admin_password';
 \echo sms-roles: sms_admin password set
 SQL
-else
+elif [ "$sms_roles_ok" = true ]; then
   echo "sms-roles: SMS_ADMIN_PASSWORD is not set; sms_admin has no password (set DB_ADMIN_PASSWORD to run cmd/admin)"
 fi
-if [ -n "${SMS_ADMIN_BOOTSTRAP_PASSWORD:-}" ]; then
-  psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+if [ "$sms_roles_ok" = true ] && [ -n "${SMS_ADMIN_BOOTSTRAP_PASSWORD:-}" ]; then
+  psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL' || sms_roles_ok=false
 \set QUIET on
 \getenv bootstrap_password SMS_ADMIN_BOOTSTRAP_PASSWORD
 ALTER ROLE sms_admin_bootstrap PASSWORD :'bootstrap_password';
 \echo sms-roles: sms_admin_bootstrap password set
 SQL
-else
+elif [ "$sms_roles_ok" = true ]; then
   echo "sms-roles: SMS_ADMIN_BOOTSTRAP_PASSWORD is not set; sms_admin_bootstrap has no password"
 fi
+[ "$sms_roles_ok" = true ]

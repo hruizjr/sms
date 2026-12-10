@@ -141,3 +141,41 @@ func (r *reader) adminOrigin(env Environment) string {
 	}
 	return u.Scheme + "://" + strings.ToLower(u.Host)
 }
+
+// AdminBootstrapConfig is the configuration of `cmd/admin bootstrap` (G8-42, G8-48). It connects with the
+// bootstrap role's own credentials (DB_USER=sms_admin_bootstrap) and needs no TOTP key. ADMIN_ORIGIN is
+// optional: when set, the setup link is printed as a URL of the admin application.
+type AdminBootstrapConfig struct {
+	Env      Environment
+	Log      LogConfig
+	Database DatabaseConfig
+	Origin   string
+}
+
+// LoadAdminBootstrap reads and validates the bootstrap configuration.
+func LoadAdminBootstrap(lookup LookupFunc) (AdminBootstrapConfig, error) {
+	r := reader{lookup: lookup}
+	cfg := AdminBootstrapConfig{Env: Environment(strings.ToLower(r.str(EnvAppEnv, string(EnvironmentDevelopment))))}
+	switch cfg.Env {
+	case EnvironmentDevelopment, EnvironmentTest, EnvironmentProduction:
+	default:
+		r.fail(EnvAppEnv, "must be one of development, test, production; got %q", cfg.Env)
+	}
+	defaultFormat := LogFormatJSON
+	if cfg.Env == EnvironmentDevelopment {
+		defaultFormat = LogFormatText
+	}
+	cfg.Log.Format = LogFormat(strings.ToLower(r.str(EnvLogFormat, string(defaultFormat))))
+	if cfg.Log.Format != LogFormatText && cfg.Log.Format != LogFormatJSON {
+		r.fail(EnvLogFormat, "must be text or json; got %q", cfg.Log.Format)
+	}
+	cfg.Log.Level = r.logLevel(EnvLogLevel, slog.LevelInfo)
+	cfg.Database = r.database(cfg.Env)
+	if r.str(EnvAdminOrigin, "") != "" {
+		cfg.Origin = r.adminOrigin(cfg.Env)
+	}
+	if len(r.errs) > 0 {
+		return AdminBootstrapConfig{}, fmt.Errorf("invalid configuration: %w", errors.Join(r.errs...))
+	}
+	return cfg, nil
+}

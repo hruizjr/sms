@@ -94,3 +94,21 @@ func TestLoadAdminRequiresTrustedProxiesInProduction(t *testing.T) {
 		t.Fatalf("LoadAdmin with TRUSTED_PROXIES=none: %v", err)
 	}
 }
+
+func TestLoadAdminBootstrap(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadAdminBootstrap(env(map[string]string{EnvDBUser: "sms_admin_bootstrap"}))
+	if err != nil {
+		t.Fatalf("LoadAdminBootstrap: %v", err)
+	}
+	if cfg.Origin != "" || cfg.Database.User != "sms_admin_bootstrap" || cfg.Env != EnvironmentDevelopment {
+		t.Errorf("config = %+v", cfg)
+	}
+	cfg, err = LoadAdminBootstrap(env(map[string]string{EnvAdminOrigin: "https://admin.example.com"}))
+	if err != nil || cfg.Origin != "https://admin.example.com" {
+		t.Fatalf("LoadAdminBootstrap with origin = %q, %v", cfg.Origin, err)
+	}
+	if _, err := LoadAdminBootstrap(env(map[string]string{EnvAppEnv: "test", EnvAdminOrigin: "http://admin.example.com"})); err == nil {
+		t.Fatal("http origin outside development accepted")
+	}
+}

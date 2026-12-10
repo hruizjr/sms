@@ -25,6 +25,9 @@
 #   leave the stack. It needs WEBHOOK_SECRET_KEY in infra/local/.env, as in .env.example.
 # - The prepaid credit test (Phase 4 Group 13) sets a synthetic rate and top-up for that synthetic tenant with
 #   smsctl in this project's database; no real money or payment is involved.
+# - The platform administration test (Phase 4 Group 8) starts cmd/admin (profile "admin") with throwaway
+#   admin role passwords and TOTP key generated for this project only, bootstraps a synthetic first Super Admin
+#   and starts its setup; the setup token is never printed.
 # - The failed-migration test writes one deliberately invalid migration into backend/migrations and
 #   always removes it again (also on failure or Ctrl+C).
 # - Uses only docker, curl and standard shell tools. Extra Compose files can be added with the
@@ -47,6 +50,14 @@ fi
 # The status callback test sends callbacks to another container of this project's own stack (a private
 # address); this overrides infra/local/.env for this project only.
 export WEBHOOK_ALLOW_PRIVATE_DESTINATIONS=true
+# The platform administration test uses throwaway admin role passwords and a throwaway TOTP encryption key,
+# generated for this project only (they override infra/local/.env, which may not set them).
+DB_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+DB_ADMIN_BOOTSTRAP_PASSWORD="$(openssl rand -hex 24)"
+ADMIN_MFA_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+export DB_ADMIN_PASSWORD DB_ADMIN_BOOTSTRAP_PASSWORD ADMIN_MFA_ENCRYPTION_KEY
+ADMIN="http://127.0.0.1:${ADMIN_PORT:-8081}"
+ADMIN_ORIGIN_VALUE="${ADMIN_ORIGIN:-http://127.0.0.1:5174}"
 
 P="$COMPOSE_PROJECT_NAME"
 API="http://127.0.0.1:${API_PORT:-8080}"
@@ -389,6 +400,51 @@ portal GET session
 expect "the signed-out session no longer works (got $portal_code)" equals "$portal_code" 401
 expect "no log contains the portal password" password_not_logged
 rm -f "$hdr_file"
+
+echo "== Platform administration: cmd/admin, roles and bootstrap (Phase 4 Group 8)"
+expect "admin starts (profile admin) and becomes ready" compose --profile admin up -d --wait admin
+expect "admin GET /readyz is 200" equals "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "$ADMIN/readyz" || true)" 200
+expect "the admin's database sessions use sms_admin" equals \
+  "$(psql_value "SELECT coalesce(string_agg(DISTINCT usename, ','), '') FROM pg_stat_activity WHERE application_name = 'sms-admin'")" sms_admin
+expect "admin does not serve the public API (404)" equals "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "$ADMIN/v1/messages" || true)" 404
+expect "the API does not serve the admin API (404)" equals "$(http_code /admin/v1/session)" 404
+admin_code() { curl -s -o /dev/null -w '%{http_code}' -m 5 "$@" || true; }
+expect "admin sign-in without the admin Origin is 403" equals \
+  "$(admin_code -X POST -H 'Content-Type: application/json' -d '{}' "$ADMIN/admin/v1/session")" 403
+expect "admin GET /admin/v1/session without a session is 401" equals "$(admin_code "$ADMIN/admin/v1/session")" 401
+for svc in admin; do
+  expect "$svc runs as user 65532" equals "$(inspect "$svc" '{{.Config.User}}')" "65532:65532"
+  expect "$svc has a read-only root filesystem" equals "$(inspect "$svc" '{{.HostConfig.ReadonlyRootfs}}')" true
+  expect "$svc drops all capabilities" equals "$(inspect "$svc" '{{.HostConfig.CapDrop}}')" "[ALL]"
+done
+admin_refuses_as() { # admin_refuses_as <role> <password> <service> <expected message> [arguments...]
+  local out
+  out="$(DB_PASSWORD="$2" timeout 60 docker compose run --rm --no-deps -T -e DB_USER="$1" -e DB_PASSWORD "$3" "${@:5}" 2>&1)" && return 1
+  grep -q "$4" <<<"$out"
+}
+app_password="$(compose exec -T postgres printenv SMS_APP_PASSWORD)"
+expect "admin refuses to run as sms_app" admin_refuses_as sms_app "$app_password" admin 'as the administration role: is not sms_admin'
+expect "bootstrap refuses the runtime sms_admin credentials" \
+  admin_refuses_as sms_admin "$DB_ADMIN_PASSWORD" admin-bootstrap 'as the bootstrap role: is not sms_admin_bootstrap' \
+  --email wrong-role@admin.example.invalid
+boot_out="$(compose run --rm --no-deps -T admin-bootstrap --email first-admin@admin.example.invalid 2>&1 || true)"
+expect "bootstrap creates the first Super Admin and prints a setup link" \
+  grep -q "^Setup link: ${ADMIN_ORIGIN_VALUE}/setup#token=" <<<"$boot_out"
+setup_token="$(sed -n 's/^Setup link: .*#token=//p' <<<"$boot_out")"
+unset boot_out
+expect "a second bootstrap is refused" bash -c \
+  "docker compose run --rm --no-deps -T admin-bootstrap --email second@admin.example.invalid 2>&1 | grep -q 'an administrator already exists'"
+expect "the setup link starts setup (200)" equals "$(admin_code -X POST -H "Origin: $ADMIN_ORIGIN_VALUE" \
+  -H 'Content-Type: application/json' --data-binary @- "$ADMIN/admin/v1/setup/start" <<<"{\"token\":\"$setup_token\"}")" 200
+expect "an unknown setup link is refused (400 or 404, never 200)" bash -c "[[ \"\$(curl -s -o /dev/null -w '%{http_code}' -m 5 \
+  -X POST -H 'Origin: $ADMIN_ORIGIN_VALUE' -H 'Content-Type: application/json' -d '{\"token\":\"unknown\"}' '$ADMIN/admin/v1/setup/start')\" != 200 ]]"
+expect "the bootstrap is in the platform audit with the bootstrap actor" equals \
+  "$(psql_value "SELECT count(*) FROM platform_admin_audit_events WHERE action = 'admin.bootstrap' AND actor_type = 'bootstrap'")" 1
+expect "no log contains the setup token" bash -c "! docker compose logs --no-log-prefix 2>&1 | grep -qF '$setup_token'"
+unset setup_token
+compose --profile admin stop admin >/dev/null 2>&1
+expect "admin stopped gracefully (exit code 0)" equals "$(inspect admin '{{.State.ExitCode}}')" 0
+compose --profile admin rm -f admin >/dev/null 2>&1
 
 echo "== Security settings"
 for svc in api migrate dispatcher; do
