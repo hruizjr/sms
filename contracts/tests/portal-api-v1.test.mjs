@@ -155,10 +155,8 @@ test('statuses, categories and encodings match the public API', () => {
   for (const name of ['MessageStatus', 'StatusCategory']) {
     assert.deepEqual(spec.components.schemas[name].enum, publicSpec.components.schemas[name].enum, name);
   }
-  assert.deepEqual(
-    spec.components.schemas.Encoding.enum,
-    publicSpec.components.schemas.Message.properties.encoding.enum,
-  );
+  assert.deepEqual(spec.components.schemas.Encoding.enum, publicSpec.components.schemas.Encoding.enum);
+  assert.equal(publicSpec.components.schemas.Message.properties.encoding.$ref, '#/components/schemas/Encoding');
 });
 
 test('responses never contain the message text or provider identifiers', () => {
