@@ -224,7 +224,7 @@ program; §11 lists the security engineering still required. Nothing here is leg
 - Campaign approval rules for new tenants and large campaigns (D-025, D-087).
 - Content policies (e.g. URL handling, prohibited content) — pending telco and regulatory input (D-110, D-123).
 - Velocity limits and anomaly alerts (sudden volume spikes, high failure rates, many opt-outs).
-- Platform-wide suppression list and opt-out enforcement before dispatch — required (D-024, MVP-14); **not implemented** yet. The enforcement point and the resulting API and message behaviour are undecided until suppression is designed.
+- Platform-wide suppression list and opt-out enforcement before dispatch — required (D-024, MVP-14); **implemented in Phase 4 Group 11** ([decision log §29](../engineering/decision-log.md#29-phase-4-group-11--opt-out-lists-2026-12-10)): organization and platform lists checked at acceptance and before each hand-off, skipped in blasts; only owners remove numbers; every change audited with masked numbers; the platform list is never exposed to customers. Keyword opt-out (MVP-15) and the legal obligations (D-122) remain open.
 - Ability to suspend a tenant, sender ID, or campaign immediately (kill switch), audited.
 
 ## 9. Audit logging

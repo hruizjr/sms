@@ -92,6 +92,8 @@ test('every operation except the session declares the permission it requires', (
         ? 'audit_log:read'
         : o.path === '/portal/v1/usage'
         ? 'usage:read'
+        : o.path === '/portal/v1/opt-outs/{opt_out_id}' && o.method === 'delete'
+        ? 'opt_outs:remove'
         : o.method === 'get'
         ? 'messages:read'
         : 'messages:send';

@@ -241,3 +241,53 @@ func TestIntegrationRateLimitAndQuotaCommands(t *testing.T) {
 		t.Errorf("audit events %v, want %v", actions, want)
 	}
 }
+
+// The platform-wide opt-out list (Phase 4 Group 11, G11-5) is maintained only with smsctl.
+func TestIntegrationPlatformOptOutCommands(t *testing.T) {
+	t.Parallel()
+	roles := dbtest.NewMigratedDatabase(t)
+	cfg := roles.App
+	lookup := func(key string) (string, bool) {
+		switch key {
+		case config.EnvDBName:
+			return cfg.Name, true
+		case config.EnvDBUser:
+			return cfg.User, true
+		case config.EnvDBPassword:
+			return cfg.Password.Reveal(), true
+		case config.EnvAppEnv:
+			return "test", true
+		}
+		return os.LookupEnv(key)
+	}
+	smsctl := func(args ...string) (int, string) {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		code := run(context.Background(), args, lookup, strings.NewReader(""), &out, &errOut)
+		return code, out.String() + errOut.String()
+	}
+	for _, tc := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"platform-opt-out", "add", "--phone-number", "09000000002,+639000000001,09000000002"}, exitOK, "2 added, 0 already listed"},
+		{[]string{"platform-opt-out", "add", "--phone-number", "+639000000001"}, exitOK, "0 added, 1 already listed"},
+		{[]string{"platform-opt-out", "add", "--phone-number", "12345"}, exitUsage, "E.164"},
+		{[]string{"platform-opt-out", "add"}, exitUsage, "--phone-number is required"},
+		{[]string{"platform-opt-out", "list"}, exitOK, "+639000000001\t"},
+		{[]string{"platform-opt-out", "list", "--after", "+639000000001"}, exitOK, "+639000000002\t"},
+		{[]string{"platform-opt-out", "list", "--limit", "0"}, exitUsage, "--limit"},
+		{[]string{"platform-opt-out", "remove", "--phone-number", "0900 000 0001"}, exitOK, "removed"},
+		{[]string{"platform-opt-out", "remove", "--phone-number", "+639000000001"}, exitError, "not on the platform opt-out list"},
+		{[]string{"platform-opt-out", "purge"}, exitUsage, "unknown command"},
+	} {
+		code, out := smsctl(tc.args...)
+		if code != tc.code || !strings.Contains(out, tc.want) {
+			t.Errorf("smsctl %v = %d %q, want %d containing %q", tc.args, code, out, tc.code, tc.want)
+		}
+	}
+	if _, out := smsctl("platform-opt-out", "list"); strings.Contains(out, "+639000000001") || !strings.Contains(out, "+639000000002") {
+		t.Errorf("list after removal: %q", out)
+	}
+}

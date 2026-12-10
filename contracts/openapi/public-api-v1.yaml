@@ -6,17 +6,19 @@ info:
   description: |
     **Status: draft contract (Phase 3 Group 3), implemented in Phase 4 Group 2 against the simulator provider
     only (no real network). Request-rate limits, usage quotas and usage metering are implemented (Phase 4
-    Group 7); billing and credit enforcement and recipient suppression (opt-out) enforcement are not
-    implemented yet.**
+    Group 7); opt-out lists are enforced (Phase 4 Group 11); billing and credit enforcement are not implemented
+    yet.**
 
     - **Credit:** no credit is checked or reserved. `402 insufficient-credit` is **reserved and not
       currently returned**. It is not the usage-quota response: a message over a configured usage quota
       is refused with `429 quota-exceeded`, which is implemented (see *Rate limits and quotas*).
-    - **Suppression:** recipients are not currently checked against any suppression or opt-out list,
-      neither when a request is accepted nor before a message is handed to a provider. The
-      `422 recipient-opted-out` response and the status reason `recipient_opted_out` are **reserved and
-      not currently returned**. Where suppression would be enforced, and the resulting API response and
-      message status, are **undecided** until suppression is designed.
+    - **Opt-out lists:** every recipient is checked against the platform-wide opt-out list and the account's
+      own list (`/v1/opt-outs`) twice: when a request is accepted, and again just before each hand-off to the
+      upstream provider. A message to an opted-out number is refused with `422 recipient-opted-out` and
+      nothing is stored; a blast skips its opted-out recipients (`opted_out_count`); a message whose recipient
+      opts out after acceptance is not sent and ends in `rejected` with the reason `recipient_opted_out`.
+      The platform-wide list is never listed to accounts. Keyword opt-out (a recipient replying STOP) does not
+      exist yet: it needs inbound messages.
     Owner decisions recorded on 2026-11-25 are applied. Values still marked *provisional* depend on
     open owner decisions listed in `contracts/openapi/README.md` §7 and the discovery register; they may
     change before `v1` is published.
@@ -106,6 +108,8 @@ tags:
     description: Submit SMS messages and read their status.
   - name: Blasts
     description: Submit one message to many recipients (an SMS blast) and read the status of every message.
+  - name: Opt-outs
+    description: The account's own opt-out list (numbers that must not receive messages).
 security:
   - api_key: []
 paths:
@@ -418,8 +422,11 @@ paths:
         the whole blast does not fit in the account's usage quotas, it is refused with `429 quota-exceeded`
         and nothing is stored: a blast is never accepted in part.
 
-        **Not checked yet:** recipients are not checked against any suppression or opt-out list (see the
-        API description); this is required before production.
+        **Opt-out lists.** Recipients on the platform-wide opt-out list or the account's own list are skipped:
+        they get no message, are not counted against the quotas, are counted in `opted_out_count` and are
+        listed after the other recipients with `status: rejected` and `status_reason: recipient_opted_out`.
+        If every recipient is opted out, the request is refused with `422 recipient-opted-out`. A recipient
+        who opts out after acceptance is not sent either (see the API description).
 
         **Idempotency.** As for `POST /v1/messages`: the `Idempotency-Key` header is required, the normalized
         body (with the recipients in the order given) is compared, and an identical retry replays the
@@ -480,6 +487,7 @@ paths:
                     segment_count: 1
                     recipient_count: 3
                     duplicate_count: 0
+                    opted_out_count: 0
                     messages_created: 0
                     status: processing
                     status_counts:
@@ -605,7 +613,10 @@ paths:
       description: |
         Lists the blast's distinct recipients in the order they were submitted (`position` from 1), each with
         the current status of its message, with cursor pagination. A recipient whose message is not created
-        yet has `message_id: null` and `status: accepted`. Use `message_id` with `GET /v1/messages/{message_id}`
+        yet has `message_id: null` and `status: accepted`. The recipients skipped at acceptance because they
+        were on an opt-out list follow the others (positions after `recipient_count`), in the order submitted,
+        with `message_id: null`, `status: rejected` and `status_reason: recipient_opted_out`; they never get a
+        message. Use `message_id` with `GET /v1/messages/{message_id}`
         for one message's details.
 
         A blast that does not exist **or belongs to another account** returns `404`.
@@ -676,6 +687,123 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/opt-outs:
+    post:
+      tags: [Opt-outs]
+      operationId: addOptOuts
+      summary: Add numbers to the account's opt-out list
+      description: |
+        Adds up to 10,000 numbers to the account's own opt-out list. From then on the platform does not send
+        messages from this account to them: a new message is refused with `422 recipient-opted-out`, a blast
+        skips them, and an accepted message not yet handed to the upstream provider is not sent (it ends in
+        `rejected` with `recipient_opted_out`).
+
+        Numbers already on the list are left as they are (`already_listed_count`), so the request can be
+        repeated safely; no `Idempotency-Key` is needed. Every number must be an E.164 phone number the
+        platform serves (Philippine mobile numbers only); if any is not, the whole request is refused with
+        `400 validation-error` and nothing is added. Numbers cannot be removed through the API: the account's
+        owners remove them in the client portal. Every change is recorded in the account's audit log.
+
+        **Required permission:** `messages:send`.
+        **Rate limits:** one request of the *submit* buckets of the API key and the account; `429 rate-limited`.
+        No quota applies.
+      x-required-permission: messages:send
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptOutAddRequest'
+            examples:
+              numbers:
+                summary: Two numbers (synthetic data)
+                value:
+                  phone_numbers: ['+639000000001', '+639000000002']
+      responses:
+        '200':
+          description: The numbers are on the account's list.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OptOutAddResult'
+              example:
+                added_count: 1
+                already_listed_count: 1
+                duplicate_count: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags: [Opt-outs]
+      operationId: listOptOuts
+      summary: List the account's opt-out list
+      description: |
+        Lists the numbers on the account's own opt-out list, most recently added first, with cursor
+        pagination. Filter by `phone_number` to check one number. The platform-wide opt-out list is never
+        listed.
+
+        **Required permission:** `messages:read`.
+        **Rate limits:** the *read* buckets of the API key and the account; `429 rate-limited`. No quota
+        applies.
+      x-required-permission: messages:read
+      parameters:
+        - name: phone_number
+          in: query
+          required: false
+          description: Return only this number (E.164).
+          schema:
+            $ref: '#/components/schemas/PhoneNumber'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: One page of the list.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OptOutList'
+              example:
+                data:
+                  - id: optout_068FQ0JZ8X1Q2T7N5M4K3J2H1G
+                    phone_number: '+639000000001'
+                    added_via: api
+                    api_key_id: 0d4sz1q7x6n2a8kmr5vbt3hc9w
+                    created_at: '2026-12-10T08:15:30Z'
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
@@ -981,13 +1109,10 @@ components:
         - `sender-id-not-approved` — `sender_id` is not an approved sender ID of the account.
         - `destination-not-supported` — the platform does not serve this destination.
         - `message-too-long` — the body needs more segments than the platform allows.
-        - `recipient-opted-out` — **reserved; not currently returned.** Recipient suppression and
-          opt-out enforcement are not implemented, so no request is refused for this reason today.
-          Where suppression would be enforced, and the resulting API response and message status,
-          are **undecided** until suppression is designed; this entry does not define that
-          behaviour. Possible design approaches include refusing a request before it is accepted, or
-          changing the status of a message after it was accepted; **neither is an approved part of
-          this contract**.
+        - `recipient-opted-out` — the recipient is on the platform-wide opt-out list or the account's own
+          list. Nothing is stored and the `Idempotency-Key` is not recorded. A recipient who opts out after
+          the message was accepted is not refused here: the message ends in `rejected` with the reason
+          `recipient_opted_out` and is not sent.
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestID'
@@ -1072,6 +1197,7 @@ components:
           normalized body.
         - `sender-id-not-approved` — `sender_id` is not an approved sender ID of the account.
         - `message-too-long` — the body needs more segments than the platform allows.
+        - `recipient-opted-out` — every recipient is on an opt-out list, so the blast would send nothing.
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestID'
@@ -1443,6 +1569,7 @@ components:
         - segment_count
         - recipient_count
         - duplicate_count
+        - opted_out_count
         - messages_created
         - status
         - accepted_at
@@ -1466,11 +1593,18 @@ components:
           type: integer
           minimum: 1
           maximum: 100000
-          description: Distinct recipients, so the number of messages of the blast.
+          description: Distinct recipients not on an opt-out list, so the number of messages of the blast.
         duplicate_count:
           type: integer
           minimum: 0
           description: Entries of the request that repeated an earlier recipient and were not sent again.
+        opted_out_count:
+          type: integer
+          minimum: 0
+          maximum: 99999
+          description: |
+            Distinct recipients skipped at acceptance because they were on an opt-out list. They get no message
+            and are not part of `recipient_count` or the counts per status.
         messages_created:
           type: integer
           minimum: 0
@@ -1519,14 +1653,16 @@ components:
           type: integer
           minimum: 1
           maximum: 100000
-          description: Place among the blast's distinct recipients, in request order, from 1.
+          description: |
+            Place among the blast's distinct recipients, in request order, from 1. Recipients skipped because they
+            were on an opt-out list come after the others.
         to:
           $ref: '#/components/schemas/PhoneNumber'
         message_id:
           oneOf:
             - $ref: '#/components/schemas/MessageId'
             - type: 'null'
-          description: The recipient's message, or `null` until it is created.
+          description: The recipient's message, or `null` until it is created (always `null` for a recipient skipped because it was on an opt-out list).
         status:
           $ref: '#/components/schemas/MessageStatus'
         status_category:
@@ -1538,7 +1674,7 @@ components:
         status_updated_at:
           type: [string, 'null']
           format: date-time
-          description: When the message's `status` last changed (UTC), or `null` until the message is created.
+          description: When the message's `status` last changed (UTC), or `null` while there is no message.
     BlastRecipientList:
       type: object
       required: [data, next_cursor]
@@ -1547,6 +1683,76 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BlastRecipient'
+        next_cursor:
+          description: Cursor for the next page, or `null` when there are no more items.
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
+    OptOutAddRequest:
+      type: object
+      additionalProperties: false
+      required: [phone_numbers]
+      properties:
+        phone_numbers:
+          type: array
+          description: 1 to 10,000 numbers in E.164 form. Repeated entries are added once.
+          minItems: 1
+          maxItems: 10000
+          items:
+            type: string
+            maxLength: 64
+    OptOutAddResult:
+      type: object
+      required: [added_count, already_listed_count, duplicate_count]
+      properties:
+        added_count:
+          type: integer
+          minimum: 0
+          description: Numbers added to the list by this request.
+        already_listed_count:
+          type: integer
+          minimum: 0
+          description: Numbers that were on the list already (unchanged).
+        duplicate_count:
+          type: integer
+          minimum: 0
+          description: Entries that repeated an earlier entry of the request.
+    OptOut:
+      type: object
+      description: One number on the account's opt-out list.
+      required: [id, phone_number, added_via, api_key_id, created_at]
+      properties:
+        id:
+          type: string
+          description: Opaque identifier of the entry.
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9_-]+$'
+        phone_number:
+          $ref: '#/components/schemas/PhoneNumber'
+        added_via:
+          type: string
+          description: Where the number was added (`portal` or `api`).
+          enum: [portal, api]
+        api_key_id:
+          description: 'The API key that added the number (when `added_via` is `api`), or `null`.'
+          oneOf:
+            - type: string
+              maxLength: 64
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+          description: When the number was added (UTC).
+    OptOutList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OptOut'
         next_cursor:
           description: Cursor for the next page, or `null` when there are no more items.
           oneOf:

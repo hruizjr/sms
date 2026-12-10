@@ -27,6 +27,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
 	"github.com/hruizjr/sms/backend/internal/messaging/providers"
 	"github.com/hruizjr/sms/backend/internal/observability"
+	"github.com/hruizjr/sms/backend/internal/optout"
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/signinlimit"
@@ -183,6 +184,7 @@ func run() error {
 			<-cleanupDone
 		}
 	}()
+	optOuts := optout.NewService(db)
 	router := httpserver.NewRouter(httpserver.RouterDeps{
 		Logger:         logger,
 		Metrics:        metrics,
@@ -192,6 +194,7 @@ func run() error {
 		PublicAPI: &httpserver.PublicAPIDeps{
 			Messages:    messages,
 			Blasts:      messages,
+			OptOuts:     optOuts,
 			Auth:        keys,
 			RateLimiter: rates,
 			Metrics:     metrics,
@@ -205,6 +208,7 @@ func run() error {
 			RateLimiter:   rates,
 			Usage:         usageMeter,
 			Blasts:        messages,
+			OptOuts:       optOuts,
 			Metrics:       metrics,
 		},
 	})

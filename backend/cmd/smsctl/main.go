@@ -29,6 +29,13 @@
 //	smsctl quota set --tenant TENANT_ID [--daily-messages N|none] [--monthly-messages N|none]
 //	                 [--daily-segments N|none] [--monthly-segments N|none]
 //	smsctl usage show --tenant TENANT_ID
+//	smsctl platform-opt-out add --phone-number E164[,E164...]
+//	smsctl platform-opt-out remove --phone-number E164
+//	smsctl platform-opt-out list [--after E164] [--limit N]
+//
+// The platform-wide opt-out list (Phase 4 Group 11, decision log §29) applies to every organization and is not
+// visible to customers. Until the admin portal exists, it is maintained only with "platform-opt-out"; every
+// change is recorded as a platform security event (via smsctl).
 //
 // Request-rate policies and usage quotas (Phase 4 Group 7, decision log §24): "rate-limit set" overrides
 // the approved default policy of the organization (without --key-id) or of one API key for one operation;
@@ -63,6 +70,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/messaging"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
+	"github.com/hruizjr/sms/backend/internal/optout"
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
@@ -96,6 +104,9 @@ const usageText = `usage:
   smsctl quota set --tenant TENANT_ID [--daily-messages N|none] [--monthly-messages N|none]
                    [--daily-segments N|none] [--monthly-segments N|none]
   smsctl usage show --tenant TENANT_ID
+  smsctl platform-opt-out add --phone-number E164[,E164...]
+  smsctl platform-opt-out remove --phone-number E164
+  smsctl platform-opt-out list [--after E164] [--limit N]
 `
 
 func main() {
@@ -112,6 +123,7 @@ type cli struct {
 	portal   *portal.Service
 	rates    *ratelimit.Limiter
 	usage    *usage.Service
+	optOuts  *optout.Service
 	in       io.Reader
 	out      io.Writer
 }
@@ -152,6 +164,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, stdin io.
 		portal:   accounts,
 		rates:    ratelimit.New(db),
 		usage:    usage.NewService(db),
+		optOuts:  optout.NewService(db),
 		in:       stdin,
 		out:      stdout,
 	}
@@ -195,6 +208,9 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 	operation := fs.String("operation", "", "rate-limit operation: submit or read")
 	rate := fs.Int("rate", 0, "requests per second")
 	capacity := fs.Int("capacity", 0, "bucket capacity")
+	phoneNumber := fs.String("phone-number", "", "phone number(s) in E.164, comma-separated")
+	after := fs.String("after", "", "list numbers after this one")
+	limit := fs.Int("limit", 100, "maximum number of entries to list")
 	quotaFlags := map[string]*string{}
 	for _, n := range []string{"daily-messages", "monthly-messages", "daily-segments", "monthly-segments"} {
 		quotaFlags[n] = fs.String(n, "", "quota: a whole number, or none")
@@ -219,6 +235,10 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 			return err
 		}
 		return c.limits(ctx, cmd, id, limitArgs{keyID: *keyID, operation: *operation, rate: *rate, capacity: *capacity, set: set, quota: quotaFlags})
+	}
+
+	if strings.HasPrefix(cmd, "platform-opt-out ") {
+		return c.platformOptOuts(ctx, cmd, *phoneNumber, *after, *limit)
 	}
 
 	switch cmd {
@@ -493,6 +513,61 @@ func (c *cli) limits(ctx context.Context, cmd string, tenantID tenancy.ID, a lim
 		return nil
 	}
 	return usageError{"unknown command " + cmd}
+}
+
+// platformOptOuts maintains the platform-wide opt-out list (Phase 4 Group 11, G11-5).
+func (c *cli) platformOptOuts(ctx context.Context, cmd, numbers, after string, limit int) error {
+	switch cmd {
+	case "platform-opt-out add":
+		if numbers == "" {
+			return usageError{"--phone-number is required"}
+		}
+		entries := strings.Split(numbers, ",")
+		for i, e := range entries {
+			entries[i] = messaging.NormalizeRecipient(e)
+		}
+		if _, _, invalid := messaging.ValidateRecipients(entries); invalid != nil {
+			return usageError{"--phone-number must contain only Philippine mobile numbers in E.164 (+639XXXXXXXXX)"}
+		}
+		added, err := c.optOuts.AddPlatform(ctx, entries, smsctlName)
+		if err != nil {
+			return err
+		}
+		say(c.out, "platform opt-out list: %d added, %d already listed\n", added, countDistinct(entries)-added)
+		return nil
+	case "platform-opt-out remove":
+		number := messaging.NormalizeRecipient(numbers)
+		if _, _, invalid := messaging.ValidateRecipients([]string{number}); number == "" || invalid != nil {
+			return usageError{"--phone-number must be one Philippine mobile number in E.164 (+639XXXXXXXXX)"}
+		}
+		if err := c.optOuts.RemovePlatform(ctx, number, smsctlName); err != nil {
+			if errors.Is(err, optout.ErrNotFound) {
+				return errors.New("the number is not on the platform opt-out list")
+			}
+			return err
+		}
+		sayln(c.out, "removed from the platform opt-out list")
+		return nil
+	case "platform-opt-out list":
+		if limit < 1 || limit > 1000 {
+			return usageError{"--limit must be between 1 and 1000"}
+		}
+		entries, err := c.optOuts.ListPlatform(ctx, after, limit)
+		for _, e := range entries {
+			say(c.out, "%s\t%s\n", e.PhoneNumber, e.CreatedAt.Format(time.RFC3339))
+		}
+		return err
+	default:
+		return usageError{"unknown command " + cmd}
+	}
+}
+
+func countDistinct(values []string) int {
+	seen := make(map[string]struct{}, len(values))
+	for _, v := range values {
+		seen[v] = struct{}{}
+	}
+	return len(seen)
 }
 
 func printQuota(w io.Writer, q usage.Quota) {

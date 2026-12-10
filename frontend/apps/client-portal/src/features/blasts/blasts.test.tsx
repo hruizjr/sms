@@ -16,6 +16,7 @@ function blastFixture(overrides: Partial<Blast> = {}): Blast {
     segment_count: 1,
     recipient_count: 4,
     duplicate_count: 1,
+    opted_out_count: 0,
     messages_created: 4,
     status: 'completed',
     channel: 'portal',
@@ -38,6 +39,7 @@ function previewFixture(overrides: Partial<BlastPreview> = {}): BlastPreview {
   return {
     recipient_count: 2,
     duplicate_count: 1,
+    opted_out_count: 0,
     invalid_count: 0,
     invalid_recipients: [],
     encoding: 'gsm7',
@@ -172,6 +174,65 @@ describe('blasts', () => {
     expect(creates[0]?.headers['X-CSRF-Token']).toBe(CSRF);
     expect(window.location.pathname).toBe(`/blasts/${BLAST_ID}`);
     expect(screen.getByText('Blast accepted')).toBeInTheDocument();
+  });
+
+  it('shows opted-out numbers as skipped in the review', async () => {
+    renderApp(
+      '/blasts/new',
+      signedIn(
+        'sender',
+        composeRoutes({
+          [PREVIEW]: () =>
+            json(
+              200,
+              previewFixture({ recipient_count: 1, opted_out_count: 1, total_segments: 1 }),
+            ),
+        }),
+      ),
+    );
+    await fill('09000000001\n09000000002');
+    fireEvent.click(screen.getByRole('button', { name: 'Review blast' }));
+    const review = await screen.findByRole('heading', { name: 'Review and send' });
+    const card = review.closest('section') ?? document.body;
+    expect(within(card).getByText('1 recipient')).toBeInTheDocument();
+    expect(within(card).getByText(/1 number skipped: on an opt-out list/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send blast to 1 recipient' })).toBeEnabled();
+  });
+
+  it('does not allow sending when every recipient has opted out', async () => {
+    renderApp(
+      '/blasts/new',
+      signedIn(
+        'sender',
+        composeRoutes({
+          [PREVIEW]: () =>
+            json(
+              200,
+              previewFixture({
+                recipient_count: 0,
+                duplicate_count: 0,
+                opted_out_count: 2,
+                total_segments: 0,
+              }),
+            ),
+        }),
+      ),
+    );
+    await fill('09000000001\n09000000002');
+    fireEvent.click(screen.getByRole('button', { name: 'Review blast' }));
+    expect(await screen.findByText('Every recipient has opted out')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send blast to 0 recipients' })).toBeDisabled();
+  });
+
+  it('shows the opted-out count of a blast', async () => {
+    renderApp(
+      `/blasts/${BLAST_ID}`,
+      signedIn('viewer', {
+        [GET]: () => json(200, blastFixture({ opted_out_count: 2 })),
+        [RECIPIENTS]: () => json(200, { data: [recipient(1)], next_cursor: null }),
+      }),
+    );
+    expect(await screen.findByText(/2 skipped: opted out/)).toBeInTheDocument();
   });
 
   it('lists invalid entries and does not allow sending', async () => {

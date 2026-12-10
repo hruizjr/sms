@@ -171,6 +171,21 @@ describe('compose page', () => {
     ]);
   });
 
+  it('explains that an opted-out recipient cannot be sent to', async () => {
+    renderApp(
+      '/messages/new',
+      signedIn('sender', routes({ [CREATE]: () => problem(422, 'recipient-opted-out') })),
+      keys(),
+    );
+    await fill('+639000000001', 'Hello');
+    fireEvent.click(screen.getByRole('button', { name: 'Review message' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send message' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The recipient has opted out');
+    expect(alert).toHaveTextContent('Nothing was sent.');
+    expect(screen.getByRole('button', { name: 'Review message' })).toBeInTheDocument();
+  });
+
   it('shows the server’s reason when the message is not acceptable, and maps field errors', async () => {
     let response = problem(422, 'sender-id-not-approved', { title: 'Sender ID not approved' });
     renderApp('/messages/new', signedIn('owner', routes({ [CREATE]: () => response })), keys());

@@ -208,8 +208,8 @@ func (q *Queries) ExpandBlastChunk(ctx context.Context, arg ExpandBlastChunkPara
 }
 
 const getBlast = `-- name: GetBlast :one
-SELECT id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count, channel,
-       accepted_at, messages_created, expanded_at
+SELECT id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count, opted_out_count,
+       channel, accepted_at, messages_created, expanded_at
 FROM blasts
 WHERE tenant_id = $1 AND id = $2
 `
@@ -227,6 +227,7 @@ type GetBlastRow struct {
 	SegmentCount    int32
 	RecipientCount  int32
 	DuplicateCount  int32
+	OptedOutCount   int32
 	Channel         string
 	AcceptedAt      time.Time
 	MessagesCreated int32
@@ -244,6 +245,7 @@ func (q *Queries) GetBlast(ctx context.Context, arg GetBlastParams) (GetBlastRow
 		&i.SegmentCount,
 		&i.RecipientCount,
 		&i.DuplicateCount,
+		&i.OptedOutCount,
 		&i.Channel,
 		&i.AcceptedAt,
 		&i.MessagesCreated,
@@ -302,9 +304,9 @@ func (q *Queries) HasBlastMessagesInStates(ctx context.Context, arg HasBlastMess
 
 const insertBlast = `-- name: InsertBlast :one
 INSERT INTO blasts (tenant_id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count,
-                    channel, api_key_id, portal_user_id, idempotency_reference, request_id)
+                    opted_out_count, channel, api_key_id, portal_user_id, idempotency_reference, request_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $12)
+        $8, $9, $10, $11, $12, $13)
 RETURNING id, accepted_at
 `
 
@@ -316,6 +318,7 @@ type InsertBlastParams struct {
 	SegmentCount         int32
 	RecipientCount       int32
 	DuplicateCount       int32
+	OptedOutCount        int32
 	Channel              string
 	ApiKeyID             pgtype.UUID
 	PortalUserID         pgtype.UUID
@@ -337,6 +340,7 @@ func (q *Queries) InsertBlast(ctx context.Context, arg InsertBlastParams) (Inser
 		arg.SegmentCount,
 		arg.RecipientCount,
 		arg.DuplicateCount,
+		arg.OptedOutCount,
 		arg.Channel,
 		arg.ApiKeyID,
 		arg.PortalUserID,
@@ -364,20 +368,28 @@ func (q *Queries) InsertBlastBody(ctx context.Context, arg InsertBlastBodyParams
 }
 
 const insertBlastRecipients = `-- name: InsertBlastRecipients :execrows
-INSERT INTO blast_recipients (tenant_id, blast_id, position, destination)
-SELECT $1::uuid, $2::uuid, r.position::integer, r.destination
-FROM unnest($3::text[]) WITH ORDINALITY AS r(destination, position)
+INSERT INTO blast_recipients (tenant_id, blast_id, position, destination, opted_out)
+SELECT $1::uuid, $2::uuid, r.position::integer, r.destination,
+       r.position > cardinality($3::text[])
+FROM unnest($3::text[] || $4::text[]) WITH ORDINALITY AS r(destination, position)
 `
 
 type InsertBlastRecipientsParams struct {
-	TenantID     pgtype.UUID
-	BlastID      pgtype.UUID
-	Destinations []string
+	TenantID             pgtype.UUID
+	BlastID              pgtype.UUID
+	Destinations         []string
+	OptedOutDestinations []string
 }
 
-// The distinct recipients, numbered from 1 in the order given.
+// The distinct recipients, numbered from 1 in the order given, then the entries skipped because they are on an
+// opt-out list (G11-2), numbered after them and marked opted_out.
 func (q *Queries) InsertBlastRecipients(ctx context.Context, arg InsertBlastRecipientsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertBlastRecipients, arg.TenantID, arg.BlastID, arg.Destinations)
+	result, err := q.db.Exec(ctx, insertBlastRecipients,
+		arg.TenantID,
+		arg.BlastID,
+		arg.Destinations,
+		arg.OptedOutDestinations,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -385,14 +397,15 @@ func (q *Queries) InsertBlastRecipients(ctx context.Context, arg InsertBlastReci
 }
 
 const listBlastRecipients = `-- name: ListBlastRecipients :many
-SELECT r.position, r.destination, m.id AS message_id, m.status, m.status_reason, m.status_updated_at
+SELECT r.position, r.destination, r.opted_out, m.id AS message_id, m.status, m.status_reason, m.status_updated_at
 FROM blast_recipients r
 LEFT JOIN messages m ON m.tenant_id = r.tenant_id AND m.id = r.message_id
 WHERE r.tenant_id = $1 AND r.blast_id = $2 AND r.position > $3
   AND ($4::text[] IS NULL OR m.status = ANY ($4::text[])
-       OR (m.id IS NULL AND $5::boolean))
+       OR (m.id IS NULL AND NOT r.opted_out AND $5::boolean)
+       OR (r.opted_out AND $6::boolean))
 ORDER BY r.position
-LIMIT $6
+LIMIT $7
 `
 
 type ListBlastRecipientsParams struct {
@@ -401,12 +414,14 @@ type ListBlastRecipientsParams struct {
 	AfterPosition    int32
 	States           []string
 	IncludeUncreated bool
+	IncludeOptedOut  bool
 	PageLimit        int32
 }
 
 type ListBlastRecipientsRow struct {
 	Position        int32
 	Destination     string
+	OptedOut        bool
 	MessageID       pgtype.UUID
 	Status          *string
 	StatusReason    *string
@@ -414,8 +429,9 @@ type ListBlastRecipientsRow struct {
 }
 
 // The blast's recipients in request order from after_position, with their message when it exists. An
-// optional state filter (NULL: all) keeps only recipients whose message is in one of the states, and also
-// those without a message yet when include_uncreated is true (they are shown as accepted).
+// optional state filter (NULL: all) keeps only recipients whose message is in one of the states, also those
+// without a message yet when include_uncreated is true (they are shown as accepted), and the skipped opted-out
+// entries when include_opted_out is true (they are shown as rejected, G11-2).
 func (q *Queries) ListBlastRecipients(ctx context.Context, arg ListBlastRecipientsParams) ([]ListBlastRecipientsRow, error) {
 	rows, err := q.db.Query(ctx, listBlastRecipients,
 		arg.TenantID,
@@ -423,6 +439,7 @@ func (q *Queries) ListBlastRecipients(ctx context.Context, arg ListBlastRecipien
 		arg.AfterPosition,
 		arg.States,
 		arg.IncludeUncreated,
+		arg.IncludeOptedOut,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -435,6 +452,7 @@ func (q *Queries) ListBlastRecipients(ctx context.Context, arg ListBlastRecipien
 		if err := rows.Scan(
 			&i.Position,
 			&i.Destination,
+			&i.OptedOut,
 			&i.MessageID,
 			&i.Status,
 			&i.StatusReason,
@@ -451,8 +469,8 @@ func (q *Queries) ListBlastRecipients(ctx context.Context, arg ListBlastRecipien
 }
 
 const listBlasts = `-- name: ListBlasts :many
-SELECT id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count, channel,
-       accepted_at, messages_created, expanded_at
+SELECT id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count, opted_out_count,
+       channel, accepted_at, messages_created, expanded_at
 FROM blasts
 WHERE tenant_id = $1
   AND ($2::timestamptz IS NULL
@@ -476,6 +494,7 @@ type ListBlastsRow struct {
 	SegmentCount    int32
 	RecipientCount  int32
 	DuplicateCount  int32
+	OptedOutCount   int32
 	Channel         string
 	AcceptedAt      time.Time
 	MessagesCreated int32
@@ -505,6 +524,7 @@ func (q *Queries) ListBlasts(ctx context.Context, arg ListBlastsParams) ([]ListB
 			&i.SegmentCount,
 			&i.RecipientCount,
 			&i.DuplicateCount,
+			&i.OptedOutCount,
 			&i.Channel,
 			&i.AcceptedAt,
 			&i.MessagesCreated,

@@ -96,6 +96,9 @@ type PortalDeps struct {
 	Usage PortalUsageService
 	// Blasts reviews, accepts and reads SMS blasts (Phase 4 Group 10).
 	Blasts PortalBlastService
+	// OptOuts maintains the organization's opt-out list (Phase 4 Group 11). Without it, the opt-out routes
+	// answer 404.
+	OptOuts OptOutService
 	// Metrics counts limit refusals (optional).
 	Metrics LimitMetrics
 	// Now is the clock of the deduplication intervals of refusals recorded by the HTTP layer; nil
@@ -125,7 +128,7 @@ func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 	}
 	api := &portalAPI{
 		auth: deps.Auth, svc: deps.Messages, keys: deps.APIKeys, audit: deps.Audit, limiter: deps.SignInLimiter,
-		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, metrics: deps.Metrics, now: now, logger: logger,
+		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, optOuts: deps.OptOuts, metrics: deps.Metrics, now: now, logger: logger,
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(api.requireSession)
@@ -145,6 +148,7 @@ type portalAPI struct {
 	rates   RequestRateLimiter
 	usage   PortalUsageService
 	blasts  PortalBlastService
+	optOuts OptOutService
 	metrics LimitMetrics
 	now     func() time.Time
 	logger  *slog.Logger
@@ -513,6 +517,9 @@ func (a *portalAPI) CreateMessage(w http.ResponseWriter, r *http.Request, params
 		w.Header().Set("Retry-After", "1")
 		writePortalProblem(w, r, http.StatusConflict, "idempotency-request-in-progress", "A request with this Idempotency-Key is in progress",
 			"Retry after the indicated delay with the same key and body.", nil)
+	case errors.Is(err, messaging.ErrRecipientOptedOut):
+		writePortalProblem(w, r, http.StatusUnprocessableEntity, "recipient-opted-out", "Recipient opted out",
+			"The recipient is on an opt-out list. Nothing was sent.", nil)
 	case errors.Is(err, messaging.ErrSenderIDNotApproved):
 		writePortalProblem(w, r, http.StatusUnprocessableEntity, "sender-id-not-approved", "Sender ID not approved",
 			"The sender ID is not an approved sender ID for this account.", nil)

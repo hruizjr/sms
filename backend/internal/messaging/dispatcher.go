@@ -279,6 +279,20 @@ func (d *Dispatcher) startAttempt(ctx context.Context, tenantID tenancy.ID, id M
 			}
 			return q.CompleteDispatchJob(ctx, sqlcgen.CompleteDispatchJobParams{TenantID: tid, MessageID: mid})
 		}
+		// The opt-out lists, again just before the hand-off (G11-1): a number opted out after acceptance (for
+		// example during a long blast, or before a retry) is not sent.
+		optedOut, err := q.IsOptedOut(ctx, sqlcgen.IsOptedOutParams{TenantID: tid, PhoneNumber: m.Destination})
+		if err != nil {
+			return err
+		}
+		if optedOut {
+			if err := transition(ctx, q, tid, mid, StateQueued, StateRejected, reasonPtr(ReasonRecipientOptedOut), "dispatcher", pgtype.UUID{}, pgtype.UUID{}, nil); err != nil {
+				return err
+			}
+			d.logger.InfoContext(ctx, "recipient opted out; message not sent",
+				slog.String("tenant_id", tenantID.String()), slog.String("message_id", id.String()))
+			return q.CompleteDispatchJob(ctx, sqlcgen.CompleteDispatchJobParams{TenantID: tid, MessageID: mid})
+		}
 		number := int(m.Attempts) + 1
 		attemptID, err := q.StartSubmissionAttempt(ctx, sqlcgen.StartSubmissionAttemptParams{
 			TenantID: tid, MessageID: mid, AttemptNumber: int32(number), ProviderID: d.provider.ID(), //nolint:gosec // G115: bounded by MaxAttempts

@@ -95,7 +95,12 @@ func toPortalAuditEvent(e audit.Entry) portalapi.AuditEvent {
 		out.Target = &t
 	}
 	d := e.Details
-	out.Details = portalapi.AuditDetails{ApiKeyName: optionalString(d.APIKeyName), Via: optionalString(d.Via), SenderId: optionalString(d.SenderID)}
+	out.Details = portalapi.AuditDetails{ApiKeyName: optionalString(d.APIKeyName), Via: optionalString(d.Via), SenderId: optionalString(d.SenderID),
+		PhoneNumberMasked: optionalString(d.PhoneNumberMasked)}
+	if d.OptOutCount > 0 {
+		count := d.OptOutCount
+		out.Details.OptOutCount = &count
+	}
 	if d.RateLimitScope != "" {
 		scope := portalapi.AuditDetailsRateLimitScope(d.RateLimitScope)
 		out.Details.RateLimitScope = &scope

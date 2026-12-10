@@ -23,30 +23,32 @@ RETURNING blast_id;
 
 -- name: InsertBlast :one
 INSERT INTO blasts (tenant_id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count,
-                    channel, api_key_id, portal_user_id, idempotency_reference, request_id)
+                    opted_out_count, channel, api_key_id, portal_user_id, idempotency_reference, request_id)
 VALUES (@tenant_id, @client_reference, @sender_id, @encoding, @segment_count, @recipient_count, @duplicate_count,
-        @channel, @api_key_id, @portal_user_id, @idempotency_reference, @request_id)
+        @opted_out_count, @channel, @api_key_id, @portal_user_id, @idempotency_reference, @request_id)
 RETURNING id, accepted_at;
 
 -- name: InsertBlastBody :exec
 INSERT INTO blast_bodies (tenant_id, blast_id, body) VALUES (@tenant_id, @blast_id, @body);
 
 -- name: InsertBlastRecipients :execrows
--- The distinct recipients, numbered from 1 in the order given.
-INSERT INTO blast_recipients (tenant_id, blast_id, position, destination)
-SELECT @tenant_id::uuid, @blast_id::uuid, r.position::integer, r.destination
-FROM unnest(@destinations::text[]) WITH ORDINALITY AS r(destination, position);
+-- The distinct recipients, numbered from 1 in the order given, then the entries skipped because they are on an
+-- opt-out list (G11-2), numbered after them and marked opted_out.
+INSERT INTO blast_recipients (tenant_id, blast_id, position, destination, opted_out)
+SELECT @tenant_id::uuid, @blast_id::uuid, r.position::integer, r.destination,
+       r.position > cardinality(@destinations::text[])
+FROM unnest(@destinations::text[] || @opted_out_destinations::text[]) WITH ORDINALITY AS r(destination, position);
 
 -- name: GetBlast :one
-SELECT id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count, channel,
-       accepted_at, messages_created, expanded_at
+SELECT id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count, opted_out_count,
+       channel, accepted_at, messages_created, expanded_at
 FROM blasts
 WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ListBlasts :many
 -- Newest acceptance first; keyset pagination on (accepted_at, id).
-SELECT id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count, channel,
-       accepted_at, messages_created, expanded_at
+SELECT id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count, opted_out_count,
+       channel, accepted_at, messages_created, expanded_at
 FROM blasts
 WHERE tenant_id = @tenant_id
   AND (sqlc.narg(cursor_accepted_at)::timestamptz IS NULL
@@ -69,14 +71,16 @@ SELECT EXISTS (
 
 -- name: ListBlastRecipients :many
 -- The blast's recipients in request order from after_position, with their message when it exists. An
--- optional state filter (NULL: all) keeps only recipients whose message is in one of the states, and also
--- those without a message yet when include_uncreated is true (they are shown as accepted).
-SELECT r.position, r.destination, m.id AS message_id, m.status, m.status_reason, m.status_updated_at
+-- optional state filter (NULL: all) keeps only recipients whose message is in one of the states, also those
+-- without a message yet when include_uncreated is true (they are shown as accepted), and the skipped opted-out
+-- entries when include_opted_out is true (they are shown as rejected, G11-2).
+SELECT r.position, r.destination, r.opted_out, m.id AS message_id, m.status, m.status_reason, m.status_updated_at
 FROM blast_recipients r
 LEFT JOIN messages m ON m.tenant_id = r.tenant_id AND m.id = r.message_id
 WHERE r.tenant_id = @tenant_id AND r.blast_id = @blast_id AND r.position > @after_position
   AND (sqlc.narg(states)::text[] IS NULL OR m.status = ANY (sqlc.narg(states)::text[])
-       OR (m.id IS NULL AND @include_uncreated::boolean))
+       OR (m.id IS NULL AND NOT r.opted_out AND @include_uncreated::boolean)
+       OR (r.opted_out AND @include_opted_out::boolean))
 ORDER BY r.position
 LIMIT @page_limit;
 

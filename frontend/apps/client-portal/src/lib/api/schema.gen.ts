@@ -96,7 +96,8 @@ export interface paths {
          *     confirmation step before a blast is sent). Recipients are normalized first: spaces, dashes, dots and
          *     parentheses are removed, and the local forms `09XXXXXXXXX` and `639XXXXXXXXX` become `+639XXXXXXXXX`.
          *     The answer counts the distinct valid recipients and the repeated ones, lists the first 100 invalid
-         *     entries, and gives the segments of the message and whether the sender ID is approved. It does not
+         *     entries, counts the recipients on an opt-out list now (they would be skipped), and gives the segments of
+         *     the message and whether the sender ID is approved. It does not
          *     check usage quotas (the submission does) and gives no cost: billing is not enabled. Requires
          *     `messages:send`. Not rate-limited as a submission.
          */
@@ -128,8 +129,10 @@ export interface paths {
          *     repeated numbers receive the message once; the whole blast must fit in the organization's usage
          *     quotas or nothing is stored (`429 quota-exceeded`, reason `quota_exhausted` or
          *     `blast_exceeds_quota`). The portal generates one `Idempotency-Key` per intended blast and reuses it
-         *     on retries. One request of the organization's submit rate limit. Recipients are **not** checked
-         *     against opt-out lists yet (a separate group, required before production). Requires `messages:send`.
+         *     on retries. One request of the organization's submit rate limit. Recipients on the platform-wide or the
+         *     organization's opt-out list are skipped (`opted_out_count`; listed after the other recipients as
+         *     `rejected` with `recipient_opted_out`); if every recipient is, the blast is refused with
+         *     `422 recipient-opted-out`. Requires `messages:send`.
          */
         post: operations["createBlast"];
         delete?: never;
@@ -170,8 +173,9 @@ export interface paths {
         /**
          * List a blast's recipients and their statuses
          * @description The blast's distinct recipients in request order, each with its message's current status (a
-         *     recipient whose message is not created yet shows `accepted` and no message). Optional filter by
-         *     status. Requires `messages:read`.
+         *     recipient whose message is not created yet shows `accepted` and no message). The recipients skipped
+         *     because they were on an opt-out list follow the others, as `rejected` with `recipient_opted_out` and no
+         *     message. Optional filter by status. Requires `messages:read`.
          */
         get: operations["listBlastRecipients"];
         put?: never;
@@ -191,7 +195,8 @@ export interface paths {
         };
         /**
          * Download a blast's per-recipient report (CSV)
-         * @description Every distinct recipient of the blast with its message's current status, as a CSV file (UTF-8,
+         * @description Every distinct recipient of the blast with its message's current status (the recipients skipped because
+         *     they were on an opt-out list last, as `rejected` with `recipient_opted_out`), as a CSV file (UTF-8,
          *     header row, comma-separated, RFC 4180 quoting) with the columns `position`, `to`, `message_id`,
          *     `status`, `status_category`, `status_reason`, `status_updated_at`. The rows are read page by page, so
          *     a status can change while the file is produced. The message text is not included. Cells that a
@@ -275,6 +280,59 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/opt-outs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization's opt-out list
+         * @description The numbers on the organization's own opt-out list, most recently added first, with cursor pagination
+         *     and an optional exact-number filter. The platform-wide list is never listed. Requires `messages:read`.
+         */
+        get: operations["listOptOuts"];
+        put?: never;
+        /**
+         * Add numbers to the organization's opt-out list
+         * @description Adds up to 10,000 numbers (typed, pasted or from a file), normalized as for blasts. Every entry must be
+         *     a Philippine mobile number or the whole request is refused (`400`, the first 100 invalid entries in
+         *     `errors` as `/phone_numbers/<index>`). Numbers already on the list are unchanged. From then on, no
+         *     message of the organization is sent to them: new messages are refused, blasts skip them, and accepted
+         *     messages not yet handed to the provider end in `rejected` with `recipient_opted_out`. Recorded in the
+         *     audit log. Requires `messages:send` (owners and senders).
+         */
+        post: operations["addOptOuts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/opt-outs/{opt_out_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a number from the organization's opt-out list
+         * @description Removes one number from the organization's list (owner decision G11-4: owners only), for example one
+         *     added by mistake. Messages to the number are sent again from then on, unless it is on the platform-wide
+         *     list. Recorded in the audit log with who removed it. An entry of another organization is reported as
+         *     `404`, exactly like one that does not exist. Requires `opt_outs:remove`.
+         */
+        delete: operations["removeOptOut"];
         options?: never;
         head?: never;
         patch?: never;
@@ -434,10 +492,11 @@ export interface components {
          *     organization; `details.sender_id` names it), `rate_limit.update` and `rate_limit.reset` (the
          *     organization's or an API key's request-rate policy was set, or returned to the default; the
          *     target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
-         *     changed).
+         *     changed); `opt_out.add` (a portal user or an API key added numbers to the opt-out list;
+         *     `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number).
          * @enum {string}
          */
-        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update";
+        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove";
         /** @description Structured, non-secret details. Only the fields that apply are present. */
         AuditDetails: {
             /** @description The name of the API key that was created or revoked. */
@@ -453,6 +512,10 @@ export interface components {
              * @description When the account lock ends.
              */
             locked_until?: string;
+            /** @description How many numbers were added or removed (`opt_out.*` only). */
+            opt_out_count?: number;
+            /** @description The number added or removed, masked (for example `+63917****567`), when it was one number. */
+            phone_number_masked?: string;
             previous_quota?: components["schemas"]["AuditQuota"];
             previous_rate_limit?: components["schemas"]["AuditRatePolicy"];
             quota?: components["schemas"]["AuditQuota"];
@@ -524,8 +587,9 @@ export interface components {
             /** @description The resource identifier (an API key's `id`; a UUID otherwise), or `null`. */
             id: string | null;
             /**
-             * @description Actor: `portal_user`, `anonymous` (not signed in) or `system` (the platform, or its local
-             *     administration tool). Target: `portal_user`, `portal_session` or `api_key`.
+             * @description Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
+             *     `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`
+             *     or `api_key`.
              * @enum {string}
              */
             type: "portal_user" | "anonymous" | "system" | "portal_session" | "api_key";
@@ -575,12 +639,14 @@ export interface components {
             /** @description The first 100 invalid entries. */
             invalid_recipients: components["schemas"]["InvalidRecipient"][];
             max_characters: number;
-            /** @description Distinct valid recipients, so the messages the blast would create. */
+            /** @description Distinct valid recipients on an opt-out list now. They would be skipped. */
+            opted_out_count: number;
+            /** @description Distinct valid recipients not on an opt-out list, so the messages the blast would create. */
             recipient_count: number;
             /** @description Segments of each message (the one shared segmentation function). */
             segment_count: number;
             sender_id_approved: boolean;
-            /** @description `recipient_count` × `segment_count`: the segments the blast would add to the usage counters. */
+            /** @description `recipient_count` × `segment_count`: the segments the blast would add to the usage counters (skipped recipients excluded). */
             total_segments: number;
         };
         BlastRecipient: {
@@ -620,6 +686,8 @@ export interface components {
             encoding: components["schemas"]["Encoding"];
             id: components["schemas"]["BlastId"];
             messages_created: number;
+            /** @description Distinct recipients skipped at acceptance because they were on an opt-out list (no message; not in the counts per status). */
+            opted_out_count: number;
             recipient_count: number;
             segment_count: number;
             sender_id: components["schemas"]["SenderId"];
@@ -704,11 +772,34 @@ export interface components {
          * @enum {string}
          */
         MessageStatus: "accepted" | "provider_accepted" | "submission_uncertain" | "delivered" | "undelivered" | "unknown" | "rejected" | "failed";
+        OptOut: {
+            /** @description The portal user's email address, or the API key's `id`. */
+            added_by: string;
+            /** @enum {string} */
+            added_via: "portal" | "api";
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            phone_number: components["schemas"]["PhoneNumber"];
+        };
+        OptOutAddRequest: {
+            /** @description 1 to 10,000 entries as entered, normalized as for blasts. Repeated numbers are added once. */
+            phone_numbers: string[];
+        };
+        OptOutAddResult: {
+            added_count: number;
+            already_listed_count: number;
+            duplicate_count: number;
+        };
+        OptOutList: {
+            data: components["schemas"]["OptOut"][];
+            next_cursor: string | null;
+        };
         /**
          * @description A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
          * @enum {string}
          */
-        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read";
+        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read" | "opt_outs:remove";
         /**
          * @description E.164 phone number. Only Philippine mobile numbers (`+639…`) are served.
          * @example +639000000001
@@ -1140,7 +1231,8 @@ export interface components {
         };
         /**
          * @description Valid but not acceptable: `sender-id-not-approved`, `destination-not-supported`,
-         *     `message-too-long`, or `idempotency-key-reused`. Nothing was sent.
+         *     `message-too-long`, `idempotency-key-reused`, or `recipient-opted-out` (the recipient is on the
+         *     platform-wide or the organization's opt-out list; for a blast, every recipient is). Nothing was sent.
          */
         UnprocessableMessage: {
             headers: {
@@ -1744,6 +1836,114 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listOptOuts: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`, used with the same filters. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of items to return. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Return only this number (E.164, or `09XXXXXXXXX`/`639XXXXXXXXX`, normalized as for blasts). */
+                phone_number?: string;
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the list. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptOutList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    addOptOuts: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OptOutAddRequest"];
+            };
+        };
+        responses: {
+            /** @description The numbers are on the list. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptOutAddResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    removeOptOut: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The entry's `id`. */
+                opt_out_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

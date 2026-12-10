@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7 (billing and credit enforcement and recipient suppression and opt-out enforcement **not implemented**; `402 insufficient-credit` and `422 recipient-opted-out` reserved, §5); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-11-29 |
+| Draft contract — Phase 3 Group 3; **implemented in Phase 4 Group 2** against the simulator provider only; request-rate limits and usage quotas implemented in Phase 4 Group 7; opt-out lists implemented in Phase 4 Group 11 (billing and credit enforcement **not implemented**; `402 insufficient-credit` reserved, §5); owner decisions of 2026-11-25 applied; remaining provisional items in §7 | Project owner | 2026-12-10 |
 
 The machine-readable source of truth is [`public-api-v1.yaml`](public-api-v1.yaml) (OpenAPI 3.1,
 ADR-0015). This guide explains the semantics behind it for reviewers and future implementers. The
@@ -26,7 +26,8 @@ provider adapters ([messaging reliability §5.1](../../docs/architecture/messagi
 | `POST /v1/messages` — accept one message to one recipient | ~~Bulk sending~~ — deferred on 2026-11-25 (D-094e), **added on 2026-12-09 as SMS blasts** (Phase 4 Group 10, decision log §28; see the next rows) |
 | `GET /v1/messages/{message_id}` — current status of one message | **Webhooks / status callbacks** — deferred in the candidate MVP (product brief §5); principles in §6 |
 | `GET /v1/messages` — list with cursor pagination and filters | **Cost estimate / prices / balances** — monetary representation is open (ADR-0019) |
-| `POST /v1/blasts` — accept one message text to up to 100,000 recipients (an **SMS blast**); `GET /v1/blasts`, `GET /v1/blasts/{blast_id}` (progress and counts per status), `GET /v1/blasts/{blast_id}/recipients` (per-recipient statuses) (Phase 4 Group 10, G10-1) | **Opt-out lists** for blasts and messages — a separate group, required before production use of blasts (G10-5) |
+| `POST /v1/blasts` — accept one message text to up to 100,000 recipients (an **SMS blast**); `GET /v1/blasts`, `GET /v1/blasts/{blast_id}` (progress and counts per status), `GET /v1/blasts/{blast_id}/recipients` (per-recipient statuses) (Phase 4 Group 10, G10-1) | **Removing opt-out numbers** through the API — portal owners only (G11-4); the platform-wide list is never exposed |
+| `POST /v1/opt-outs`, `GET /v1/opt-outs` — add numbers to the organization's opt-out list, read it (Phase 4 Group 11, G11-3) | |
 | API key authentication, permissions, problem details, idempotency | **Portal (browser) API**, sender ID management, API key management, scheduling, campaigns, inbound messages — later phases |
 | | Health/readiness endpoints — operational, not client-facing (`backend/README.md`) |
 
@@ -74,7 +75,7 @@ values may be added within `/v1`.
 | `delivered` | `final` | DELIVERED | Provider-reported delivery outcome: the provider reported delivery. Not independently verified. |
 | `undelivered` | `final` | UNDELIVERED | Provider-reported delivery outcome: the provider reported a final non-delivery, including expiry. Not independently verified. |
 | `unknown` | `uncertain` | UNKNOWN | No final report from the provider within the reporting window. **Not** proof of non-delivery; a late report can still change it. |
-| `rejected` | `final` | REJECTED | Refused by the platform after acceptance or explicitly refused by the provider. Today only a provider refusal (`provider_rejected`) produces it. Platform refusals after acceptance are not implemented; whether suppression would ever produce `rejected` (reason `recipient_opted_out`) is undecided (§5). |
+| `rejected` | `final` | REJECTED | Refused by the platform after acceptance or explicitly refused by the provider. Produced by a provider refusal (`provider_rejected`) or, since Phase 4 Group 11, by an opt-out found just before hand-off (`recipient_opted_out`, §5); a blast's skipped entries are also shown as `rejected` / `recipient_opted_out` without a message. |
 | `failed` | `final` | FAILED | Could not be handed off to the provider: permanent hand-off error, retries exhausted, or too old to send. |
 
 Rules that follow from [messaging reliability §5](../../docs/architecture/messaging-reliability.md#5-delivery-receipt-dlr-handling):
@@ -150,21 +151,21 @@ decided (D-145).
 | `sender-id-not-approved` | 422 | `sender_id` is not approved for the account |
 | `destination-not-supported` | 422 | Destination not served (initially non-Philippine numbers, D-043) |
 | `message-too-long` | 422 | Body needs more segments than product/provider policy allows (D-144) |
-| `recipient-opted-out` | 422 | **Reserved, not currently returned** — recipient suppression and opt-out enforcement are not implemented (D-024, MVP-14); the enforcement point and resulting behaviour are undecided; see below |
+| `recipient-opted-out` | 422 | The recipient (or, for a blast, every valid recipient) is on the organization's or the platform's opt-out list; nothing was stored (Phase 4 Group 11, G11-1, G11-2); see below |
 | `rate-limited` | 429 | The request-rate limit of the API key or the account was exceeded (which one is not said); `Retry-After` is the whole seconds until both would allow the request (Phase 4 Group 7, G7-4) |
 | `quota-exceeded` | 429 | `POST /v1/messages` and `POST /v1/blasts` only: accepting the message, or **all** of the blast's messages, would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored. The `reason` member says why: `quota_exhausted` (`Retry-After` until every exceeded quota's period has reset), `message_exceeds_quota` (the message alone exceeds a quota; no `Retry-After`) or `blast_exceeds_quota` (the blast alone exceeds a quota; no `Retry-After`) (G7-10, G7-20, G10-4). Not `402`, which remains reserved for insufficient credit |
 
-**Recipient suppression and opt-out (not implemented).** The platform does not currently check recipients
-against any suppression or opt-out list, neither at acceptance nor before hand-off to a provider. D-024 and MVP-14
-(owner-approved, pending partner ratification) require platform-wide and tenant-specific suppression lists checked
-for every outbound message before dispatch; that requirement is not built yet. `recipient-opted-out` and the reason
-code `recipient_opted_out` are **reserved names only, and neither is returned today**. **Where suppression is
-enforced, and what the API and the message status then show, are undecided** until suppression is designed
-(decision log §25.9, G8-80 as amended by G8-81). Possible design approaches, **none of them approved**:
+**Opt-out lists (Phase 4 Group 11, decision log §29).** Every outbound message is checked against two lists: the
+organization's own list (maintained with `POST /v1/opt-outs`, readable with `GET /v1/opt-outs`, and in the client portal)
+and a platform-wide list, which is never exposed. The check happens twice:
 
-- refusing the request before it is accepted (for example with `422 recipient-opted-out`; nothing would be stored);
-- changing the status of a message after it was accepted (for example to `rejected` with `recipient_opted_out`);
-- a combination of both, at different checkpoints.
+- **at acceptance:** `POST /v1/messages` to a listed number is refused with `422 recipient-opted-out` and nothing is
+  stored; `POST /v1/blasts` skips listed entries (`opted_out_count`; shown as `rejected` / `recipient_opted_out`
+  recipients without a message) and is refused with `422 recipient-opted-out` only when every valid entry is listed;
+- **just before each hand-off to the provider:** a message whose number was listed after acceptance becomes
+  `rejected` with reason `recipient_opted_out` and is not sent. A message already handed over is not recalled.
+
+This supersedes the "reserved, not currently returned" wording of decision log §25.9 (G8-80, G8-81).
 
 **Billing and credit enforcement (not implemented).** No credit is checked, reserved or charged, so
 `402 insufficient-credit` is **reserved and not currently returned**. Its meaning once credit enforcement exists is

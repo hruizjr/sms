@@ -10,6 +10,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type PlatformOptOut struct {
+	PhoneNumber string
+	CreatedAt   time.Time
+}
+
 // Platform-owned tenant registry (no tenant_id, no RLS). Retention class: account; period undefined, subject to legal review.
 type Tenant struct {
 	ID          pgtype.UUID

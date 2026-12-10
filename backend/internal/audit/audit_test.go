@@ -46,6 +46,14 @@ func TestEventValidation(t *testing.T) {
 	if err := approval.validate(); err != nil {
 		t.Fatalf("sender ID approval: %v", err)
 	}
+	for _, ev := range []Event{
+		{Action: ActionOptOutAdd, Outcome: OutcomeSuccess, Actor: APIKey(user), Details: Details{OptOutCount: 25}},
+		{Action: ActionOptOutRemove, Outcome: OutcomeSuccess, Actor: PortalUser(user), Details: Details{OptOutCount: 1, PhoneNumberMasked: "+63917****567"}},
+	} {
+		if err := ev.validate(); err != nil {
+			t.Fatalf("opt-out event %s: %v", ev.Action, err)
+		}
+	}
 	invalid := map[string]Event{
 		"approval without sender": {Action: ActionSenderIDApprove, Outcome: OutcomeSuccess, Actor: System},
 		"sender on another event": {Action: ActionSignIn, Outcome: OutcomeSuccess, Actor: PortalUser(user), Details: Details{SenderID: "X"}},
@@ -58,7 +66,10 @@ func TestEventValidation(t *testing.T) {
 		"long dedup key":          {Action: ActionAPIKeyList, Outcome: OutcomeDenied, Actor: PortalUser(user), DedupKey: strings.Repeat("a", 161)},
 		"user without ID":         {Action: ActionSignIn, Outcome: OutcomeSuccess, Actor: Actor{Type: ActorPortalUser}},
 		"anonymous with ID":       {Action: ActionSignIn, Outcome: OutcomeFailure, Actor: Actor{Type: ActorAnonymous, ID: user}},
-		"unknown actor":           {Action: ActionSignIn, Outcome: OutcomeFailure, Actor: Actor{Type: "api_key", ID: user}},
+		"unknown actor":           {Action: ActionSignIn, Outcome: OutcomeFailure, Actor: Actor{Type: "robot", ID: user}},
+		"API key without ID":      {Action: ActionOptOutAdd, Outcome: OutcomeSuccess, Actor: Actor{Type: ActorAPIKey}, Details: Details{OptOutCount: 1}},
+		"opt-out without count":   {Action: ActionOptOutAdd, Outcome: OutcomeSuccess, Actor: APIKey(user)},
+		"count on another event":  {Action: ActionSignIn, Outcome: OutcomeSuccess, Actor: PortalUser(user), Details: Details{OptOutCount: 2}},
 		"target without ID":       {Action: ActionSignIn, Outcome: OutcomeFailure, Actor: Anonymous, Target: &Target{Type: TargetPortalUser}},
 		"unknown target type":     {Action: ActionSignIn, Outcome: OutcomeFailure, Actor: Anonymous, Target: &Target{Type: "message", ID: user}},
 		"zero-valued everything":  {},
@@ -130,5 +141,20 @@ func TestDedupKeys(t *testing.T) {
 	if !dedupKeyAllowed(lk) || lk == LockedAttemptKey(ActionSignIn, [16]byte{1}, until.Add(time.Microsecond)) ||
 		lk == LockedAttemptKey(ActionAPIKeyCreate, [16]byte{1}, until) || lk != LockedAttemptKey(ActionSignIn, [16]byte{1}, until.In(manila)) {
 		t.Errorf("LockedAttemptKey %q: not one key per account, action and lock", lk)
+	}
+}
+
+func TestMaskPhoneNumber(t *testing.T) {
+	t.Parallel()
+	tests := map[string]string{
+		"+639171234567": "+63917****567",
+		"+12025550123":  "+12025***123",
+		"+1234567":      "********",
+		"":              "",
+	}
+	for in, want := range tests {
+		if got := MaskPhoneNumber(in); got != want {
+			t.Errorf("MaskPhoneNumber(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

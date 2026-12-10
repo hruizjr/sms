@@ -80,7 +80,14 @@ export function sessionFor(role: 'owner' | 'sender' | 'viewer' = 'owner'): Sessi
         ? ['messages:read', 'usage:read']
         : role === 'sender'
           ? ['messages:read', 'messages:send', 'usage:read']
-          : ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read'],
+          : [
+              'messages:read',
+              'messages:send',
+              'api_keys:manage',
+              'audit_log:read',
+              'usage:read',
+              'opt_outs:remove',
+            ],
     csrf_token: CSRF,
     expires_at: '2026-11-27T20:00:00Z',
     idle_expires_at: '2026-11-27T08:30:00Z',

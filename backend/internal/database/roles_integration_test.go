@@ -74,8 +74,9 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"api_keys sms_migrator", "blast_bodies sms_migrator", "blast_recipients sms_migrator", "blasts sms_migrator",
 		"dispatch_jobs sms_migrator", "goose_db_version sms_migrator",
 		"idempotency_keys sms_migrator", "message_bodies sms_migrator", "message_receipts sms_migrator",
-		"message_status_history sms_migrator", "message_usage sms_migrator", "messages sms_migrator",
-		"organization_rate_buckets sms_migrator", "organization_rate_limits sms_migrator", "platform_security_events sms_migrator",
+		"message_status_history sms_migrator", "message_usage sms_migrator", "messages sms_migrator", "opt_outs sms_migrator",
+		"organization_rate_buckets sms_migrator", "organization_rate_limits sms_migrator", "platform_opt_outs sms_migrator",
+		"platform_security_events sms_migrator",
 		"portal_login_directory sms_migrator", "portal_sessions sms_migrator",
 		"portal_sign_in_failure_budgets sms_migrator", "portal_sign_in_request_buckets sms_migrator",
 		"portal_users sms_migrator", "provider_receipts sms_migrator", "security_audit_events sms_migrator",
@@ -183,11 +184,16 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	// expansion progress can be updated.
 	grant("blasts", []string{"SELECT"}, map[string][]string{
 		"INSERT": {"tenant_id", "client_reference", "sender_id", "encoding", "segment_count", "recipient_count", "duplicate_count",
-			"channel", "api_key_id", "portal_user_id", "idempotency_reference", "request_id"},
+			"opted_out_count", "channel", "api_key_id", "portal_user_id", "idempotency_reference", "request_id"},
 		"UPDATE": {"messages_created", "expanded_at", "updated_at"}})
 	grant("blast_bodies", []string{"SELECT", "INSERT"}, map[string][]string{"INSERT": {"tenant_id", "blast_id", "body"}})
 	grant("blast_recipients", []string{"SELECT"}, map[string][]string{
-		"INSERT": {"tenant_id", "blast_id", "position", "destination"}, "UPDATE": {"message_id"}})
+		"INSERT": {"tenant_id", "blast_id", "position", "destination", "opted_out"}, "UPDATE": {"message_id"}})
+	// Opt-out lists (Phase 4 Group 11): entries are added and removed, never changed; the database assigns
+	// their ID and time.
+	grant("opt_outs", []string{"SELECT", "DELETE"}, map[string][]string{
+		"INSERT": {"tenant_id", "phone_number", "channel", "portal_user_id", "api_key_id"}})
+	grant("platform_opt_outs", []string{"SELECT", "DELETE"}, map[string][]string{"INSERT": {"phone_number"}})
 	want = append(want, "messages.accepted_at INSERT", "messages.blast_id INSERT", "idempotency_keys.blast_id INSERT",
 		"idempotency_keys.blast_id UPDATE")
 	slices.Sort(want)
@@ -326,7 +332,7 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"blast_bodies, blast_recipients, blasts, dispatch_jobs, " +
 				"goose_db_version, goose_db_version_id_seq, " +
 				"idempotency_keys, message_bodies, message_receipts, messages, message_status_history, message_usage, " +
-				"organization_rate_buckets, organization_rate_limits, platform_security_events, " +
+				"opt_outs, organization_rate_buckets, organization_rate_limits, platform_opt_outs, platform_security_events, " +
 				"portal_login_directory, portal_sessions, portal_sign_in_failure_budgets, portal_sign_in_request_buckets, " +
 				"portal_users, provider_receipts, " +
 				"security_audit_events, sender_ids, submission_attempts, tenants, usage_counters, usage_quotas",
@@ -337,8 +343,8 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 			"has TRUNCATE on: api_key_rate_buckets, api_key_rate_limits, api_keys, " +
 				"blast_bodies, blast_recipients, blasts, dispatch_jobs, goose_db_version, " +
 				"idempotency_keys, message_bodies, message_receipts, " +
-				"messages, message_status_history, message_usage, organization_rate_buckets, organization_rate_limits, " +
-				"platform_security_events, portal_login_directory, portal_sessions, " +
+				"messages, message_status_history, message_usage, opt_outs, organization_rate_buckets, organization_rate_limits, " +
+				"platform_opt_outs, platform_security_events, portal_login_directory, portal_sessions, " +
 				"portal_sign_in_failure_budgets, portal_sign_in_request_buckets, portal_users, provider_receipts, " +
 				"security_audit_events, sender_ids, " +
 				"submission_attempts, tenants, usage_counters, usage_quotas"}},
@@ -491,7 +497,7 @@ func TestIntegrationProvisioningUpgradesAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	runMigrations(t, ctx, migrator, migrations.FS)
-	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261209120000 {
+	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261210120000 {
 		t.Errorf("version after upgrade = %d", v)
 	}
 	if err := database.CheckApplicationRole(ctx, open(t, dbtest.RoleConfig(t, adminCfg, dbroles.App)).Pool()); err != nil {
