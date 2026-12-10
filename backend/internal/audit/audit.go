@@ -102,6 +102,14 @@ const (
 	ActionOptOutAdd Action = "opt_out.add"
 	// ActionOptOutRemove: an owner removed a number from the organization's opt-out list (G11-4, G11-5).
 	ActionOptOutRemove Action = "opt_out.remove"
+	// ActionWebhookEndpointCreate: an owner added a callback endpoint (G12-9).
+	ActionWebhookEndpointCreate Action = "webhook_endpoint.create"
+	// ActionWebhookEndpointUpdate: an owner enabled or disabled a callback endpoint or changed its description.
+	ActionWebhookEndpointUpdate Action = "webhook_endpoint.update"
+	// ActionWebhookEndpointDelete: an owner deleted a callback endpoint.
+	ActionWebhookEndpointDelete Action = "webhook_endpoint.delete"
+	// ActionWebhookEndpointRotateSecret: an owner replaced a callback endpoint's signing secret.
+	ActionWebhookEndpointRotateSecret Action = "webhook_endpoint.rotate_secret"
 )
 
 // Actions of platform events (platform_security_events): no organization can be identified.
@@ -120,6 +128,7 @@ var TenantActions = []Action{
 	ActionAPIKeyCreate, ActionAPIKeyRevoke, ActionAPIKeyList, ActionAuditLogList,
 	ActionPortalUserCreate, ActionPortalUserUnlock, ActionPortalUserSessionsRevoke, ActionSenderIDApprove,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionOptOutAdd, ActionOptOutRemove,
+	ActionWebhookEndpointCreate, ActionWebhookEndpointUpdate, ActionWebhookEndpointDelete, ActionWebhookEndpointRotateSecret,
 }
 
 // platformActions are the actions of platform events.
@@ -180,6 +189,8 @@ const (
 	TargetPortalUser    TargetType = "portal_user"
 	TargetPortalSession TargetType = "portal_session"
 	TargetAPIKey        TargetType = "api_key"
+	// TargetWebhookEndpoint is a callback endpoint (G12-9).
+	TargetWebhookEndpoint TargetType = "webhook_endpoint"
 )
 
 // Target is the resource an action concerned.
@@ -239,6 +250,11 @@ type Details struct {
 	// were added or removed, and, when it is one number, that number masked (MaskPhoneNumber).
 	OptOutCount       int    `json:"opt_out_count,omitempty"`
 	PhoneNumberMasked string `json:"phone_number_masked,omitempty"`
+
+	// Callback endpoint changes (the webhook_endpoint actions): the endpoint's host only, never its full URL (its
+	// path or query may hold the customer's own tokens), and whether it is enabled after the change.
+	WebhookHost    string `json:"webhook_host,omitempty"`
+	WebhookEnabled *bool  `json:"webhook_enabled,omitempty"`
 
 	// Platform events only: the sign-in limit that refused (Limit is a failure budget's limit or the
 	// token bucket's burst), its window or rate, and the prefix length of the limited source.
@@ -440,6 +456,11 @@ func (ev Event) validate() error {
 	if (ev.Details.OptOutCount > 0 && !optOutChange) || (optOutChange && ev.Outcome == OutcomeSuccess && ev.Details.OptOutCount < 1) {
 		return fmt.Errorf("%w: an opt-out count belongs to opt-out events only, and is required for a change", ErrInvalidEvent)
 	}
+	webhookChange := ev.Action == ActionWebhookEndpointCreate || ev.Action == ActionWebhookEndpointUpdate ||
+		ev.Action == ActionWebhookEndpointDelete || ev.Action == ActionWebhookEndpointRotateSecret
+	if (ev.Details.WebhookHost != "" || ev.Details.WebhookEnabled != nil) && !webhookChange {
+		return fmt.Errorf("%w: callback endpoint details belong to webhook_endpoint events only", ErrInvalidEvent)
+	}
 	switch ev.Actor.Type {
 	case ActorPortalUser, ActorAPIKey:
 		if ev.Actor.ID == ([16]byte{}) {
@@ -453,7 +474,8 @@ func (ev Event) validate() error {
 		return fmt.Errorf("%w: unknown actor type %q", ErrInvalidEvent, ev.Actor.Type)
 	}
 	if t := ev.Target; t != nil {
-		if (t.Type != TargetPortalUser && t.Type != TargetPortalSession && t.Type != TargetAPIKey) || t.ID == ([16]byte{}) {
+		if (t.Type != TargetPortalUser && t.Type != TargetPortalSession && t.Type != TargetAPIKey && t.Type != TargetWebhookEndpoint) ||
+			t.ID == ([16]byte{}) {
 			return fmt.Errorf("%w: target %q", ErrInvalidEvent, t.Type)
 		}
 	}

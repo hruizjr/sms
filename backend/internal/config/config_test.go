@@ -86,6 +86,7 @@ func TestLoadDefaults(t *testing.T) {
 		Dispatch:        defaultDispatch(),
 		SignInLimit:     defaultSignInLimit(),
 		PasswordHash:    defaultPasswordHash(),
+		Webhooks:        defaultWebhooks(),
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("Load() defaults:\n got %+v\nwant %+v", cfg, want)
@@ -141,6 +142,7 @@ func TestLoadValidCustomValues(t *testing.T) {
 		Dispatch:     defaultDispatch(),
 		SignInLimit:  defaultSignInLimit(),
 		PasswordHash: defaultPasswordHash(),
+		Webhooks:     defaultWebhooks(),
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("Load() custom values:\n got %+v\nwant %+v", cfg, want)

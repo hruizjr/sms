@@ -140,6 +140,9 @@ type Config struct {
 	SignInLimit SignInLimitConfig
 	// PasswordHash bounds password hashing (Phase 4 Group 6).
 	PasswordHash PasswordHashConfig
+	// Webhooks configures status callbacks (Phase 4 Group 12): the API manages endpoints, the dispatcher
+	// delivers.
+	Webhooks WebhookConfig
 }
 
 // HTTPConfig configures the public application HTTP server.
@@ -247,6 +250,7 @@ func Load(lookup LookupFunc) (Config, error) {
 	cfg.HTTP.Proxies = r.trustedProxies()
 	cfg.SignInLimit = r.signInLimit()
 	cfg.PasswordHash = r.passwordHash()
+	cfg.Webhooks = r.webhooks(cfg.Env)
 
 	httpHost, httpPort, httpOK := r.address(EnvHTTPAddr, cfg.HTTP.Addr)
 	metricsHost, metricsPort, metricsOK := r.address(EnvMetricsAddr, cfg.Metrics.Addr)
