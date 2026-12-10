@@ -133,7 +133,7 @@ func newTestAdminRouter() (http.Handler, *fakeAdmin) {
 	readiness := &Readiness{}
 	readiness.SetReady(true)
 	return NewAdminRouter(AdminRouterDeps{Logger: testLogger(&buf), Metrics: observability.NewMetrics(), Readiness: readiness,
-		Database: &fakePinger{}, NewRequestID: func() string { return "req-test" }, Admin: svc, Origin: testAdminOrigin}), svc
+		Database: &fakePinger{}, NewRequestID: func() string { return "req-test" }, Admin: svc, Origin: testAdminOrigin, Environment: "test"}), svc
 }
 
 func adminRequest(method, target, origin, cookie, csrf string) *http.Request {
@@ -225,5 +225,22 @@ func TestRoutersDoNotServeEachOther(t *testing.T) {
 	adminRouter.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil))
 	if rec.Code != http.StatusOK {
 		t.Errorf("admin /healthz = %d", rec.Code)
+	}
+}
+
+func TestNewAdminRouterRequiresAValidEnvironment(t *testing.T) {
+	t.Parallel()
+	for _, env := range []string{"", "staging", "Production"} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Environment %q: NewAdminRouter did not refuse it", env)
+				}
+			}()
+			var buf safeBuffer
+			NewAdminRouter(AdminRouterDeps{Logger: testLogger(&buf), Metrics: observability.NewMetrics(),
+				Readiness: &Readiness{}, Database: &fakePinger{}, Admin: &fakeAdmin{}, Origin: testAdminOrigin,
+				Environment: env})
+		}()
 	}
 }

@@ -63,6 +63,23 @@ describe('createRequester', () => {
     expect(onUnauthenticated).not.toHaveBeenCalled();
   });
 
+  it('sends the CSRF token with a credential check and treats its 401 invalid-credentials as an answer', async () => {
+    const { request, calls, onUnauthenticated } = setup(() => problem(401, 'invalid-credentials'));
+    await expect(
+      request('POST', '/code', { body: {}, checksCredentials: true }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(calls[0]?.init.headers).toHaveProperty('X-CSRF-Token', 'csrf-1');
+    expect(onUnauthenticated).not.toHaveBeenCalled();
+  });
+
+  it('still reports an ended session during a credential check', async () => {
+    const { request, onUnauthenticated } = setup(() => problem(401, 'unauthenticated'));
+    await expect(
+      request('POST', '/code', { body: {}, checksCredentials: true }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(onUnauthenticated).toHaveBeenCalledOnce();
+  });
+
   it('reports a 401 of a signed-in request centrally', async () => {
     const { request, onUnauthenticated } = setup(() => problem(401, 'unauthenticated'));
     await expect(request('GET', '/things')).rejects.toBeInstanceOf(ApiError);

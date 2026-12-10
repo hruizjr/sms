@@ -1,0 +1,4 @@
+/* Tailwind CSS entry point. Design tokens come from the shared UI package; the admin values apply
+   under data-app="admin" on <html> (DG-9.3). */
+@import 'tailwindcss';
+@import '@sms/ui/theme.css';

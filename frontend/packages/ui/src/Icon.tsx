@@ -32,6 +32,9 @@ const PATHS = {
   building: 'M4 21h16M6 21V4h9v17M15 9h3v12M9 8h3M9 12h3M9 16h3',
   chart: 'M4 20h16M7 16v-5M12 16V7M17 16v-9',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  user: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21a8 8 0 0 1 16 0',
+  users:
+    'M9 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M2 21a7 7 0 0 1 14 0M16 4.5a4 4 0 0 1 0 7M18 14a7 7 0 0 1 4 7',
 } as const;
 
 export type IconName = keyof typeof PATHS;

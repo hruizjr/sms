@@ -79,6 +79,12 @@ export type RequestOptions = {
    * the answer to this request, not a sign that the session ended.
    */
   anonymous?: boolean;
+  /**
+   * The request checks a password or a code inside a session (a second factor, a current password): a
+   * 401 invalid-credentials is the answer to this request. Only a 401 of another type (unauthenticated)
+   * reports an ended session. The CSRF token is sent.
+   */
+  checksCredentials?: boolean;
 };
 
 export type Requester = (
@@ -136,14 +142,19 @@ export function createRequester({
       }
     }
     if (!response.ok) {
-      if (response.status === 401 && options.anonymous !== true) {
-        onUnauthenticated?.();
-      }
-      throw new ApiError(
+      const error = new ApiError(
         response.status,
         isProblem(data) ? data : undefined,
         retryAfter(response.headers.get('Retry-After')),
       );
+      if (
+        response.status === 401 &&
+        options.anonymous !== true &&
+        !(options.checksCredentials === true && error.problemType === 'invalid-credentials')
+      ) {
+        onUnauthenticated?.();
+      }
+      throw error;
     }
     return { data, response };
   };

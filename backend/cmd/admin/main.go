@@ -226,6 +226,7 @@ func serve(lookup config.LookupFunc, environ []string) error {
 		TrustedProxies: cfg.HTTP.Proxies.Prefixes,
 		Admin:          svc,
 		Origin:         cfg.Origin,
+		Environment:    string(cfg.Env),
 	})
 	server := httpserver.NewServer(httpserver.ServerConfig{
 		Addr:              cfg.HTTP.Addr,

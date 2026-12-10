@@ -4,7 +4,7 @@ info:
   version: 0.1.0-draft
   summary: Session-authenticated API used only by the platform's own admin application.
   description: |
-    **Status: draft contract (Phase 4 Group 8, pull request 8.1 of G8-85): internal administrator identity,
+    **Status: draft contract (Phase 4 Group 8, pull requests 8.1 and 8.2 of G8-85): internal administrator identity,
     MFA, sessions, administrator management and the platform administration audit.** Design decisions G8-11
     to G8-85 (decision log §25) apply. Tenant, sender ID, rate-limit, quota and security-event operations are
     added by later pull requests.
@@ -1216,7 +1216,7 @@ components:
           $ref: '#/components/schemas/Reason'
     Session:
       type: object
-      required: [admin_user_id, email, role, stage, mfa_enrolled, permissions, csrf_token, expires_at, idle_expires_at, restricted_mode]
+      required: [admin_user_id, email, role, stage, mfa_enrolled, permissions, csrf_token, expires_at, idle_expires_at, restricted_mode, environment]
       properties:
         admin_user_id:
           $ref: '#/components/schemas/Id'
@@ -1254,6 +1254,12 @@ components:
         restricted_mode:
           type: boolean
           description: Production is restricted until two active, MFA-enrolled Super Admins exist (G8-49).
+        environment:
+          type: string
+          enum: [development, test, production]
+          description: |
+            The environment `cmd/admin` runs in (`APP_ENV`). The admin application shows it in its header
+            (DG-9.3); it is never taken from the application's build.
         recovery_codes_remaining:
           type: integer
           description: Usable recovery codes (full sessions); the application warns at 2 or fewer.
