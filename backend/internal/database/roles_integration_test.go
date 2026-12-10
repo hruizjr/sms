@@ -52,7 +52,7 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	roles := dbtest.NewMigratedDatabase(t)
 	admin := open(t, roles.Admin)
 
-	for _, role := range []string{dbroles.Migrator, dbroles.App} {
+	for _, role := range []string{dbroles.Migrator, dbroles.App, dbroles.Admin, dbroles.AdminBootstrap} {
 		got := value[string](t, ctx, admin, `
 			SELECT format('super=%s bypassrls=%s createrole=%s createdb=%s replication=%s inherit=%s login=%s',
 			              rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolinherit, rolcanlogin)
@@ -451,6 +451,75 @@ func TestIntegrationCheckMigrationRole(t *testing.T) {
 	var unsafe *database.UnsafeRoleError
 	if !errors.As(err, &unsafe) || !slices.Contains(unsafe.Problems, "is a superuser") {
 		t.Errorf("CheckMigrationRole() as the superuser = %v, want a refusal", err)
+	}
+}
+
+// The platform administration roles (Phase 4 Group 8, G8-19, G8-48) pass their own checks and refuse
+// each other's purpose: cmd/admin never runs as sms_app or sms_admin_bootstrap, and the bootstrap never
+// runs as sms_admin.
+func TestIntegrationCheckAdministrationAndBootstrapRoles(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	roles := dbtest.NewMigratedDatabase(t)
+	adminRole := open(t, dbtest.RoleConfig(t, roles.Admin, dbroles.Admin))
+	bootstrap := open(t, dbtest.RoleConfig(t, roles.Admin, dbroles.AdminBootstrap))
+	app := open(t, roles.App)
+	super := open(t, roles.Admin)
+
+	if err := database.CheckAdministrationRole(ctx, adminRole.Pool()); err != nil {
+		t.Errorf("CheckAdministrationRole() as sms_admin = %v, want nil", err)
+	}
+	if err := database.CheckBootstrapRole(ctx, bootstrap.Pool()); err != nil {
+		t.Errorf("CheckBootstrapRole() as sms_admin_bootstrap = %v, want nil", err)
+	}
+	if err := database.CheckApplicationRole(ctx, adminRole.Pool()); err != nil {
+		t.Errorf("CheckApplicationRole() as sms_admin = %v, want nil (the same limits)", err)
+	}
+	for _, tc := range []struct {
+		name  string
+		check func(context.Context, database.Querier) error
+		db    *database.DB
+		want  string
+	}{
+		{"administration as sms_app", database.CheckAdministrationRole, app, "is not sms_admin"},
+		{"administration as sms_admin_bootstrap", database.CheckAdministrationRole, bootstrap, "is not sms_admin"},
+		{"administration as the superuser", database.CheckAdministrationRole, super, "is a superuser"},
+		{"bootstrap as sms_admin", database.CheckBootstrapRole, adminRole, "is not sms_admin_bootstrap"},
+		{"bootstrap as sms_app", database.CheckBootstrapRole, app, "is not sms_admin_bootstrap"},
+		{"bootstrap as the superuser", database.CheckBootstrapRole, super, "is a superuser"},
+	} {
+		err := tc.check(ctx, tc.db.Pool())
+		var unsafe *database.UnsafeRoleError
+		if !errors.As(err, &unsafe) || !slices.Contains(unsafe.Problems, tc.want) {
+			t.Errorf("%s: %v, want a refusal with %q", tc.name, err, tc.want)
+		}
+	}
+
+	// Every new connection is checked.
+	cfg := dbtest.RoleConfig(t, roles.Admin, dbroles.Admin)
+	ok, err := database.Open(ctx, cfg, "sms-roleguard-test", database.RequireAdministrationRole())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ok.Close)
+	if err := ok.Ping(ctx); err != nil {
+		t.Errorf("Ping() as sms_admin with RequireAdministrationRole: %v", err)
+	}
+	wrong, err := database.Open(ctx, roles.App, "sms-roleguard-test", database.RequireAdministrationRole())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(wrong.Close)
+	if err := wrong.Ping(ctx); !errors.Is(err, database.ErrUnsafeRole) {
+		t.Errorf("Ping() as sms_app with RequireAdministrationRole = %v, want ErrUnsafeRole", err)
+	}
+	boot, err := database.Open(ctx, cfg, "sms-roleguard-test", database.RequireBootstrapRole())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(boot.Close)
+	if err := boot.Ping(ctx); !errors.Is(err, database.ErrUnsafeRole) {
+		t.Errorf("Ping() as sms_admin with RequireBootstrapRole = %v, want ErrUnsafeRole", err)
 	}
 }
 

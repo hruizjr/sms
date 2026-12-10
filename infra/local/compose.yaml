@@ -92,6 +92,9 @@ services:
       # Passwords of the application roles, read by postgres-init/10-sms-roles.sh. No defaults.
       SMS_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD is not set; add it to infra/local/.env (see infra/local/README.md, "Upgrading an existing database volume")}
       SMS_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set; add it to infra/local/.env (see infra/local/README.md, "Upgrading an existing database volume")}
+      # Optional (Phase 4 Group 8): the platform administration roles. Without them, cmd/admin cannot sign in.
+      SMS_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD:-}
+      SMS_ADMIN_BOOTSTRAP_PASSWORD: ${DB_ADMIN_BOOTSTRAP_PASSWORD:-}
     ports:
       # Loopback only. Never change this to 0.0.0.0 or remove the 127.0.0.1 prefix.
       - "127.0.0.1:${DB_PORT:-5432}:5432"

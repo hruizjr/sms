@@ -73,6 +73,10 @@ jobs:
       # step and read by the integration tests (dbtest.RoleConfig) and the smoke tests below.
       DB_MIGRATOR_PASSWORD: ci-throwaway-migrator-not-a-secret
       DB_APP_PASSWORD: ci-throwaway-app-not-a-secret
+      # Passwords of the platform administration roles (Phase 4 Group 8): sms_admin (cmd/admin) and
+      # sms_admin_bootstrap (`cmd/admin bootstrap`), read by the admin integration tests.
+      DB_ADMIN_PASSWORD: ci-throwaway-admin-not-a-secret
+      DB_ADMIN_BOOTSTRAP_PASSWORD: ci-throwaway-admin-bootstrap-not-a-secret
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -184,11 +188,14 @@ jobs:
 
       # The same idempotent script as the local stack (infra/local/postgres-init/10-sms-roles.sh with
       # backend/internal/database/dbroles/provision.sql), run twice to prove that a second run is safe.
-      # It creates sms_migrator and sms_app and sets their passwords from the job's throwaway values.
+      # It creates sms_migrator, sms_app, sms_admin and sms_admin_bootstrap and sets their passwords from
+      # the job's throwaway values.
       - name: Provision database roles (same script as the local stack, run twice)
         env:
           SMS_MIGRATOR_PASSWORD: ${{ env.DB_MIGRATOR_PASSWORD }}
           SMS_APP_PASSWORD: ${{ env.DB_APP_PASSWORD }}
+          SMS_ADMIN_PASSWORD: ${{ env.DB_ADMIN_PASSWORD }}
+          SMS_ADMIN_BOOTSTRAP_PASSWORD: ${{ env.DB_ADMIN_BOOTSTRAP_PASSWORD }}
         run: |
           set -euo pipefail
           cid="$(docker ps -q --filter "ancestor=${POSTGRES_IMAGE}")"
@@ -196,7 +203,7 @@ jobs:
           docker cp internal/database/dbroles/provision.sql "${cid}:/sms/provision-roles.sql"
           docker cp ../infra/local/postgres-init/10-sms-roles.sh "${cid}:/sms/10-sms-roles.sh"
           for run in 1 2; do
-            docker exec -e SMS_MIGRATOR_PASSWORD -e SMS_APP_PASSWORD "${cid}" bash /sms/10-sms-roles.sh
+            docker exec -e SMS_MIGRATOR_PASSWORD -e SMS_APP_PASSWORD -e SMS_ADMIN_PASSWORD -e SMS_ADMIN_BOOTSTRAP_PASSWORD "${cid}" bash /sms/10-sms-roles.sh
           done
           docker exec "${cid}" psql -U sms -d sms -Atc \
             "SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname LIKE 'sms\_%' ORDER BY 1"

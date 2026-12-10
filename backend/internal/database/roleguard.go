@@ -21,7 +21,7 @@ var ErrUnsafeRole = errors.New("unsafe database role")
 
 // UnsafeRoleError lists why the connected role must not be used for its purpose.
 type UnsafeRoleError struct {
-	Purpose  string   // "application" or "migration"
+	Purpose  string   // "application", "administration", "bootstrap" or "migration"
 	Role     string   // the connected role (current_user)
 	Problems []string // one entry per finding, from the catalog
 }
@@ -103,6 +103,36 @@ func CheckApplicationRole(ctx context.Context, q Querier) error {
 	return checkRole(ctx, q, "application", applicationRoleQuery)
 }
 
+// CheckAdministrationRole applies the checks of CheckApplicationRole to the platform administration
+// process's role (sms_admin, Phase 4 Group 8, G8-19), and also refuses the application role and the
+// bootstrap role by name, so that cmd/admin cannot run with the API's or the bootstrap's credentials.
+func CheckAdministrationRole(ctx context.Context, q Querier) error {
+	return checkNamedRole(ctx, q, "administration", "sms_admin")
+}
+
+// CheckBootstrapRole applies the checks of CheckApplicationRole to the role of `cmd/admin bootstrap`
+// and requires it to be sms_admin_bootstrap (G8-42, G8-48): the bootstrap never runs with the runtime
+// sms_admin credentials.
+func CheckBootstrapRole(ctx context.Context, q Querier) error {
+	return checkNamedRole(ctx, q, "bootstrap", "sms_admin_bootstrap")
+}
+
+// checkNamedRole runs the application-role checks and requires the connected role to be want.
+func checkNamedRole(ctx context.Context, q Querier, purpose, want string) error {
+	var role string
+	var problems []string
+	if err := q.QueryRow(ctx, applicationRoleQuery).Scan(&role, &problems); err != nil {
+		return fmt.Errorf("check %s database role: %w", purpose, err)
+	}
+	if role != want {
+		problems = append([]string{fmt.Sprintf("is not %s", want)}, problems...)
+	}
+	if len(problems) > 0 {
+		return &UnsafeRoleError{Purpose: purpose, Role: role, Problems: problems}
+	}
+	return nil
+}
+
 // CheckMigrationRole returns an *UnsafeRoleError if the connected role must not run migrations: it
 // is a superuser or has BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION, or it is a member of any
 // other role. Migrations must run as the dedicated, unprivileged owner role (sms_migrator), so that
@@ -132,6 +162,25 @@ func RequireApplicationRole() Option {
 	return func(c *pgxpool.Config) {
 		c.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 			return CheckApplicationRole(ctx, conn)
+		}
+	}
+}
+
+// RequireAdministrationRole makes the pool run CheckAdministrationRole on every new connection, as
+// RequireApplicationRole does for the API.
+func RequireAdministrationRole() Option {
+	return func(c *pgxpool.Config) {
+		c.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+			return CheckAdministrationRole(ctx, conn)
+		}
+	}
+}
+
+// RequireBootstrapRole makes the pool run CheckBootstrapRole on every new connection.
+func RequireBootstrapRole() Option {
+	return func(c *pgxpool.Config) {
+		c.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+			return CheckBootstrapRole(ctx, conn)
 		}
 	}
 }
