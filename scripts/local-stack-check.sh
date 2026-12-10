@@ -20,6 +20,9 @@
 #   and sends synthetic messages to the in-process simulator only (no SMS, no network connection).
 # - The portal test creates synthetic portal users with smsctl (passwords from standard input) in this
 #   project's database and signs in with curl against the API only.
+# - The status callback test (Phase 4 Group 12) adds an endpoint that points at this project's own api
+#   container (WEBHOOK_ALLOW_PRIVATE_DESTINATIONS is set to true for this project only), so callbacks never
+#   leave the stack. It needs WEBHOOK_SECRET_KEY in infra/local/.env, as in .env.example.
 # - The failed-migration test writes one deliberately invalid migration into backend/migrations and
 #   always removes it again (also on failure or Ctrl+C).
 # - Uses only docker, curl and standard shell tools. Extra Compose files can be added with the
@@ -38,6 +41,10 @@ if [[ ! -f infra/local/.env ]]; then
   echo "infra/local/.env is missing: copy infra/local/.env.example and set the passwords" >&2
   exit 2
 fi
+
+# The status callback test sends callbacks to another container of this project's own stack (a private
+# address); this overrides infra/local/.env for this project only.
+export WEBHOOK_ALLOW_PRIVATE_DESTINATIONS=true
 
 P="$COMPOSE_PROJECT_NAME"
 API="http://127.0.0.1:${API_PORT:-8080}"
@@ -321,6 +328,40 @@ expect "DELETE /portal/v1/api-keys/{id} is 200 (got $portal_code)" equals "$port
 expect "the key is listed as revoked" revoked_in_body
 expect "the revoked key is refused by the public API" equals "$(portal_api_send key-2)" 401
 expect "no log contains the new key's secret" key_not_logged
+
+echo "== Status callbacks: endpoint, signing secret, test event and message events (Phase 4 Group 12)"
+# The endpoint is this stack's own api container, which answers 404 to the path: every attempt is recorded
+# with that response code (and retried later), which proves that both the api and the dispatcher have the key.
+webhook_request() { printf '{"url":"http://api:8080/stack-check-callback","description":"Stack check","current_password":"%s"}' "$1"; }
+portal POST webhook-endpoints -H "X-CSRF-Token: $csrf" -H "Content-Type: application/json" --data "$(webhook_request "$portal_password")"
+expect "POST /portal/v1/webhook-endpoints is 201 (WEBHOOK_SECRET_KEY is set; got $portal_code)" equals "$portal_code" 201
+webhook_secret="$(grep -o '"secret":"whsec_[A-Za-z0-9+/=]*"' <<<"$portal_body" | cut -d'"' -f4)"
+webhook_id="$(grep -o '"id":"[A-Za-z0-9_-]*"' <<<"$portal_body" | head -n 1 | cut -d'"' -f4)"
+expect "the signing secret is returned once, in the Standard Webhooks format" bash -c "[[ -n '$webhook_secret' && -n '$webhook_id' ]]"
+portal GET webhook-endpoints
+expect "the endpoint list shows the endpoint without its secret" bash -c "grep -q '$webhook_id' <<<'$portal_body' && ! grep -q whsec_ <<<'$portal_body'"
+portal POST "webhook-endpoints/$webhook_id/test-events" -H "X-CSRF-Token: $csrf"
+expect "POST .../test-events is 202 (got $portal_code)" equals "$portal_code" 202
+post_message stack-check-webhook '{"to":"+639000000004","sender_id":"EXAMPLECO","body":"Callback check"}'
+webhook_message="$(message_id_of "$resp_body")"
+expect "a message sent after the endpoint was added is delivered" wait_for_status "$webhook_message" delivered
+# attempted <event type>: the delivery log has an attempt of that event type answered with 404 by the api.
+attempted() {
+  local i
+  for i in $(seq 1 30); do
+    portal GET "webhook-endpoints/$webhook_id/deliveries?limit=100"
+    grep -o "{[^{}]*\"event_type\":\"$1\"[^{}]*}" <<<"$portal_body" | grep -q '"last_response_status":404' && return 0
+    sleep 1
+  done
+  return 1
+}
+expect "the dispatcher sent the test event and recorded the response code" attempted webhook.test
+expect "the dispatcher sent the message's status changes as message.status_changed callbacks" attempted message.status_changed
+webhook_secret_not_logged() { ! compose logs --no-log-prefix 2>&1 | grep -qF "${webhook_secret#whsec_}"; }
+expect "no log contains the endpoint's signing secret" webhook_secret_not_logged
+portal DELETE "webhook-endpoints/$webhook_id" -H "X-CSRF-Token: $csrf"
+expect "DELETE /portal/v1/webhook-endpoints/{id} is 204 (got $portal_code)" equals "$portal_code" 204
+
 portal DELETE session -H "X-CSRF-Token: $csrf"
 expect "sign-out is 204 (got $portal_code)" equals "$portal_code" 204
 portal GET session
