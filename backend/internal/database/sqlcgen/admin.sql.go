@@ -112,6 +112,27 @@ func (q *Queries) BootstrapInsertSetupToken(ctx context.Context, arg BootstrapIn
 	return err
 }
 
+const claimSourceRefusalReport = `-- name: ClaimSourceRefusalReport :execrows
+UPDATE admin_sign_in_source_throttles SET refusal_reported_at = $1::timestamptz
+WHERE source = $2 AND (refusal_reported_at IS NULL OR refusal_reported_at <= $3::timestamptz)
+`
+
+type ClaimSourceRefusalReportParams struct {
+	Now          time.Time
+	Source       netip.Prefix
+	ReportBefore time.Time
+}
+
+// Claims the one platform security event per source and five minutes for throttled attempts on unknown
+// accounts: 1 row for the first caller of the interval, 0 for every later one.
+func (q *Queries) ClaimSourceRefusalReport(ctx context.Context, arg ClaimSourceRefusalReportParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimSourceRefusalReport, arg.Now, arg.Source, arg.ReportBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const completeAdminSetup = `-- name: CompleteAdminSetup :execrows
 UPDATE admin_users
 SET status = 'active', password_hash = $1, mfa_confirmed_at = $2::timestamptz, mfa_last_step = $3::bigint,

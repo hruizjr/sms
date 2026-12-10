@@ -191,6 +191,10 @@ CREATE TABLE admin_sign_in_source_throttles (
     window_start_at timestamptz NOT NULL,
     failure_count   integer     NOT NULL,
     last_failure_at timestamptz NOT NULL,
+    -- The last time a throttled attempt for an unknown account from this source was recorded as a
+    -- platform security event: at most one per source and five minutes, so a flood of refused
+    -- attempts cannot multiply audit writes.
+    refusal_reported_at timestamptz,
     CONSTRAINT pk_admin_sign_in_source_throttles PRIMARY KEY (source),
     CONSTRAINT ck_admin_sign_in_source_throttles__failure_count CHECK (failure_count >= 0)
 );

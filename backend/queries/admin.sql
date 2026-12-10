@@ -241,6 +241,12 @@ UPDATE admin_sign_in_source_throttles
 SET window_start_at = @window_start_at, failure_count = @failure_count, last_failure_at = @last_failure_at
 WHERE source = @source;
 
+-- name: ClaimSourceRefusalReport :execrows
+-- Claims the one platform security event per source and five minutes for throttled attempts on unknown
+-- accounts: 1 row for the first caller of the interval, 0 for every later one.
+UPDATE admin_sign_in_source_throttles SET refusal_reported_at = @now::timestamptz
+WHERE source = @source AND (refusal_reported_at IS NULL OR refusal_reported_at <= @report_before::timestamptz);
+
 -- name: LockAccountSourceThrottle :one
 INSERT INTO admin_sign_in_account_source_throttles AS t (account_key, source, failure_count, last_failure_at)
 VALUES (@account_key, @source, 0, @now::timestamptz)
