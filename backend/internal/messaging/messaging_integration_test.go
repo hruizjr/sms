@@ -17,6 +17,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing/billingtest"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
@@ -101,6 +102,7 @@ func (e *env) tenant(name string) tenancy.ID {
 	if err := e.svc.ApproveSenderID(e.ctx, t.ID, senderID, "test"); err != nil {
 		e.t.Fatal(err)
 	}
+	billingtest.Fund(e.ctx, e.t, e.app, t.ID)
 	key, _, err := apikey.NewService(e.app).Create(e.ctx, t.ID, "messaging test", []apikey.Scope{apikey.ScopeMessagesSend}, audit.System, "test")
 	if err != nil {
 		e.t.Fatal(err)

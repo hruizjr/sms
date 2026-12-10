@@ -17,6 +17,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing/billingtest"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/messaging"
@@ -76,6 +77,7 @@ func TestIntegrationBlastsEndToEnd(t *testing.T) {
 		if err := msgs.ApproveSenderID(ctx, tn.ID, sender, "test"); err != nil {
 			t.Fatal(err)
 		}
+		billingtest.Fund(ctx, t, db, tn.ID)
 		return tn.ID
 	}
 	newKey := func(tid tenancy.ID) string {

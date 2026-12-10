@@ -126,7 +126,7 @@ delivery log; this settles the webhook part of D-099; scope pending partner rati
 | 0008 | ClickHouse — defer, with reconsideration criteria | Proposed (revised 2026-11-24) |
 | 0009 | Logical control/data plane separation | Proposed |
 | 0010 | Multi-tenancy: shared schema with `tenant_id`; RLS as evaluated defense-in-depth | **Accepted** (owner, 2026-11-26): option B for tenant-owned control-plane tables; high-volume data-plane tables **deferred** (RLS-5) |
-| 0011 | Credit ledger model | Proposed (revised 2026-11-24) |
+| 0011 | Credit ledger model | Proposed (revised 2026-11-24); option B implemented provisionally by Phase 4 Group 13 ([§31](#31-phase-4-group-13--prepaid-credits-2026-12-10)) |
 | 0012 | Provider abstraction, capabilities, and simulator adapter | **Accepted — limited scope** (owner, 2026-11-26): option B limited to the provisional interface, capability declarations, adapter abstraction and simulator; no SMPP library or real adapter; **extended 2026-12-09** to one HTTP adapter for M360, built and tested against the M360-compatible simulator only ([§27](#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)) |
 | 0013 | Frontend application structure and component strategy | **Accepted** (owner, 2026-11-25) |
 | 0014 | Database access and migration tooling | **Accepted** (owner, 2026-11-25) |
@@ -134,7 +134,7 @@ delivery log; this settles the webhook part of D-099; scope pending partner rati
 | 0016 | Structured logging with `log/slog` | **Accepted** (owner, 2026-11-25) |
 | 0017 | Git workflow for one owner + multiple AI agents | **Accepted** (owner, 2026-11-25) |
 | 0018 | API idempotency contract | **Accepted** (owner, 2026-11-25) |
-| 0019 | Monetary representation, scale, and rounding | Proposed — **open** (new 2026-11-24) |
+| 0019 | Monetary representation, scale, and rounding | Proposed; **option B at a scale of ₱0.0001 selected by the owner on 2026-12-10** for Phase 4 Group 13 ([§31](#31-phase-4-group-13--prepaid-credits-2026-12-10), G13-1); final acceptance after the precision is checked against actual rates (F4) |
 | 0020 | Internal event delivery: transactional outbox, at-least-once | Proposed (new 2026-11-24) |
 | 0021 | Message status model and uncertain outcomes | **Accepted — limited scope** (owner, 2026-11-25): eight customer-visible statuses and initial reason codes only |
 
@@ -509,7 +509,10 @@ and conditions above.
 ### ADR-0011: Credit ledger model
 
 - **Status:** Proposed · **Date proposed:** 2026-11-24 · **Revised:** 2026-11-24 (monetary representation
-  moved to ADR-0019; rules reference [financial integrity](../architecture/financial-integrity.md))
+  moved to ADR-0019; rules reference [financial integrity](../architecture/financial-integrity.md)) ·
+  **2026-12-10:** option B is implemented provisionally by Phase 4 Group 13
+  ([§31](#31-phase-4-group-13--prepaid-credits-2026-12-10)), with the entry types `top_up`, `adjustment`,
+  `reservation`, `charge` and `release` only (G13-2); the status is unchanged.
 
 **Context** — Credits must never be double-spent, lost, or silently changed, even with many concurrent
 sends, duplicate events, or duplicate receipts.
@@ -777,7 +780,10 @@ decisions D-094a–e (required vs. optional, scope, recorded outcomes, retention
 
 ### ADR-0019: Monetary representation, scale, and rounding
 
-- **Status:** Proposed — **open; no option selected** · **Date proposed:** 2026-11-24
+- **Status:** Proposed · **Date proposed:** 2026-11-24 · **2026-12-10:** the owner selected **option B** (a whole
+  number of ₱0.0001, `bigint`) for the provisional implementation of Phase 4 Group 13
+  ([§31](#31-phase-4-group-13--prepaid-credits-2026-12-10), G13-1). The status stays Proposed until the precision is
+  checked against actual M360 or telco rates and the partner-approved pricing (F4).
 
 **Context** — Ledger amounts and rates must be exact. The customer credit unit, currency, the precision of
 actual telco and retail rates, and rounding rules are not yet known. Centavos may not be sufficient for
@@ -2207,3 +2213,32 @@ at-least-once and carry an event ID). No ADR status changed. Verified against lo
 | G12-10 | **Database.** `webhook_endpoints`, `webhook_events` and `webhook_deliveries`, all tenant-owned with forced RLS and the standard tenant policy; deliveries are unique per event and endpoint and are deleted with their endpoint. `sms_app` gets column privileges only. Retention class: *message metadata* (events reference messages and carry their status); retention periods remain undefined, so nothing expires yet (open item, as for messages). The migration sets `lock_timeout`; its down migration keeps the audit events and the wider audit checks (`AGENTS.md` §10.9) |
 | G12-11 | **Excluded (PR).** A callback URL per request or per API key; manual resend; filtering events per endpoint; blast-level events; inbound messages; overlapping old and new secrets during rotation; mutual TLS or other receiver authentication; a public-API operation to manage endpoints; expiry of old events and deliveries; credits and charging |
 | G12-12 | **Ordering.** The group's branch starts from `main` after Group 11 (PR #28) and the receipt fix (PR #29) merged; its pull request targets `main` |
+
+## 31. Phase 4 Group 13 — prepaid credits (2026-12-10)
+
+On 2026-12-10 the owner authorized this group ("start the credits group next") and answered its four design questions
+(how money is stored, when a message is charged, how rates and top-ups are entered without an admin portal, and what
+happens when the balance is too low). It implements item (4) of M360-6: the prepaid balance and ledger (MVP-20), one
+flat rate per organization (MVP-21) and the client's transaction history (MVP-22), on the provisional billing rules of
+[§17.4](#174-charging-refunds-balance-and-pricing-all-pending-partner-approval). Pricing and billing rules need
+business-partner approval: the decisions labelled **OP** below are **owner-approved, pending partner approval**, and no
+partner approval is recorded (governance rule G1, [§17](#17-owner-decisions--business-decisions-review-phase-2-ex-9-2026-11-26)).
+The others are owner engineering decisions. **Non-production only:** a rate entered with `smsctl` is not an approved rate
+(D-084 3), so gate PG-5 (no message sent with a missing or unapproved rate) is not met by this group; production billing
+also needs Group 8's Finance role and the external evidence of G2. No real payment is taken. Verified against the
+simulators only.
+
+| # | Decision |
+| - | -------- |
+| G13-1 | **Money (owner; ADR-0019 option B, D-092, D-093).** Every amount and rate is in **Philippine pesos (PHP)** (D-081) and stored as a **whole number of ₱0.0001** (`bigint` in PostgreSQL, `int64` in Go): ₱1 = 10,000 units. A client rate is per segment, with at most **4 decimals**, greater than zero and at most ₱100.0000 (an engineering bound against typing errors). A message's price is **rate × its segment count** and a blast's is that price × its sending recipients: products of whole numbers, so **nothing is ever rounded** (D-093 needs no rounding rule under this model). Amounts cross APIs as **decimal strings with exactly 4 decimals** (`"12.3550"`), never JSON numbers; the portal only formats them (financial integrity F1–F3, §3.1). The scale is revisited when actual M360 or telco rates are known (F4); changing it needs a data migration |
+| G13-2 | **Balance and ledger (engineering; ADR-0011 option B).** Each organization has one **balance** (`available` and `reserved`) and an **append-only ledger**. Every change to the balance is a ledger entry written in the same transaction, recording the amount and the balance after it: `top_up` and `adjustment` (positive or negative, with a reason) change `available`; `reservation` moves an amount from `available` to `reserved`; `charge` removes a reserved amount (the message is paid for); `release` returns a reserved amount to `available`. There are no `refund` or `reversal` entries yet (no automatic refunds, G13-4). The database enforces `available >= 0` and `reserved >= 0`; entries are never updated or deleted (the application role may only insert and read them); the balance always equals the sum of its entries, which `smsctl billing show` verifies |
+| G13-3 | **Rates (OP; MVP-21, D-084 1–2).** One rate per organization per segment, the same for every destination network, encoding and volume. Setting a rate creates a new **version**, effective immediately for messages and blasts accepted afterwards; versions are never edited. Every reserved message records the rate version and the amount reserved, so a later rate change never alters the price of an accepted message. **An organization without a rate cannot send**: the message or blast is refused with `402 rate-not-configured` (PG-5 at runtime; nothing is stored) |
+| G13-4 | **When a message is charged (OP; D-080, D-083 1–4).** At **acceptance**, the message's price is **reserved** (for a blast, the whole blast's price at once, G13-5). It is **charged** when the message reaches provider acceptance (`provider_accepted`, or `delivered` or `undelivered` reported directly after an uncertain submission). The reservation is **released** when the message ends `rejected` or `failed` before provider acceptance (including a recipient opted out at hand-off and a message expired before submission). While `submission_uncertain` it **stays reserved** (D-083 3; its final treatment remains open, D-096). A message that is `undelivered` or `unknown` after provider acceptance stays charged: there is **no automatic refund**; corrections are manual adjustments with a reason (D-083 2, 4, 5). Each charge and release is written in the same transaction as the status change and happens at most once per message (a conditional update of the message's reservation and a unique entry per message and type), so duplicate or late receipts never charge or release twice (D-083 6). Messages accepted before this group have no reservation and are never charged |
+| G13-5 | **Insufficient balance (OP; D-146, D-094c).** A message, or a whole blast, whose price is more than the **available** balance is **refused whole** with `402 insufficient-credit`: nothing is stored and the idempotency key is not recorded, so the same request can be retried after a top-up. There are no partial blasts. Recipients skipped because they opted out are not reserved. The check and the reservation happen in the acceptance transaction under a lock on the balance row, so concurrent requests never spend more than the balance. The quota checks (G7-9) come first; `429 quota-exceeded` and `402` stay distinct |
+| G13-6 | **Administration with `smsctl` (owner; development and test).** Until the admin portal's Finance pages exist (Group 8), rates, top-ups and corrections are entered with `smsctl billing`: `set-rate` (a new rate version), `top-up` (an amount and a unique reference per organization, such as a payment reference), `adjust` (a positive or negative amount and a reason) and `show` (balance, rate, recent entries and the ledger check). Each change is one ledger entry or rate version and one security audit event (`billing.rate_set`, `billing.top_up`, `billing.adjust`; system actor, via `smsctl`) in the same transaction. A top-up with a reference already used is refused, so a repeated command never credits twice |
+| G13-7 | **What customers see (OP; MVP-22, MVP-10).** Owners get a **Billing** page in the portal (new permission `billing:read`, Owner role only): available and reserved balance, the current rate and since when, and the ledger history, newest first (type, amount, balance after, the message or blast, the reference or reason, time). The compose and blast review steps show the **estimated cost**, computed by the server with the shared segmentation function and the current rate, together with the available balance; without a rate they say so. Senders see estimates but not the Billing page. The public API returns `402 insufficient-credit` and `402 rate-not-configured`; it has no balance endpoint (G13-10) |
+| G13-8 | **Audit.** Rate changes, top-ups and adjustments are audited (G13-6). Reading the Billing page is not audited, like the usage page (G7). Reservations, charges and releases are not audit events: they are ledger entries linked to their message or blast |
+| G13-9 | **Database.** `billing_rates` (rate versions), `billing_balances` (one row per organization), `billing_ledger_entries` (append-only) and `message_charges` (each message's reservation and whether it was charged or released), all tenant-owned with forced RLS and the standard tenant policy. Unique keys make a second charge or release of a message, or a second top-up with the same reference, impossible. `sms_app` gets column privileges only and no `UPDATE` or `DELETE` on ledger entries or rates. Retention class: **financial** (never deleted, `AGENTS.md` §10.9); periods remain undefined. The migration sets `lock_timeout`; its down migration keeps the audit events and the wider audit checks. The balance row is a contention point for very busy organizations (ADR-0011); the capacity group's load tests (PG-10) measure it |
+| G13-10 | **Excluded (OP).** Automatic refunds; cash refunds of a balance (D-083 7); postpaid accounts (D-082); invoices, receipts and taxes (D-127); online payment; a public-API balance endpoint; partial blasts; pricing by network, encoding, message type or volume (D-084 1); wholesale (M360) cost tracking and reconciliation; low-balance notifications; the admin portal's Finance pages (Group 8); the final treatment of uncertain messages' reservations (D-096) |
+| G13-11 | **Ordering.** The group's branch starts from `main` after the local stack's status callback key (PR #31) merged; its pull request targets `main` |
+

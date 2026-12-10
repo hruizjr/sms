@@ -18,6 +18,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing/billingtest"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/messaging"
@@ -101,6 +102,7 @@ func (e *env) org(name string) org {
 	if err := e.msgs.ApproveSenderID(e.ctx, tn.ID, senderID, "test"); err != nil {
 		e.t.Fatal(err)
 	}
+	billingtest.Fund(e.ctx, e.t, e.app, tn.ID)
 	accounts, err := portal.NewService(e.app)
 	if err != nil {
 		e.t.Fatal(err)

@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
@@ -127,7 +128,8 @@ var errLostRace = errors.New("idempotency key recorded concurrently")
 // and counters commit with the message. A replay is found before metering and records no usage. When the
 // message would exceed a configured quota, Accept returns the *usage.QuotaExceededError and the whole
 // transaction is rolled back, so nothing is stored (not the idempotency key either); usage.ErrBusy reports
-// counter contention.
+// counter contention. Its price is then reserved (billing.Reserve, Phase 4 Group 13): billing.ErrRateNotConfigured
+// and billing.ErrInsufficientCredit roll the acceptance back in the same way.
 func (s *Service) Accept(ctx context.Context, tenantID tenancy.ID, req AcceptRequest) (AcceptResult, error) {
 	if err := req.Origin.Validate(); err != nil {
 		return AcceptResult{}, err
@@ -210,6 +212,11 @@ func (s *Service) tryAccept(ctx context.Context, tenantID tenancy.ID, req Accept
 		}); err != nil {
 			return err // a quota refusal or contention rolls back the message and the idempotency record
 		}
+		// The price is reserved last (G13-4, G13-5): without a rate or enough available credit, the whole
+		// acceptance rolls back. The balance row stays locked until the commit, which follows immediately.
+		if err := billing.Reserve(ctx, q, tenantID, row.ID.Bytes, int(row.SegmentCount)); err != nil {
+			return err
+		}
 		res = AcceptResult{Message: messageFromRow(sqlcgen.GetMessageRow(row))}
 		return nil
 	})
@@ -256,7 +263,7 @@ func (s *Service) checkAcceptable(ctx context.Context, q *sqlcgen.Queries, tid p
 func isDomainError(err error) bool {
 	for _, e := range []error{ErrSenderIDNotApproved, ErrDestinationNotSupported, ErrMessageTooLong,
 		ErrInvalidBody, ErrIdempotencyKeyReused, ErrIdempotencyInProgress, ErrNotFound, errLostRace, ErrRecipientOptedOut,
-		usage.ErrQuotaExceeded, usage.ErrBusy} {
+		usage.ErrQuotaExceeded, usage.ErrBusy, billing.ErrInsufficientCredit, billing.ErrRateNotConfigured} {
 		if errors.Is(err, e) {
 			return true
 		}

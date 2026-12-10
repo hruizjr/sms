@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
@@ -408,6 +409,10 @@ func (s *Service) tryAcceptBlast(ctx context.Context, tenantID tenancy.ID, req B
 			AcceptedAt: inserted.AcceptedAt, Messages: len(sending), Segments: plan.Segmentation.Segments,
 		}); err != nil {
 			return err // a quota refusal or contention rolls the whole blast back
+		}
+		// The whole blast's price, last (G13-5): without a rate or enough available credit, nothing is stored.
+		if err := billing.ReserveBlast(ctx, q, tenantID, inserted.ID.Bytes, plan.Segmentation.Segments, len(sending)); err != nil {
+			return err
 		}
 		res = BlastAcceptResult{Blast: blastAtAcceptance(Blast{
 			ID: BlastID(inserted.ID.Bytes), ClientReference: req.ClientReference, SenderID: req.SenderID,
