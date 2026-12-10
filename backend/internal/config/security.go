@@ -32,7 +32,7 @@ const (
 	EnvSignInRequestRate  = "SIGNIN_REQUEST_RATE"
 	EnvSignInRequestBurst = "SIGNIN_REQUEST_BURST"
 
-	// Password-hashing capacity (internal/portal.HashLimits).
+	// Password-hashing capacity (internal/passwordhash.Limits).
 	EnvPasswordHashConcurrency = "PASSWORD_HASH_CONCURRENCY"
 	EnvPasswordHashQueue       = "PASSWORD_HASH_QUEUE"
 	EnvPasswordHashMaxWait     = "PASSWORD_HASH_MAX_WAIT"
@@ -82,7 +82,7 @@ type SignInLimitConfig struct {
 	RequestBurst             int
 }
 
-// PasswordHashConfig bounds password hashing (portal.HashLimits).
+// PasswordHashConfig bounds password hashing (passwordhash.Limits).
 type PasswordHashConfig struct {
 	Concurrency int
 	Queue       int
