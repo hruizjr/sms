@@ -429,8 +429,8 @@ expect "bootstrap refuses the runtime sms_admin credentials" \
   --email wrong-role@admin.example.invalid
 boot_out="$(compose run --rm --no-deps -T admin-bootstrap --email first-admin@admin.example.invalid 2>&1 || true)"
 expect "bootstrap creates the first Super Admin and prints a setup link" \
-  grep -q "^Setup link: ${ADMIN_ORIGIN_VALUE}/setup#token=" <<<"$boot_out"
-setup_token="$(sed -n 's/^Setup link: .*#token=//p' <<<"$boot_out")"
+  grep -q "^Setup link: ${ADMIN_ORIGIN_VALUE}/setup#[A-Za-z0-9_-]\{20,\}$" <<<"$boot_out"
+setup_token="$(sed -n 's/^Setup link: [^#]*#//p' <<<"$boot_out")"
 unset boot_out
 expect "a second bootstrap is refused" bash -c \
   "docker compose run --rm --no-deps -T admin-bootstrap --email second@admin.example.invalid 2>&1 | grep -q 'an administrator already exists'"

@@ -13,7 +13,7 @@ export function groupKey(secret: string): string {
  */
 export function TotpKey({ secret, uri }: { secret: string; uri: string }) {
   return (
-    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+    <div className="flex flex-col items-center gap-4">
       <QrCode value={uri} label="QR code of your new authenticator key" />
       <div className="min-w-0 space-y-2 text-sm">
         <p className="text-text-muted">

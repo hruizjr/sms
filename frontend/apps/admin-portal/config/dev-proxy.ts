@@ -11,11 +11,14 @@ import type { ProxyOptions } from 'vite';
  *
  * The target is fixed (ADMIN_PORT's default); reading an environment variable here would need Node.js
  * type definitions, which are not added.
+ *
+ * Vite matches a key as a path prefix, so the API key ends with a slash: "/admin" alone would also send
+ * the application's own pages (/administrators) to cmd/admin on a full page load.
  */
 export const DEV_ADMIN_TARGET = 'http://127.0.0.1:8081';
 
 export const DEV_ADMIN_PROXY: Record<string, ProxyOptions> = {
   '/healthz': { target: DEV_ADMIN_TARGET, changeOrigin: false },
   '/readyz': { target: DEV_ADMIN_TARGET, changeOrigin: false },
-  '/admin': { target: DEV_ADMIN_TARGET, changeOrigin: false },
+  '/admin/v1/': { target: DEV_ADMIN_TARGET, changeOrigin: false },
 };

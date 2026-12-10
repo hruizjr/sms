@@ -347,7 +347,7 @@ func bootstrap(args []string, lookup config.LookupFunc, environ []string, stdout
 
 // setupURL is the admin application's setup page with the token in the fragment, so that the token is
 // never sent to a server or written to an access log.
-func setupURL(origin, token string) string { return origin + "/setup#token=" + token }
+func setupURL(origin, token string) string { return origin + "/setup#" + token }
 
 func rekey(lookup config.LookupFunc, environ []string, stdout io.Writer) error {
 	cfg, err := config.LoadAdmin(lookup)

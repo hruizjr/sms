@@ -14,7 +14,7 @@ export function QrCode({ value, label }: { value: string; label: string }) {
       aria-label={label}
       viewBox={`0 0 ${String(size)} ${String(size)}`}
       shapeRendering="crispEdges"
-      className="size-48 rounded-control border border-border bg-surface"
+      className="size-48 shrink-0 rounded-control border border-border bg-surface"
     >
       <rect width={size} height={size} className="fill-surface" />
       <path d={path} className="fill-text" />
