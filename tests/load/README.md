@@ -70,4 +70,49 @@ dispatchers, the load tool and PostgreSQL share the same 4 vCPUs. Go 1.27.4.
 
 ## Results
 
-RESULTS_PLACEHOLDER
+### Run 1: design peak through the public API, 375 messages/s for 15 minutes (2026-12-10)
+
+16 organizations, one API key each, `DISPATCH_MAX_RATE=375` (burst 375), two dispatchers.
+
+| Measurement | Result |
+| ----------- | ------ |
+| Requests | 337,500 planned and sent in 15 m 0 s (375.0/s); **all `202`**, none failed |
+| Acceptance latency | p50 83 ms, p90 238 ms, p99 419 ms, max 1.26 s; 962 requests (0.3 %) started late because all 128 workers were busy |
+| Accepted per second (database) | 375.0, 1.30 segments per message |
+| Hand-offs while the API was accepting | **208.8/s on average: below the target**; the queue grew to about 150,000 messages by the end of acceptance |
+| Hand-offs after acceptance ended | **375.9/s**, the configured limit |
+| Most hand-offs in one second | 540 (allowed: the bucket holds up to one second's worth, so one second can see the rate plus the burst, at most 750) |
+| Queueing delay (acceptance to hand-off) | p50 5 m 59 s, p95 6 m 39 s, max 6 m 40 s (the backlog above) |
+| Fair sharing | 20,490 to 20,525 hand-offs per organization; p95 delay 6 m 38 s to 6 m 39 s for every organization |
+| Correctness | No message with more than one submission attempt; 327,085 `delivered`. The 10,050 still `queued` and 365 `submitted` were waiting when the run's 5-minute drain window closed and the processes were stopped |
+
+**Reading.** The API meets the design peak. Dispatch on its own reaches the configured limit (375.9/s once the
+API was idle), but **on this one 4-vCPU machine the API at 375/s and dispatch at 375/s do not both fit**: the
+machine was about 96 % busy (PostgreSQL about 2 vCPUs, the API about 0.7, both dispatchers about 0.5), and dispatch
+ran at about 209/s until acceptance stopped. This is a development measurement with every process and the database
+on the same 4 vCPUs; it says nothing about a production deployment, where the API, the dispatchers and PostgreSQL
+would not share one small machine (PG-10).
+
+### Calibration findings (short runs, same day)
+
+| Run | Result |
+| --- | ------ |
+| 375/s, 4 organizations, 40 s | 266 accepted per second; every request `202`, latency p99 1.5 s |
+| 200/s, **1 organization**, 30 s | **164 accepted per second**; requests waited on row locks (`Lock:transactionid`) |
+| 375/s, 16 organizations, 40 s, through the Docker port proxy | 371/s accepted; the proxy alone used about 0.8 of a vCPU, so later runs connected to the database container's own address |
+
+**One organization cannot submit 375 messages/s through the public API on this machine.** Each acceptance locks
+that organization's prepaid balance row (Group 13), its usage counters (Group 7) and its rate-limit bucket (Group 7)
+until the transaction commits, so one organization's single-message submissions are serialized. Blasts are not
+affected in the same way: a blast is accepted in one transaction and expanded by the dispatcher. This is an
+existing property of acceptance, not of fair sending; it is reported to the owner as an open item.
+
+### Token bucket and M360's limit
+
+The bucket allows a burst of up to `DISPATCH_RATE_BURST` hand-offs on top of the rate, so a single second can see up
+to rate + burst hand-offs (540 here with 375 + 375 allowed). If M360 enforces its limit strictly per second, set
+`DISPATCH_RATE_BURST` well below the rate (for example a tenth of it) once M360 says how it measures throughput
+(integration note §8, question 4).
+
+STRESS_PLACEHOLDER
+
