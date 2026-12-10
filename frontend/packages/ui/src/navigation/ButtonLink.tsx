@@ -1,6 +1,6 @@
-import { Icon, type IconName } from '@sms/ui';
+import { Icon, type IconName } from '../Icon';
 import type { ReactNode } from 'react';
-import { Link } from '../../lib/router';
+import { Link } from '../router/router';
 
 const variants = {
   primary: 'bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover',

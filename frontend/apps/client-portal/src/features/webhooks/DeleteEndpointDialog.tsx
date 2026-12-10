@@ -1,6 +1,5 @@
-import { Button, Dialog } from '@sms/ui';
+import { Button, Dialog, Alert } from '@sms/ui';
 import { useRef, useState } from 'react';
-import { Alert } from '../../components/feedback/Alert';
 import { ApiError, type WebhookEndpoint } from '../../lib/api/client';
 import { useSession } from '../auth/session';
 import { webhookErrorMessage } from './webhooks';

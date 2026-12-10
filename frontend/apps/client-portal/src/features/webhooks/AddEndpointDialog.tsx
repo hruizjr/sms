@@ -1,7 +1,5 @@
-import { Button, Dialog, Icon } from '@sms/ui';
+import { Button, Dialog, Icon, Alert, TextField } from '@sms/ui';
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
-import { Alert } from '../../components/feedback/Alert';
-import { TextField } from '../../components/form/Field';
 import { ApiError, type WebhookEndpointWithSecret } from '../../lib/api/client';
 import { useSession } from '../auth/session';
 import { MAX_DESCRIPTION, MAX_URL, webhookErrorMessage } from './webhooks';

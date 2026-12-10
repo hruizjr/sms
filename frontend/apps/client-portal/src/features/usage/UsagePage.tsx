@@ -1,9 +1,5 @@
-import { Badge, Button, Card, Icon } from '@sms/ui';
+import { Badge, Button, Card, Icon, Alert, EmptyState, Skeleton, PageHeader } from '@sms/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert } from '../../components/feedback/Alert';
-import { EmptyState } from '../../components/feedback/EmptyState';
-import { Skeleton } from '../../components/feedback/Skeleton';
-import { PageHeader } from '../../components/layout/PageHeader';
 import {
   NetworkError,
   type UsagePeriod,

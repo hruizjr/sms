@@ -1,17 +1,23 @@
-import { Button, Card, Icon } from '@sms/ui';
+import { navigate } from '@sms/ui/router';
+import {
+  Button,
+  Card,
+  Icon,
+  Alert,
+  Skeleton,
+  SelectField,
+  TextAreaField,
+  TextField,
+  PageHeader,
+} from '@sms/ui';
 import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { Alert } from '../../components/feedback/Alert';
-import { Skeleton } from '../../components/feedback/Skeleton';
-import { SelectField, TextAreaField, TextField } from '../../components/form/Field';
 import {
   ApiError,
   NetworkError,
   type MessageCreateRequest,
   type MessageEstimate,
 } from '../../lib/api/client';
-import { PageHeader } from '../../components/layout/PageHeader';
 import { costProblem, costText } from '../../lib/money';
-import { navigate } from '../../lib/router';
 import { hasPermission, useSession, useSignedInSession } from '../auth/session';
 import { encodingLabel, formatDateTime } from './status';
 

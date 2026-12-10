@@ -1,9 +1,8 @@
-import { Icon, type IconName } from '@sms/ui';
+import { Link } from '@sms/ui/router';
+import { Icon, type IconName, SkipLink } from '@sms/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Permission, Session } from '../../lib/api/client';
-import { Link } from '../../lib/router';
 import { BrandMark } from './BrandMark';
-import { SkipLink } from './SkipLink';
 
 export const MAIN_CONTENT_ID = 'main-content';
 

@@ -1,11 +1,13 @@
 {
   "name": "@sms/ui",
   "private": true,
-  "description": "Shared design tokens and UI primitives for the frontend applications (ADR-0013).",
+  "description": "Shared design tokens, UI components, the History API router and the HTTP layer of the typed API clients for the frontend applications (ADR-0013, DG-9.2).",
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./router": "./src/router/router.tsx",
+    "./http": "./src/http/http.ts",
     "./theme.css": "./src/theme.css",
     "./testing": "./src/testing/index.ts"
   },

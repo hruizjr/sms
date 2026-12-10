@@ -1,4 +1,14 @@
-import { Button, Card, Icon } from '@sms/ui';
+import { navigate } from '@sms/ui/router';
+import {
+  Button,
+  Card,
+  Icon,
+  Alert,
+  Skeleton,
+  SelectField,
+  TextAreaField,
+  PageHeader,
+} from '@sms/ui';
 import {
   useEffect,
   useId,
@@ -8,10 +18,6 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react';
-import { Alert } from '../../components/feedback/Alert';
-import { Skeleton } from '../../components/feedback/Skeleton';
-import { SelectField, TextAreaField } from '../../components/form/Field';
-import { PageHeader } from '../../components/layout/PageHeader';
 import {
   ApiError,
   NetworkError,
@@ -19,7 +25,6 @@ import {
   type BlastPreview,
 } from '../../lib/api/client';
 import { costProblem, costText } from '../../lib/money';
-import { navigate } from '../../lib/router';
 import { hasPermission, useSession, useSignedInSession } from '../auth/session';
 import { encodingLabel, formatDateTime } from '../messages/status';
 import { MAX_FILE_BYTES, MAX_RECIPIENTS, countText, parseRecipients } from './recipients';

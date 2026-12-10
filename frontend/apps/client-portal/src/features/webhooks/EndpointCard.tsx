@@ -1,6 +1,5 @@
-import { Badge, Button, Icon } from '@sms/ui';
+import { Badge, Button, Icon, Alert } from '@sms/ui';
 import { useId, useRef, useState } from 'react';
-import { Alert } from '../../components/feedback/Alert';
 import { ApiError, type WebhookEndpoint } from '../../lib/api/client';
 import { useSession } from '../auth/session';
 import { formatDateTime } from '../messages/status';

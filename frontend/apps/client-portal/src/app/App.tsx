@@ -1,9 +1,7 @@
-import { Button } from '@sms/ui';
+import { Link, navigate, usePath } from '@sms/ui/router';
+import { Button, Alert, Skeleton, PageHeader } from '@sms/ui';
 import { useEffect } from 'react';
-import { Alert } from '../components/feedback/Alert';
-import { Skeleton } from '../components/feedback/Skeleton';
 import { AppShell } from '../components/layout/AppShell';
-import { PageHeader } from '../components/layout/PageHeader';
 import { ApiKeysPage } from '../features/api-keys/ApiKeysPage';
 import { AuditLogPage } from '../features/audit-log/AuditLogPage';
 import { BillingPage } from '../features/billing/BillingPage';
@@ -19,7 +17,6 @@ import { OptOutsPage } from '../features/opt-outs/OptOutsPage';
 import { UsagePage } from '../features/usage/UsagePage';
 import { WebhooksPage } from '../features/webhooks/WebhooksPage';
 import { browserTransport, type Transport } from '../lib/api/client';
-import { Link, navigate, usePath } from '../lib/router';
 import { AppErrorBoundary } from './AppErrorBoundary';
 
 export type AppProps = {

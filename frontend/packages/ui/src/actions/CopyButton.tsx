@@ -1,4 +1,4 @@
-import { Icon } from '@sms/ui';
+import { Icon } from '../Icon';
 import { useEffect, useState } from 'react';
 
 type CopyState = 'idle' | 'copied' | 'failed';

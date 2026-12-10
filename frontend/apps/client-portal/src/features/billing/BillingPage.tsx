@@ -1,12 +1,8 @@
-import { Badge, Button, Card, Icon } from '@sms/ui';
+import { Link } from '@sms/ui/router';
+import { Badge, Button, Card, Icon, Alert, EmptyState, Skeleton, PageHeader } from '@sms/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert } from '../../components/feedback/Alert';
-import { EmptyState } from '../../components/feedback/EmptyState';
-import { Skeleton } from '../../components/feedback/Skeleton';
-import { PageHeader } from '../../components/layout/PageHeader';
 import { NetworkError, type BillingEntry, type BillingSummary } from '../../lib/api/client';
 import { formatPesos, isNegative, isZero } from '../../lib/money';
-import { Link } from '../../lib/router';
 import { hasPermission, useSession, useSignedInSession } from '../auth/session';
 import { formatDateTime } from '../messages/status';
 import { ENTRY_TYPE, availableEffect } from './billing';

@@ -1,6 +1,6 @@
-import { Icon } from '@sms/ui';
+import { Icon } from '../Icon';
 import type { ReactNode } from 'react';
-import { Link } from '../../lib/router';
+import { Link } from '../router/router';
 
 export type Breadcrumb = { label: string; to: string };
 
