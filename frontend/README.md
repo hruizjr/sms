@@ -36,8 +36,16 @@ stored outcome exactly (an account lock is stored as **Enforced**; no badge rela
 Viewer see no audit log link; the server refuses them in any case. A sender ID approval by the administration tool
 appears as "Sender ID approved" with the sender ID (decision log §23.2).
 
+Phase 4 Group 10 ([decision log §28](../docs/engineering/decision-log.md#28-phase-4-group-10--sms-blasts-2026-12-09))
+adds **SMS blasts** ("Blasts" under Messaging, every role): the blast list (`/blasts`); a new blast (`/blasts/new`,
+owners and senders) with recipients pasted or read from a CSV or text file (first column; a header row is skipped),
+a server-side review (recipients, duplicates removed, invalid entries listed with their position, segments, "Estimated
+cost: not available") and a confirmation sent with one idempotency key; and the blast details (`/blasts/{id}`) with
+progress, counts per status (refreshed while processing), the recipients with a status filter linking to each message,
+and the CSV report download.
+
 Not here yet, each needing separate owner approval: an admin portal; billing or cost display; user or sender ID
-management; bulk sending; router, data-fetching, form or headless UI libraries.
+management; router, data-fetching, form or headless UI libraries.
 
 ## Structure
 
@@ -65,6 +73,7 @@ frontend/
 │           ├── features/messages/  Messages list, message details, compose, status presentation
 │           ├── features/api-keys/  API keys page, create and revoke dialogs, one-time key display (owners)
 │           ├── features/audit-log/ Security audit log page, filters and event details dialog (owners)
+│           ├── features/blasts/    SMS blasts: list, new blast (paste or file, review, send), details and report
 │           ├── lib/api/            The typed portal API client; schema.gen.ts GENERATED from the contract
 │           ├── lib/router.tsx      Minimal History-API router (no router library, G3-6)
 │           ├── styles/index.css    Tailwind entry point; imports the shared theme

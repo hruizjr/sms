@@ -23,9 +23,10 @@ provider adapters ([messaging reliability §5.1](../../docs/architecture/messagi
 
 | In this contract | Not in this contract (and why) |
 | ---------------- | ------------------------------ |
-| `POST /v1/messages` — accept one message to one recipient | **Bulk sending** (many recipients in one request, through the API or the portal) — deferred to a later release by owner decision (D-094e, MVP-08, MVP-09; 2026-11-25) |
+| `POST /v1/messages` — accept one message to one recipient | ~~Bulk sending~~ — deferred on 2026-11-25 (D-094e), **added on 2026-12-09 as SMS blasts** (Phase 4 Group 10, decision log §28; see the next rows) |
 | `GET /v1/messages/{message_id}` — current status of one message | **Webhooks / status callbacks** — deferred in the candidate MVP (product brief §5); principles in §6 |
 | `GET /v1/messages` — list with cursor pagination and filters | **Cost estimate / prices / balances** — monetary representation is open (ADR-0019) |
+| `POST /v1/blasts` — accept one message text to up to 100,000 recipients (an **SMS blast**); `GET /v1/blasts`, `GET /v1/blasts/{blast_id}` (progress and counts per status), `GET /v1/blasts/{blast_id}/recipients` (per-recipient statuses) (Phase 4 Group 10, G10-1) | **Opt-out lists** for blasts and messages — a separate group, required before production use of blasts (G10-5) |
 | API key authentication, permissions, problem details, idempotency | **Portal (browser) API**, sender ID management, API key management, scheduling, campaigns, inbound messages — later phases |
 | | Health/readiness endpoints — operational, not client-facing (`backend/README.md`) |
 
@@ -93,7 +94,8 @@ Rules that follow from [messaging reliability §5](../../docs/architecture/messa
 Summary of [API idempotency](../../docs/architecture/api-idempotency.md) as applied here. ADR-0018 was
 accepted by the owner on 2026-11-25, with decisions D-094a–e and the clarifications below.
 
-- `Idempotency-Key` is **required** on `POST /v1/messages` (D-094a); scope is account + operation (D-094b).
+- `Idempotency-Key` is **required** on `POST /v1/messages` (D-094a) and `POST /v1/blasts` (G10-7); scope is account +
+  operation (D-094b): a key used for a message and the same key used for a blast are different records.
 - **Comparison:** the operation plus the **normalized request body** (the parsed JSON body; whitespace
   and key order do not matter). `X-Request-ID` and other tracing or transport headers are **not** part
   of the comparison.
@@ -115,7 +117,9 @@ accepted by the owner on 2026-11-25, with decisions D-094a–e and the clarifica
   request (no fingerprint comparison, no `422`, no replay) and can create a second message, charge, and
   SMS. Clients must not retry with a key older than seven days; they can look up earlier messages with
   `GET /v1/messages?client_reference=...`.
-- Bulk requests: none; bulk sending is deferred to a later release (D-094e).
+- Blasts (G10-7): the normalized body includes the recipients **in order**, duplicates included; the replay is the
+  blast at acceptance (no message created yet). Each recipient's message is created later by the platform and is not
+  separately idempotent for the client: it belongs to the blast.
 - `client_reference` is a separate, optional label for the client's own correlation. It is **not**
   deduplicated.
 
@@ -148,7 +152,7 @@ decided (D-145).
 | `message-too-long` | 422 | Body needs more segments than product/provider policy allows (D-144) |
 | `recipient-opted-out` | 422 | **Reserved, not currently returned** — recipient suppression and opt-out enforcement are not implemented (D-024, MVP-14); the enforcement point and resulting behaviour are undecided; see below |
 | `rate-limited` | 429 | The request-rate limit of the API key or the account was exceeded (which one is not said); `Retry-After` is the whole seconds until both would allow the request (Phase 4 Group 7, G7-4) |
-| `quota-exceeded` | 429 | `POST /v1/messages` only: accepting the message would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored. The `reason` member says why: `quota_exhausted` (`Retry-After` until every exceeded quota's period has reset) or `message_exceeds_quota` (the message alone exceeds a quota; no `Retry-After`) (G7-10, G7-20). Not `402`, which remains reserved for insufficient credit |
+| `quota-exceeded` | 429 | `POST /v1/messages` and `POST /v1/blasts` only: accepting the message, or **all** of the blast's messages, would exceed one of the account's usage quotas (daily or monthly, messages or segments, `Asia/Manila`); nothing was stored. The `reason` member says why: `quota_exhausted` (`Retry-After` until every exceeded quota's period has reset), `message_exceeds_quota` (the message alone exceeds a quota; no `Retry-After`) or `blast_exceeds_quota` (the blast alone exceeds a quota; no `Retry-After`) (G7-10, G7-20, G10-4). Not `402`, which remains reserved for insufficient credit |
 
 **Recipient suppression and opt-out (not implemented).** The platform does not currently check recipients
 against any suppression or opt-out list, neither at acceptance nor before hand-off to a provider. D-024 and MVP-14
@@ -200,7 +204,7 @@ acceptance of ADR-0018 and ADR-0021 in the [decision log](../../docs/engineering
 | D-094b | Key scope: account + operation | `IdempotencyKey` description |
 | D-094c | Insufficient-credit rejections are not recorded | `IdempotencyKey`, `InsufficientCredit` |
 | D-094d | Retention: seven days | `IdempotencyKey` (retention and expiry) |
-| D-094e | Bulk sending through the API **and** the portal deferred to a later release (MVP-08, MVP-09) | No bulk endpoint |
+| D-094e | Bulk sending through the API **and** the portal deferred to a later release (MVP-08, MVP-09) | Superseded on 2026-12-09 by Group 10 (decision log §28): `/v1/blasts` |
 | D-096 (customer-visible part) | `submission_uncertain` is a separate status | `MessageStatus`, §3 |
 | D-099 (status part) | The eight statuses and ten initial reason codes, extensible | `MessageStatus`, `StatusCategory`, `StatusReason`, §3 |
 | D-143 | Bearer API key; permissions `messages:send`, `messages:read` | `api_key` security scheme, `x-required-permission` |

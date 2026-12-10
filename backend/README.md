@@ -24,7 +24,9 @@ configured provider through the provider-independent interface, the **simulator*
 no real telco adapter, no SMS is ever sent), delivery receipts, and the local administration tool `smsctl`.
 See [Messaging](#messaging-phase-4-group-2). **Phase 4 Group 9** ([decision log §27](../docs/engineering/decision-log.md#27-phase-4-group-9--m360-adapter-and-m360-compatible-simulator-2026-12-09)) adds the **M360
 adapter** and the **M360-compatible simulator** `m360sim`; the adapter never connects to M360 (see
-[M360 adapter](#m360-adapter-phase-4-group-9)).
+[M360 adapter](#m360-adapter-phase-4-group-9)). **Phase 4 Group 10** ([decision log §28](../docs/engineering/decision-log.md#28-phase-4-group-10--sms-blasts-2026-12-09))
+adds **SMS blasts**: one message text to up to 100,000 recipients through `/v1/blasts` and the client portal (see
+[SMS blasts](#sms-blasts-phase-4-group-10)).
 
 ## Layout
 
@@ -159,11 +161,14 @@ report `503` when the pool is exhausted.
 | Application | `POST /v1/messages` | Accept one message (`202`; `Idempotency-Key` required). Permission `messages:send`. |
 | Application | `GET /v1/messages/{message_id}` | Current status of one message of the caller's tenant (`404` otherwise). Permission `messages:read`. |
 | Application | `GET /v1/messages` | The caller's messages, newest first, cursor pagination and filters. Permission `messages:read`. |
+| Application | `POST /v1/blasts` | Accept an SMS blast (`202`; `Idempotency-Key` required; body up to 4 MiB). Permission `messages:send`. |
+| Application | `GET /v1/blasts`, `GET /v1/blasts/{blast_id}`, `GET /v1/blasts/{blast_id}/recipients` | The caller's blasts, one blast's progress and counts per status, its recipients with their statuses (cursor pagination, status filter). Permission `messages:read`. |
 | Application | `POST`, `GET`, `DELETE /portal/v1/session` | Client portal sign-in (sets the session cookie), current session (user, organization, permissions, CSRF token), sign-out. |
 | Application | `GET /portal/v1/sender-ids`, `POST /portal/v1/message-estimates` | The organization's approved sender IDs; encoding and segment estimate from the shared segmentation function. |
 | Application | `GET`, `POST /portal/v1/messages`, `GET /portal/v1/messages/{message_id}` | Portal list, submission (same engine and idempotency as `/v1`) and detail with customer-visible status history. |
 | Application | `GET`, `POST /portal/v1/api-keys`, `DELETE /portal/v1/api-keys/{api_key_id}` | Owners only: list the organization's API keys (metadata only), create one (the full key is in the `201` response only), revoke one (Phase 4 Group 4). |
 | Application | `GET /portal/v1/audit-events` | Owners only: the organization's security audit log (Phase 4 Group 6). |
+| Application | `POST /portal/v1/blast-previews`, `GET`, `POST /portal/v1/blasts`, `GET /portal/v1/blasts/{blast_id}`, `GET /portal/v1/blasts/{blast_id}/recipients`, `GET /portal/v1/blasts/{blast_id}/reports` | SMS blasts in the portal: review (nothing stored), send (`messages:send`), list, read, recipients and the CSV report (`messages:read`) (Phase 4 Group 10). |
 | Application | `GET /portal/v1/usage` | Every role (`usage:read`): accepted messages and segments by Asia/Manila day and month, and the configured quotas with their use (Phase 4 Group 7). |
 
 The `/v1` endpoints follow [`contracts/openapi/public-api-v1.yaml`](../contracts/openapi/public-api-v1.yaml)
@@ -346,6 +351,34 @@ simulator", never against M360.
   and `M360SIM_REPORT_URL=http://127.0.0.1:8091/m360/dlr/<token>`, then the API and dispatcher with
   `SMS_PROVIDER=m360` and the matching `M360_*` values (synthetic). With Compose: the `m360` profile
   ([`infra/local/README.md`](../infra/local/README.md)).
+
+### SMS blasts (Phase 4 Group 10)
+
+Decisions G10-1 to G10-13 in the [decision log §28](../docs/engineering/decision-log.md#28-phase-4-group-10--sms-blasts-2026-12-09).
+Code: `internal/messaging/blast.go` (planning, acceptance, reads), `internal/messaging/blast_expansion.go`
+(expansion), `internal/httpserver/blasts.go` and `portal_blasts.go`; tables in
+`migrations/20261209120000_create_blasts.sql`.
+
+- **Acceptance** (`AcceptBlast`, one transaction): the text, sender ID and every entry are checked with the
+  single-message rules; any invalid entry refuses the whole blast (`400`, the first 100 entries listed); duplicates
+  are removed (first entry kept). The blast, its text, its distinct recipients and its idempotency record
+  (`create_blast`) are stored, then `usage.ReserveBlast` adds all of its messages and segments to the day and month
+  counters and checks the quotas: a refusal rolls everything back (`429 quota-exceeded`, reason `quota_exhausted` or
+  `blast_exceeds_quota`). Nothing is half-accepted. The portal also normalizes `09…` and `639…` numbers
+  (`NormalizeRecipient`); the public API requires E.164.
+- **Expansion** (`Dispatcher.expandBlasts`, every cycle, before dispatch, for every tenant): 1,000 recipients per
+  chunk, at most 10 chunks per tenant per cycle. One statement per chunk creates the messages (with the blast's
+  acceptance time), their texts, dispatch jobs, `queued` history entries and usage records (the counters were
+  already reserved), and links each recipient to its message. The blast row is locked `FOR NO KEY UPDATE SKIP
+  LOCKED`, so concurrent dispatchers expand different blasts and never a recipient twice. Expansion errors are
+  logged and do not stop dispatch.
+- **Status:** `processing` while a message is `accepted` (queued or being handed over) or not created yet,
+  `completed` otherwise; counts per customer-visible status, with not-yet-created recipients counted as
+  `accepted`.
+- **Report:** `GET /portal/v1/blasts/{id}/reports` streams CSV in pages of 1,000 recipients; cells that a
+  spreadsheet would read as a formula are prefixed with `'` (E.164 numbers excepted).
+- **Not implemented:** opt-out lists (required before production use of blasts, G10-5), status callbacks,
+  scheduling, cancelling, credits, fair sending across organizations.
 
 **Local administration.** `smsctl` (development and test only; connects as `sms_app`) creates and activates
 tenants, approves sender IDs, issues API keys (printed once), revokes them, prints a message's internal
