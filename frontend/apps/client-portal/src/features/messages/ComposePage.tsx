@@ -10,6 +10,7 @@ import {
   type MessageEstimate,
 } from '../../lib/api/client';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { costProblem, costText } from '../../lib/money';
 import { navigate } from '../../lib/router';
 import { hasPermission, useSession, useSignedInSession } from '../auth/session';
 import { encodingLabel, formatDateTime } from './status';
@@ -274,6 +275,22 @@ function ComposeForm({ newIdempotencyKey }: { newIdempotencyKey: () => string })
                   : `Sending this message would exceed a usage quota of your organization. Nothing was sent. You can send again from ${resumeText(error.retryAfterSeconds)}. See Usage for your quotas.`,
           });
           return;
+        case 'rate-not-configured':
+          setReviewing(false);
+          setFailure({
+            title: 'Your organization cannot send yet',
+            detail:
+              'No rate per SMS segment is set for your organization, so the message was refused. Nothing was sent. Contact the platform to set it up.',
+          });
+          return;
+        case 'insufficient-credit':
+          // Nothing was stored; the same request key is kept, so sending again after a top-up is safe.
+          setFailure({
+            title: 'Not enough credit',
+            detail:
+              'Your available balance does not cover this message, so it was refused. Nothing was sent or reserved. See Billing for your balance, or contact the platform to top up.',
+          });
+          return;
         case 'service-unavailable':
           setFailure({
             title: 'The service is busy',
@@ -445,9 +462,12 @@ function ComposeForm({ newIdempotencyKey }: { newIdempotencyKey: () => string })
                     : 'Calculated by the platform on submission'}
                 </ReviewRow>
                 <ReviewRow term="Estimated cost">
-                  Not available: billing is not enabled yet.
+                  {estimate.status === 'ready'
+                    ? costText(estimate.value.cost)
+                    : 'Calculated by the platform on submission'}
                 </ReviewRow>
               </dl>
+              {estimate.status === 'ready' && <CreditWarning cost={estimate.value.cost} />}
               <p className="mt-4 text-xs text-text-muted">
                 Acceptance means the platform stored your message for sending; delivery is reported
                 later by the provider.
@@ -557,4 +577,17 @@ function waitText(seconds: number | undefined): string {
 /** When a quota allows sending again, in Philippine Time (from a Retry-After in seconds). */
 function resumeText(seconds: number): string {
   return formatDateTime(new Date(Date.now() + seconds * 1000).toISOString(), 'short');
+}
+
+/** A warning in the review when the server's estimate says sending would be refused for credit now. */
+function CreditWarning({ cost }: { cost: MessageEstimate['cost'] }) {
+  const problem = costProblem(cost);
+  if (problem === undefined) return null;
+  return (
+    <div className="mt-4">
+      <Alert tone="warning" title={problem.title}>
+        {problem.detail}
+      </Alert>
+    </div>
+  );
 }

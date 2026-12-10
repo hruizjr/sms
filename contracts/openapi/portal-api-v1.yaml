@@ -4,10 +4,10 @@ info:
   version: 0.1.0-draft
   summary: Session-authenticated API used only by the platform's own client portal.
   description: |
-    **Status: draft contract (Phase 4 Groups 3, 4, 6, 7, 10, 11 and 12), implemented against the simulator provider
+    **Status: draft contract (Phase 4 Groups 3, 4, 6, 7, 10, 11, 12 and 13), implemented against the simulator provider
     only (no real network).** Owner decisions G3-1 to G3-6 (decision log §20, 2026-11-27), the Phase 4
     Group 4 scope (decision log §21), the Phase 4 Group 6 scope (decision log §23) and the Phase 4
-    Group 7 scope (decision log §24) apply.
+    Group 7 scope (decision log §24) apply, and the later groups' scopes (decision log §28 to §31).
 
     This API serves the platform's own browser application (the client portal). It is **not** a
     developer API: integrations use the public API (`public-api-v1.yaml`) with API keys. The two are
@@ -57,8 +57,19 @@ info:
 
     Every user of the organization can read its usage (`usage:read`): the messages and SMS segments the
     platform **accepted** per `Asia/Manila` calendar day and month, and the configured quotas with their
-    use. Accepted is not delivered, and usage is not a charge: no prices, balances or costs are part of
-    this API.
+    use. Accepted is not delivered, and usage is not a charge.
+
+    ## Billing (prepaid credits)
+
+    Each organization has a rate per SMS segment and a prepaid balance in Philippine pesos (Phase 4 Group 13,
+    decision log §31). Amounts are **strings with exactly 4 decimals** (`"12.3550"`, `MoneyAmount`); the portal
+    displays them as received and never calculates with them. Sending reserves the price (rate × segments, for a
+    blast every message at once); a message is charged once the provider accepted it and its reservation is
+    released if it ends `rejected` or `failed` before that. A message or blast the available balance cannot cover
+    is refused whole with `402 insufficient-credit`, and nothing can be sent without a rate
+    (`402 rate-not-configured`). The compose and blast review steps return the estimated cost with the available
+    balance (`messages:send`); owners read the balance, the rate and the transaction history (`billing:read`).
+    Rates, top-ups and corrections are entered by the platform, not through this API.
 
     ## API keys
 
@@ -108,6 +119,8 @@ tags:
     description: Read the organization's security audit log (owners only).
   - name: Usage
     description: Read the organization's accepted-message usage and quotas (all roles).
+  - name: Billing
+    description: Read the organization's prepaid balance, rate and transaction history (owners only).
   - name: Blasts
     description: Review, send and follow SMS blasts (one message to many recipients) and download their reports.
   - name: Opt-outs
@@ -252,8 +265,9 @@ paths:
       summary: Estimate encoding and segments
       description: |
         Returns the encoding and segment count the platform would calculate for a message text, using
-        the platform's one shared segmentation function. Nothing is stored or sent. Requires
-        `messages:send`.
+        the platform's one shared segmentation function, and the estimated cost of sending it to one recipient at
+        the organization's current rate, with the available balance (`cost`). Nothing is stored, reserved or
+        sent; the price is fixed when the message is accepted. Requires `messages:send`.
       x-required-permission: messages:send
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -296,7 +310,8 @@ paths:
         messaging engine as `POST /v1/messages`, with the same idempotency rules (ADR-0018): the portal
         generates one `Idempotency-Key` per intended send and reuses it on retries, so a repeated click
         or a network retry cannot create a second message. Requires `messages:send`. Counts against the
-        organization's submit request-rate limit and usage quotas (see Messages).
+        organization's submit request-rate limit and usage quotas (see Messages), and reserves the message's
+        price from the prepaid balance (`402`, see Billing).
       x-required-permission: messages:send
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -324,6 +339,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '402':
+          $ref: '#/components/responses/InsufficientCredit'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -560,6 +577,67 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
+  /portal/v1/billing:
+    get:
+      tags: [Billing]
+      operationId: getBilling
+      summary: Read the organization's balance and rate
+      description: |
+        The organization's prepaid balance (available, and reserved for accepted messages not yet charged or
+        released) and its current rate per segment, or `null` when no rate is configured (the organization cannot
+        send). Only the caller's organization is ever returned. Requires `billing:read` (owners only). Reading it
+        is not audited.
+      x-required-permission: billing:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The organization's balance and rate.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSummary'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /portal/v1/billing/entries:
+    get:
+      tags: [Billing]
+      operationId: listBillingEntries
+      summary: List the organization's ledger entries
+      description: |
+        The organization's prepaid credit ledger, newest first: top-ups, adjustments, and the reservation, charge
+        or release of each message or blast, each with the balance after it. Entries are never changed or
+        removed; corrections are new entries. Requires `billing:read` (owners only).
+      x-required-permission: billing:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of ledger entries.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingEntryList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /portal/v1/audit-events:
     get:
       tags: [Audit log]
@@ -631,9 +709,10 @@ paths:
         parentheses are removed, and the local forms `09XXXXXXXXX` and `639XXXXXXXXX` become `+639XXXXXXXXX`.
         The answer counts the distinct valid recipients and the repeated ones, lists the first 100 invalid
         entries, counts the recipients on an opt-out list now (they would be skipped), and gives the segments of
-        the message and whether the sender ID is approved. It does not
-        check usage quotas (the submission does) and gives no cost: billing is not enabled. Requires
-        `messages:send`. Not rate-limited as a submission.
+        the message and whether the sender ID is approved, and the estimated cost of the blast (`cost`: rate ×
+        `total_segments`, opted-out recipients excluded) with the available balance. It does not check usage quotas
+        and reserves nothing (the submission does both). Requires `messages:send`. Not rate-limited as a
+        submission.
       x-required-permission: messages:send
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -683,7 +762,8 @@ paths:
         on retries. One request of the organization's submit rate limit. Recipients on the platform-wide or the
         organization's opt-out list are skipped (`opted_out_count`; listed after the other recipients as
         `rejected` with `recipient_opted_out`); if every recipient is, the blast is refused with
-        `422 recipient-opted-out`. Requires `messages:send`.
+        `422 recipient-opted-out`. The price of every message is reserved at once from the prepaid balance; a
+        blast the balance cannot cover is refused whole (`402`, see Billing). Requires `messages:send`.
       x-required-permission: messages:send
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -711,6 +791,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '402':
+          $ref: '#/components/responses/InsufficientCredit'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -1534,6 +1616,36 @@ components:
             status: 422
             detail: The sender_id is not an approved sender ID for this account.
             request_id: 9b2f4c1e7d3a5b68
+    InsufficientCredit:
+      description: |
+        Not accepted because of the organization's prepaid credit, and nothing was stored; the `Idempotency-Key`
+        is not recorded, so the same request can be sent again once the problem is solved. Problem types:
+        `insufficient-credit` (the price of the message, or of the whole blast, is more than the available
+        balance) and `rate-not-configured` (the organization has no rate, so it cannot send).
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            insufficientCredit:
+              summary: The available balance does not cover the price
+              value:
+                type: https://api.example.invalid/problems/insufficient-credit
+                title: Insufficient credit
+                status: 402
+                detail: The account does not have enough available credit for this request.
+                request_id: 9b2f4c1e7d3a5c02
+            rateNotConfigured:
+              summary: The organization has no rate
+              value:
+                type: https://api.example.invalid/problems/rate-not-configured
+                title: Rate not configured
+                status: 402
+                detail: No rate is configured for this account, so it cannot send messages.
+                request_id: 9b2f4c1e7d3a5c03
     InternalError:
       description: Unexpected server error. The outcome of a submission is unknown; retry with the same `Idempotency-Key`.
       headers:
@@ -1720,13 +1832,14 @@ components:
       type: string
       description: |
         Client portal role (MVP-03). `owner` and `sender` may read and send messages; `viewer` may only
-        read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log. User
+        read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log and the billing
+        page (`billing:read`). User
         management is not part of this version.
       enum: [owner, sender, viewer]
     Permission:
       type: string
       description: A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
-      enum: ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read', 'opt_outs:remove', 'webhooks:manage']
+      enum: ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read', 'opt_outs:remove', 'webhooks:manage', 'billing:read']
     Session:
       type: object
       required: [user, organization, permissions, csrf_token, expires_at, idle_expires_at]
@@ -1783,8 +1896,10 @@ components:
           description: The message text to estimate (may be empty).
     MessageEstimate:
       type: object
-      required: [encoding, segment_count, characters, max_characters]
+      required: [encoding, segment_count, characters, max_characters, cost]
       properties:
+        cost:
+          $ref: '#/components/schemas/CostEstimate'
         encoding:
           $ref: '#/components/schemas/Encoding'
         segment_count:
@@ -2063,7 +2178,10 @@ components:
         `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number);
         `webhook_endpoint.create`, `webhook_endpoint.update`, `webhook_endpoint.delete` and
         `webhook_endpoint.rotate_secret` (an owner changed a status callback endpoint; the target is the
-        endpoint and `details.webhook_host` its host).
+        endpoint and `details.webhook_host` its host); and, performed by the platform's administration
+        tool, `billing.rate_set` (a new rate; `details.billing_rate` and `details.previous_billing_rate`),
+        `billing.top_up` (`details.billing_amount` and `details.billing_reference`) and `billing.adjust`
+        (`details.billing_amount`, which may be negative, and `details.billing_reason`).
       enum:
         - portal.sign_in
         - portal.sign_out
@@ -2085,6 +2203,9 @@ components:
         - webhook_endpoint.update
         - webhook_endpoint.delete
         - webhook_endpoint.rotate_secret
+        - billing.rate_set
+        - billing.top_up
+        - billing.adjust
     AuditOutcome:
       type: string
       description: |
@@ -2194,6 +2315,20 @@ components:
         webhook_enabled:
           type: boolean
           description: Whether the endpoint is enabled after the change (`webhook_endpoint.*` except `delete`).
+        billing_rate:
+          $ref: '#/components/schemas/MoneyAmount'
+        previous_billing_rate:
+          $ref: '#/components/schemas/MoneyAmount'
+        billing_amount:
+          $ref: '#/components/schemas/MoneyAmount'
+        billing_reference:
+          type: string
+          maxLength: 100
+          description: The top-up's reference (`billing.top_up` only).
+        billing_reason:
+          type: string
+          maxLength: 200
+          description: Why the balance was adjusted (`billing.adjust` only).
     AuditRatePolicy:
       type: object
       description: A request-rate policy (after or before a `rate_limit.*` change).
@@ -2360,6 +2495,136 @@ components:
             - type: string
               maxLength: 512
             - type: 'null'
+    MoneyAmount:
+      type: string
+      description: |
+        An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+        number. Display it as received; do not calculate with it.
+      pattern: '^-?[0-9]{1,15}\.[0-9]{4}$'
+      maxLength: 21
+      examples: ['12.3550', '0.3500', '-5.0000']
+    CostEstimate:
+      type: object
+      description: |
+        What sending would cost now, computed by the server with the current rate and the shared segmentation
+        function. Nothing is reserved: the price is fixed at acceptance, and the balance can change meanwhile.
+      additionalProperties: false
+      required: [currency, rate_configured, rate_per_segment, estimated_cost, available_balance, sufficient]
+      properties:
+        currency:
+          type: string
+          enum: [PHP]
+        rate_configured:
+          type: boolean
+          description: False when the organization has no rate; sending would be refused (`402 rate-not-configured`).
+        rate_per_segment:
+          description: The current rate per segment, or `null` without a rate.
+          oneOf:
+            - $ref: '#/components/schemas/MoneyAmount'
+            - type: 'null'
+        estimated_cost:
+          description: Rate × segments (× recipients for a blast), or `null` without a rate.
+          oneOf:
+            - $ref: '#/components/schemas/MoneyAmount'
+            - type: 'null'
+        available_balance:
+          $ref: '#/components/schemas/MoneyAmount'
+        sufficient:
+          type: boolean
+          description: True when a rate is configured and the available balance covers the estimated cost now.
+    BillingRate:
+      type: object
+      additionalProperties: false
+      required: [per_segment, since]
+      properties:
+        per_segment:
+          $ref: '#/components/schemas/MoneyAmount'
+        since:
+          type: string
+          format: date-time
+          description: When this rate took effect (for messages accepted from then on).
+    BillingSummary:
+      type: object
+      additionalProperties: false
+      required: [currency, available_balance, reserved_balance, rate]
+      properties:
+        currency:
+          type: string
+          enum: [PHP]
+        available_balance:
+          $ref: '#/components/schemas/MoneyAmount'
+        reserved_balance:
+          description: Reserved for accepted messages that are not yet charged or released.
+          $ref: '#/components/schemas/MoneyAmount'
+        rate:
+          description: The current rate, or `null` when none is configured (the organization cannot send).
+          oneOf:
+            - $ref: '#/components/schemas/BillingRate'
+            - type: 'null'
+    BillingEntryType:
+      type: string
+      description: |
+        `top_up` (credit added; `reference`), `adjustment` (a correction by the platform, positive or negative;
+        `reason`), `reservation` (a message's or blast's price set aside at acceptance), `charge` (a message paid
+        for when the provider accepted it) and `release` (a reservation returned because the message ended
+        before provider acceptance).
+      enum: [top_up, adjustment, reservation, charge, release]
+    BillingEntry:
+      type: object
+      additionalProperties: false
+      required: [id, type, amount, available_after, reserved_after, message_id, blast_id, reference, reason, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/BillingEntryType'
+        amount:
+          description: The entry's amount; only an `adjustment` can be negative.
+          $ref: '#/components/schemas/MoneyAmount'
+        available_after:
+          $ref: '#/components/schemas/MoneyAmount'
+        reserved_after:
+          $ref: '#/components/schemas/MoneyAmount'
+        message_id:
+          description: The message reserved, charged or released, or `null`.
+          oneOf:
+            - $ref: '#/components/schemas/MessageId'
+            - type: 'null'
+        blast_id:
+          description: The blast whose price was reserved at once, or `null`.
+          oneOf:
+            - $ref: '#/components/schemas/BlastId'
+            - type: 'null'
+        reference:
+          description: A top-up's reference, or `null`.
+          oneOf:
+            - type: string
+              maxLength: 100
+            - type: 'null'
+        reason:
+          description: An adjustment's reason, or `null`.
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+    BillingEntryList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingEntry'
+        next_cursor:
+          description: Cursor for the next page, or `null` when there are no more items.
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: 'null'
     BlastId:
       type: string
       description: Opaque blast identifier assigned at acceptance.
@@ -2417,7 +2682,10 @@ components:
         - total_segments
         - sender_id_approved
         - opted_out_count
+        - cost
       properties:
+        cost:
+          $ref: '#/components/schemas/CostEstimate'
         recipient_count:
           type: integer
           minimum: 0

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
@@ -485,12 +486,34 @@ func transition(ctx context.Context, q *sqlcgen.Queries, tid, mid pgtype.UUID, f
 	}); err != nil {
 		return err
 	}
+	// The message's reservation is charged once the provider has accepted it and released when it ends before
+	// that (G13-4), in this transaction; a message still uncertain stays reserved. Settle changes nothing for a
+	// message already settled or without a reservation.
+	if outcome, ok := settlement(to); ok {
+		if err := billing.Settle(ctx, q, tid.Bytes, mid.Bytes, outcome); err != nil {
+			return err
+		}
+	}
 	// A change the customer can see is announced to the organization's callback endpoints, in this transaction
 	// (G12-2). Internal changes that keep the customer-visible status (queued <-> submitting) are not.
 	if from.Status() == to.Status() {
 		return nil
 	}
 	return webhook.RecordStatusChange(ctx, q, tid, mid, string(to.Status()), reasonText)
+}
+
+// settlement is what reaching state to means for the message's reservation (G13-4): submitted, or a final outcome
+// that the provider reported, means the provider accepted the message (charged); rejected or failed, which only
+// happen before provider acceptance, release it. Other states leave it reserved.
+func settlement(to State) (billing.Outcome, bool) {
+	switch to {
+	case StateSubmitted, StateDelivered, StateUndelivered, StateUnknown:
+		return billing.Charged, true
+	case StateRejected, StateFailed:
+		return billing.Released, true
+	default:
+		return "", false
+	}
 }
 
 func reasonPtr(r Reason) *Reason { return &r }

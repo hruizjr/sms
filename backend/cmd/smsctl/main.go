@@ -32,6 +32,18 @@
 //	smsctl platform-opt-out add --phone-number E164[,E164...]
 //	smsctl platform-opt-out remove --phone-number E164
 //	smsctl platform-opt-out list [--after E164] [--limit N]
+//	smsctl billing show --tenant TENANT_ID [--limit N]
+//	smsctl billing set-rate --tenant TENANT_ID --rate PESOS
+//	smsctl billing top-up --tenant TENANT_ID --amount PESOS --reference REFERENCE
+//	smsctl billing adjust --tenant TENANT_ID --amount [-]PESOS --reason REASON
+//
+// Prepaid credits (Phase 4 Group 13, decision log §31): an organization without a rate cannot send, and a message or
+// blast that its available balance cannot cover is refused. "billing set-rate" sets a new rate version (the price of
+// one segment, effective for messages accepted afterwards); "billing top-up" adds credit with a reference that the
+// organization has not used before; "billing adjust" corrects the available balance with a reason. Amounts are pesos
+// with at most 4 decimals. Every change is a ledger entry or rate version and is recorded in the organization's audit
+// log (system actor, via smsctl). Until the admin portal exists, these commands are the only way to fund an
+// organization.
 //
 // The platform-wide opt-out list (Phase 4 Group 11, decision log §29) applies to every organization and is not
 // visible to customers. Until the admin portal exists, it is maintained only with "platform-opt-out"; every
@@ -66,6 +78,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/config"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/messaging"
@@ -107,6 +120,10 @@ const usageText = `usage:
   smsctl platform-opt-out add --phone-number E164[,E164...]
   smsctl platform-opt-out remove --phone-number E164
   smsctl platform-opt-out list [--after E164] [--limit N]
+  smsctl billing show --tenant TENANT_ID [--limit N]
+  smsctl billing set-rate --tenant TENANT_ID --rate PESOS
+  smsctl billing top-up --tenant TENANT_ID --amount PESOS --reference REFERENCE
+  smsctl billing adjust --tenant TENANT_ID --amount [-]PESOS --reason REASON
 `
 
 func main() {
@@ -124,6 +141,7 @@ type cli struct {
 	rates    *ratelimit.Limiter
 	usage    *usage.Service
 	optOuts  *optout.Service
+	billing  *billing.Service
 	in       io.Reader
 	out      io.Writer
 }
@@ -165,6 +183,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, stdin io.
 		rates:    ratelimit.New(db),
 		usage:    usage.NewService(db),
 		optOuts:  optout.NewService(db),
+		billing:  billing.NewService(db),
 		in:       stdin,
 		out:      stdout,
 	}
@@ -192,6 +211,9 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 		}
 		cmd += " " + args[1]
 		args = args[1:]
+	}
+	if strings.HasPrefix(cmd, "billing ") {
+		return c.billingCommands(ctx, cmd, args[1:])
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -254,6 +276,9 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 			return err
 		}
 		say(c.out, "sender ID approved: %s\n", *sender)
+		say(c.out, "billing: no rate and no credit yet, so the organization cannot send; run\n"+
+			"  smsctl billing set-rate --tenant %[1]s --rate PESOS\n"+
+			"  smsctl billing top-up --tenant %[1]s --amount PESOS --reference REFERENCE\n", t.ID)
 		return c.createKey(ctx, t.ID, *label, *scopes)
 	case "tenant create":
 		if *name == "" {

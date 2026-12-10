@@ -71,9 +71,11 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		SELECT array_agg(tablename || ' ' || tableowner ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public'`)
 	if want := []string{
 		"api_key_rate_buckets sms_migrator", "api_key_rate_limits sms_migrator",
-		"api_keys sms_migrator", "blast_bodies sms_migrator", "blast_recipients sms_migrator", "blasts sms_migrator",
+		"api_keys sms_migrator", "billing_balances sms_migrator", "billing_ledger_entries sms_migrator",
+		"billing_rates sms_migrator", "blast_bodies sms_migrator", "blast_recipients sms_migrator", "blasts sms_migrator",
 		"dispatch_jobs sms_migrator", "goose_db_version sms_migrator",
-		"idempotency_keys sms_migrator", "message_bodies sms_migrator", "message_receipts sms_migrator",
+		"idempotency_keys sms_migrator", "message_bodies sms_migrator", "message_charges sms_migrator",
+		"message_receipts sms_migrator",
 		"message_status_history sms_migrator", "message_usage sms_migrator", "messages sms_migrator", "opt_outs sms_migrator",
 		"organization_rate_buckets sms_migrator", "organization_rate_limits sms_migrator", "platform_opt_outs sms_migrator",
 		"platform_security_events sms_migrator",
@@ -204,6 +206,18 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	grant("webhook_deliveries", []string{"SELECT"}, map[string][]string{
 		"INSERT": {"tenant_id", "event_id", "endpoint_id", "expires_at"},
 		"UPDATE": {"state", "attempt_count", "next_attempt_at", "last_attempt_at", "last_response_status", "last_error", "completed_at"}})
+	// Prepaid credits (Phase 4 Group 13): rates and ledger entries are insert-only; only the balance and a
+	// message's reservation state change.
+	grant("billing_rates", []string{"SELECT"}, map[string][]string{"INSERT": {"tenant_id", "rate_units"}})
+	grant("billing_balances", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "available_units", "reserved_units"},
+		"UPDATE": {"available_units", "reserved_units", "updated_at"}})
+	grant("billing_ledger_entries", []string{"SELECT"}, map[string][]string{"INSERT": {
+		"tenant_id", "entry_type", "amount_units", "available_after", "reserved_after", "message_id", "blast_id", "rate_id",
+		"reference", "reason"}})
+	grant("message_charges", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "message_id", "rate_id", "amount_units", "blast_id"},
+		"UPDATE": {"state", "settled_at"}})
 	want = append(want, "messages.accepted_at INSERT", "messages.blast_id INSERT", "idempotency_keys.blast_id INSERT",
 		"idempotency_keys.blast_id UPDATE")
 	slices.Sort(want)
@@ -339,9 +353,9 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 		{"bootstrap superuser", roles.Admin, []string{"is a superuser", "has BYPASSRLS", "has CREATEROLE"}},
 		{"migration role", roles.Migrator, []string{
 			"owns tables or other relations: api_key_rate_buckets, api_key_rate_limits, api_keys, " +
-				"blast_bodies, blast_recipients, blasts, dispatch_jobs, " +
+				"billing_balances, billing_ledger_entries, billing_rates, blast_bodies, blast_recipients, blasts, dispatch_jobs, " +
 				"goose_db_version, goose_db_version_id_seq, " +
-				"idempotency_keys, message_bodies, message_receipts, messages, message_status_history, message_usage, " +
+				"idempotency_keys, message_bodies, message_charges, message_receipts, messages, message_status_history, message_usage, " +
 				"opt_outs, organization_rate_buckets, organization_rate_limits, platform_opt_outs, platform_security_events, " +
 				"portal_login_directory, portal_sessions, portal_sign_in_failure_budgets, portal_sign_in_request_buckets, " +
 				"portal_users, provider_receipts, " +
@@ -352,8 +366,8 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"take_rate_tokens(uuid,uuid,text,timestamp with time zone,text,integer,integer,integer,integer)",
 			"may create objects in schemas: public",
 			"has TRUNCATE on: api_key_rate_buckets, api_key_rate_limits, api_keys, " +
-				"blast_bodies, blast_recipients, blasts, dispatch_jobs, goose_db_version, " +
-				"idempotency_keys, message_bodies, message_receipts, " +
+				"billing_balances, billing_ledger_entries, billing_rates, blast_bodies, blast_recipients, blasts, dispatch_jobs, goose_db_version, " +
+				"idempotency_keys, message_bodies, message_charges, message_receipts, " +
 				"messages, message_status_history, message_usage, opt_outs, organization_rate_buckets, organization_rate_limits, " +
 				"platform_opt_outs, platform_security_events, portal_login_directory, portal_sessions, " +
 				"portal_sign_in_failure_budgets, portal_sign_in_request_buckets, portal_users, provider_receipts, " +
@@ -508,7 +522,7 @@ func TestIntegrationProvisioningUpgradesAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	runMigrations(t, ctx, migrator, migrations.FS)
-	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261210180000 {
+	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261210230000 {
 		t.Errorf("version after upgrade = %d", v)
 	}
 	if err := database.CheckApplicationRole(ctx, open(t, dbtest.RoleConfig(t, adminCfg, dbroles.App)).Pool()); err != nil {

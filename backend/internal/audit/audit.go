@@ -110,6 +110,12 @@ const (
 	ActionWebhookEndpointDelete Action = "webhook_endpoint.delete"
 	// ActionWebhookEndpointRotateSecret: an owner replaced a callback endpoint's signing secret.
 	ActionWebhookEndpointRotateSecret Action = "webhook_endpoint.rotate_secret"
+	// ActionBillingRateSet: the local administration tool set the organization's rate (a new rate version, G13-6).
+	ActionBillingRateSet Action = "billing.rate_set"
+	// ActionBillingTopUp: the local administration tool added a top-up to the organization's balance.
+	ActionBillingTopUp Action = "billing.top_up"
+	// ActionBillingAdjust: the local administration tool corrected the organization's balance, with a reason.
+	ActionBillingAdjust Action = "billing.adjust"
 )
 
 // Actions of platform events (platform_security_events): no organization can be identified.
@@ -129,6 +135,7 @@ var TenantActions = []Action{
 	ActionPortalUserCreate, ActionPortalUserUnlock, ActionPortalUserSessionsRevoke, ActionSenderIDApprove,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionOptOutAdd, ActionOptOutRemove,
 	ActionWebhookEndpointCreate, ActionWebhookEndpointUpdate, ActionWebhookEndpointDelete, ActionWebhookEndpointRotateSecret,
+	ActionBillingRateSet, ActionBillingTopUp, ActionBillingAdjust,
 }
 
 // platformActions are the actions of platform events.
@@ -255,6 +262,15 @@ type Details struct {
 	// path or query may hold the customer's own tokens), and whether it is enabled after the change.
 	WebhookHost    string `json:"webhook_host,omitempty"`
 	WebhookEnabled *bool  `json:"webhook_enabled,omitempty"`
+
+	// Billing changes (the billing actions, G13-6), amounts in pesos with 4 decimals ("0.3500"): the new rate and the
+	// previous one (empty when there was none), a top-up's or adjustment's amount, a top-up's reference and an
+	// adjustment's reason.
+	BillingRate         string `json:"billing_rate,omitempty"`
+	PreviousBillingRate string `json:"previous_billing_rate,omitempty"`
+	BillingAmount       string `json:"billing_amount,omitempty"`
+	BillingReference    string `json:"billing_reference,omitempty"`
+	BillingReason       string `json:"billing_reason,omitempty"`
 
 	// Platform events only: the sign-in limit that refused (Limit is a failure budget's limit or the
 	// token bucket's burst), its window or rate, and the prefix length of the limited source.
@@ -455,6 +471,17 @@ func (ev Event) validate() error {
 	optOutChange := ev.Action == ActionOptOutAdd || ev.Action == ActionOptOutRemove
 	if (ev.Details.OptOutCount > 0 && !optOutChange) || (optOutChange && ev.Outcome == OutcomeSuccess && ev.Details.OptOutCount < 1) {
 		return fmt.Errorf("%w: an opt-out count belongs to opt-out events only, and is required for a change", ErrInvalidEvent)
+	}
+	d := ev.Details
+	switch {
+	case (d.BillingRate != "") != (ev.Action == ActionBillingRateSet), d.PreviousBillingRate != "" && ev.Action != ActionBillingRateSet:
+		return fmt.Errorf("%w: a billing rate belongs to %q events only, and is required there", ErrInvalidEvent, ActionBillingRateSet)
+	case (d.BillingAmount != "") != (ev.Action == ActionBillingTopUp || ev.Action == ActionBillingAdjust):
+		return fmt.Errorf("%w: a billing amount belongs to top-up and adjustment events only, and is required there", ErrInvalidEvent)
+	case (d.BillingReference != "") != (ev.Action == ActionBillingTopUp):
+		return fmt.Errorf("%w: a top-up reference belongs to %q events only, and is required there", ErrInvalidEvent, ActionBillingTopUp)
+	case (d.BillingReason != "") != (ev.Action == ActionBillingAdjust):
+		return fmt.Errorf("%w: an adjustment reason belongs to %q events only, and is required there", ErrInvalidEvent, ActionBillingAdjust)
 	}
 	webhookChange := ev.Action == ActionWebhookEndpointCreate || ev.Action == ActionWebhookEndpointUpdate ||
 		ev.Action == ActionWebhookEndpointDelete || ev.Action == ActionWebhookEndpointRotateSecret

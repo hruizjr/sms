@@ -2,6 +2,7 @@ import { Badge, Button, Dialog } from '@sms/ui';
 import { CopyButton } from '../../components/actions/CopyButton';
 import { DescriptionItem, DescriptionList } from '../../components/data/DescriptionList';
 import type { AuditEvent } from '../../lib/api/client';
+import { formatPesos } from '../../lib/money';
 import { formatDateTime } from '../messages/status';
 import {
   actorText,
@@ -121,6 +122,25 @@ function EventDetails({ event }: { event: AuditEvent }) {
             </span>
           )}
         </DescriptionItem>
+      )}
+      {details.billing_rate !== undefined && (
+        <DescriptionItem term="Rate per SMS segment">
+          <span className="block">Now: {formatPesos(details.billing_rate)}</span>
+          {details.previous_billing_rate !== undefined && (
+            <span className="block text-text-muted">
+              Before: {formatPesos(details.previous_billing_rate)}
+            </span>
+          )}
+        </DescriptionItem>
+      )}
+      {details.billing_amount !== undefined && (
+        <DescriptionItem term="Amount">{formatPesos(details.billing_amount)}</DescriptionItem>
+      )}
+      {details.billing_reference !== undefined && (
+        <DescriptionItem term="Reference">{details.billing_reference}</DescriptionItem>
+      )}
+      {details.billing_reason !== undefined && (
+        <DescriptionItem term="Reason">{details.billing_reason}</DescriptionItem>
       )}
       {details.locked_until !== undefined && (
         <DescriptionItem term="Locked until">

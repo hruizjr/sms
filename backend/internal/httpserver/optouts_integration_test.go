@@ -13,6 +13,8 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing"
+	"github.com/hruizjr/sms/backend/internal/billing/billingtest"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/messaging"
@@ -50,7 +52,7 @@ func TestIntegrationOptOutsEndToEnd(t *testing.T) {
 	}
 	deps, _ := testDeps(true)
 	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Blasts: msgs, OptOuts: lists, Auth: keys, RateLimiter: ratelimit.New(db)}
-	deps.Portal = &PortalDeps{Messages: msgs, Blasts: msgs, OptOuts: lists, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db),
+	deps.Portal = &PortalDeps{Billing: billing.NewService(db), Messages: msgs, Blasts: msgs, OptOuts: lists, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db),
 		SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db)}
 	h := NewRouter(deps)
 
@@ -66,6 +68,7 @@ func TestIntegrationOptOutsEndToEnd(t *testing.T) {
 		if err := msgs.ApproveSenderID(ctx, tn.ID, "ACOMPANY", "test"); err != nil {
 			t.Fatal(err)
 		}
+		billingtest.Fund(ctx, t, db, tn.ID)
 		return tn.ID
 	}
 	newKey := func(tid tenancy.ID, scopes ...apikey.Scope) (apikey.Key, string) {

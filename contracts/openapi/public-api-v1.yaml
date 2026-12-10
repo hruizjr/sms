@@ -7,11 +7,19 @@ info:
     **Status: draft contract (Phase 3 Group 3), implemented in Phase 4 Group 2 against the simulator provider
     only (no real network). Request-rate limits, usage quotas and usage metering are implemented (Phase 4
     Group 7); opt-out lists are enforced (Phase 4 Group 11); status callbacks are sent (Phase 4 Group 12,
-    described in `status-callbacks-v1.yaml`); billing and credit enforcement are not implemented yet.**
+    described in `status-callbacks-v1.yaml`); prepaid credits are enforced (Phase 4 Group 13).**
 
-    - **Credit:** no credit is checked or reserved. `402 insufficient-credit` is **reserved and not
-      currently returned**. It is not the usage-quota response: a message over a configured usage quota
-      is refused with `429 quota-exceeded`, which is implemented (see *Rate limits and quotas*).
+    - **Credit (prepaid):** your account has a rate per SMS segment and a prepaid balance in Philippine pesos.
+      Accepting a message reserves its price (rate × `segment_count`); accepting a blast reserves the price of
+      all of its messages at once. A message is charged once the upstream provider has accepted it
+      (`provider_accepted`), and stays charged if it is later `undelivered` or `unknown`; its reservation is
+      released if it ends `rejected` or `failed` before that, and stays reserved while `submission_uncertain`.
+      A message or blast whose price is more than the available balance is refused whole with
+      `402 insufficient-credit`; an account without a rate cannot send and receives `402 rate-not-configured`.
+      In both cases nothing is stored and the idempotency key is not recorded. A `402` is never a usage-quota
+      response: a message over a configured usage quota is refused with `429 quota-exceeded` (see *Rate
+      limits and quotas*), and quotas are checked first. The balance, rate and transaction history are shown
+      to account owners in the client portal; this API has no balance endpoint.
     - **Opt-out lists:** every recipient is checked against the platform-wide opt-out list and the account's
       own list (`/v1/opt-outs`) twice: when a request is accepted, and again just before each hand-off to the
       upstream provider. A message to an opted-out number is refused with `422 recipient-opted-out` and
@@ -138,7 +146,8 @@ paths:
         **Required permission:** `messages:send`.
         **Rate limits:** the *submit* buckets of the API key and the account (see *Rate limits and
         quotas*); `429 rate-limited`. **Quotas:** the account's message and segment quotas, if any;
-        `429 quota-exceeded`.
+        `429 quota-exceeded`. **Credit:** the message's price is reserved from the prepaid balance;
+        `402 insufficient-credit` or `402 rate-not-configured`.
       x-required-permission: messages:send
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -436,7 +445,10 @@ paths:
         **Required permission:** `messages:send`.
         **Rate limits:** one request of the *submit* buckets of the API key and the account, whatever the
         number of recipients (see *Rate limits and quotas*); `429 rate-limited`. **Quotas:** the whole
-        blast (every message and segment) against the account's quotas; `429 quota-exceeded`.
+        blast (every message and segment) against the account's quotas; `429 quota-exceeded`. **Credit:** the
+        price of every message of the blast is reserved at once from the prepaid balance; a blast the balance
+        cannot cover is refused whole with `402 insufficient-credit` (never accepted in part), and
+        `402 rate-not-configured` without a rate. Opted-out recipients are not priced.
         **Body size:** at most 4 MiB; `413` above.
       x-required-permission: messages:send
       parameters:
@@ -504,6 +516,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '402':
+          $ref: '#/components/responses/InsufficientCredit'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -1011,16 +1025,18 @@ components:
             request_id: 9b2f4c1e7d3a5b63
     InsufficientCredit:
       description: |
-        **Reserved; not currently returned.** Billing and credit enforcement are not implemented, so
-        no request is refused for insufficient credit today. The meaning below is the owner-approved
-        definition that applies once credit enforcement is implemented. This is not the usage-quota
-        response: a message that would exceed a configured usage quota is refused with
-        `429 quota-exceeded` (implemented), never with `402`.
+        The message or blast was not accepted because of the account's prepaid credit (Phase 4 Group 13).
+        Nothing was stored and the idempotency key was not recorded, so the same request can be retried with
+        the same key once the problem is solved (owner decisions D-094c and D-146: not recorded; HTTP `402`).
+        Problem types:
 
-        The account does not have enough available credit to accept this message. Nothing was
-        processed and the idempotency key was not recorded, so the same request can be retried with
-        the same key after a top-up (owner decisions D-094c and D-146, 2026-11-25: not recorded;
-        HTTP `402`). How credit is reserved is not part of this contract (ADR-0011, ADR-0019).
+        - `insufficient-credit` — the price of the message (rate × segments), or of the whole blast, is more
+          than the account's available balance. Amounts already reserved for earlier messages are not
+          available. Retry after a top-up.
+        - `rate-not-configured` — the account has no rate, so nothing can be sent. Contact the platform.
+
+        This is never the usage-quota response: a message that would exceed a configured usage quota is
+        refused with `429 quota-exceeded`. Balances and prices are not part of this response.
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestID'
@@ -1028,12 +1044,23 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
-          example:
-            type: https://api.example.invalid/problems/insufficient-credit
-            title: Insufficient credit
-            status: 402
-            detail: The account does not have enough available credit for this message.
-            request_id: 9b2f4c1e7d3a5b64
+          examples:
+            insufficientCredit:
+              summary: The available balance does not cover the price
+              value:
+                type: https://api.example.invalid/problems/insufficient-credit
+                title: Insufficient credit
+                status: 402
+                detail: The account does not have enough available credit for this request.
+                request_id: 9b2f4c1e7d3a5b64
+            rateNotConfigured:
+              summary: The account has no rate
+              value:
+                type: https://api.example.invalid/problems/rate-not-configured
+                title: Rate not configured
+                status: 402
+                detail: No rate is configured for this account, so it cannot send messages.
+                request_id: 9b2f4c1e7d3a5c01
     NotFound:
       description: The resource does not exist or belongs to another account.
       headers:

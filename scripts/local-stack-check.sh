@@ -23,6 +23,8 @@
 # - The status callback test (Phase 4 Group 12) adds an endpoint that points at this project's own api
 #   container (WEBHOOK_ALLOW_PRIVATE_DESTINATIONS is set to true for this project only), so callbacks never
 #   leave the stack. It needs WEBHOOK_SECRET_KEY in infra/local/.env, as in .env.example.
+# - The prepaid credit test (Phase 4 Group 13) sets a synthetic rate and top-up for that synthetic tenant with
+#   smsctl in this project's database; no real money or payment is involved.
 # - The failed-migration test writes one deliberately invalid migration into backend/migrations and
 #   always removes it again (also on failure or Ctrl+C).
 # - Uses only docker, curl and standard shell tools. Extra Compose files can be added with the
@@ -213,6 +215,14 @@ key_reused() { [[ "$resp_code" == 422 ]] && grep -q 'problems/idempotency-key-re
 key_not_logged() { ! compose logs --no-log-prefix 2>&1 | grep -qF "$api_key"; }
 
 expect "smsctl bootstrap created an active tenant and printed an API key once" bootstrapped
+# Prepaid credits (Phase 4 Group 13): a new organization has no rate and no credit, so it cannot send yet.
+refused_for() { [[ "$resp_code" == 402 ]] && grep -q "problems/$1" <<<"$resp_body"; }
+post_message stack-check-0 '{"to":"+639000000001","sender_id":"EXAMPLECO","body":"No rate yet"}'
+expect "without a rate, POST /v1/messages is 402 rate-not-configured (got $resp_code)" refused_for rate-not-configured
+compose run --rm -T smsctl billing set-rate --tenant "$tenant_id" --rate 0.35 >/dev/null 2>&1 || true
+post_message stack-check-0 '{"to":"+639000000001","sender_id":"EXAMPLECO","body":"No rate yet"}'
+expect "with a rate but no credit, POST /v1/messages is 402 insufficient-credit (got $resp_code)" refused_for insufficient-credit
+compose run --rm -T smsctl billing top-up --tenant "$tenant_id" --amount 100 --reference stack-check-1 >/dev/null 2>&1 || true
 post_message stack-check-1 '{"to":"+639000000001","sender_id":"EXAMPLECO","body":"Your code is 000000.","client_reference":"stack-1"}'
 message_id="$(message_id_of "$resp_body")"
 expect "POST /v1/messages is 202 with a message id and status accepted (got $resp_code)" accepted_with_id
@@ -361,6 +371,17 @@ webhook_secret_not_logged() { ! compose logs --no-log-prefix 2>&1 | grep -qF "${
 expect "no log contains the endpoint's signing secret" webhook_secret_not_logged
 portal DELETE "webhook-endpoints/$webhook_id" -H "X-CSRF-Token: $csrf"
 expect "DELETE /portal/v1/webhook-endpoints/{id} is 204 (got $portal_code)" equals "$portal_code" 204
+
+echo "== Prepaid credits (Phase 4 Group 13)"
+portal GET billing
+expect "GET /portal/v1/billing is 200 for an owner (got $portal_code)" equals "$portal_code" 200
+expect "the billing summary shows the rate set with smsctl" grep -q '"per_segment":"0.3500"' <<<"$portal_body"
+portal GET "billing/entries?limit=100"
+expect "the ledger has the top-up, reservations and charges" bash -c \
+  "grep -q '\"type\":\"top_up\"' <<<'$portal_body' && grep -q '\"type\":\"reservation\"' <<<'$portal_body' && grep -q '\"type\":\"charge\"' <<<'$portal_body'"
+billing_show="$(compose run --rm -T smsctl billing show --tenant "$tenant_id" 2>&1 || true)"
+expect "smsctl billing show finds the ledger consistent with the balance" grep -q 'consistent with the balance' <<<"$billing_show"
+expect "the uncertain message keeps its reservation (reserved is not zero)" bash -c "! grep -q '^reserved.PHP 0.0000$' <<<'$billing_show'"
 
 portal DELETE session -H "X-CSRF-Token: $csrf"
 expect "sign-out is 204 (got $portal_code)" equals "$portal_code" 204

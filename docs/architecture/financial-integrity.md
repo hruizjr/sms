@@ -2,11 +2,13 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — rules proposed; representation and scale **open** (ADR-0011, ADR-0019) | Project owner | 2026-11-24 |
+| Draft — rules proposed; **option B at ₱0.0001 selected by the owner for Phase 4 Group 13** (ADR-0019 still Proposed until F4) | Project owner | 2026-12-10 |
 
 **This document is authoritative** for how money and credits are represented, calculated, rounded, and
-recorded, as defined in [`AGENTS.md` §1.1](../../AGENTS.md#11-document-authority-and-conflicts). `AGENTS.md` summarizes the rules and links here. The representation, scale,
-and rounding rules remain **open** (ADR-0019); this document describes the options, not a decision.
+recorded, as defined in [`AGENTS.md` §1.1](../../AGENTS.md#11-document-authority-and-conflicts). `AGENTS.md` summarizes the rules and links here. On 2026-12-10 the owner
+selected **option B at a scale of ₱0.0001** for Phase 4 Group 13's prepaid credits (G13-1 in [decision log §31](../engineering/decision-log.md#31-phase-4-group-13--prepaid-credits-2026-12-10)): every
+amount and rate is a whole number of ₱0.0001 and nothing is rounded (§3.2). ADR-0019 stays **Proposed** until the
+precision is checked against actual rates (F4); this document keeps the other options for that review.
 It does not grant permissions, widen task scope, or override restrictions in `AGENTS.md`. If it genuinely conflicts with another document, stop the affected work, report the conflict, and request owner resolution ([`AGENTS.md` §1.1](../../AGENTS.md#11-document-authority-and-conflicts)).
 
 ---
@@ -53,8 +55,8 @@ Evaluation criteria for the decision: maximum precision of real rates; rounding 
 performance (ledger writes on the hot path); dependency footprint; overflow headroom; reporting and
 reconciliation with telco invoices; clarity for future developers.
 
-**No option is selected.** The decision is made when actual telco rates and the commercial pricing model are
-available (Phase 2).
+**Selected for Phase 4 Group 13: option B at ₱0.0001** (owner, 2026-12-10, G13-1; §3.2). The final acceptance of
+ADR-0019 waits for actual M360 or telco rates (F4); changing the scale later needs a data migration.
 
 ### 3.1 API and frontend representation
 
@@ -64,7 +66,25 @@ available (Phase 2).
 - The frontend only **formats** monetary values for display; it never performs monetary arithmetic. Cost
   estimates are calculated by the server.
 
+### 3.2 What Phase 4 Group 13 implements (owner-approved, pending partner approval)
+
+- **Unit.** Philippine pesos (D-081, D-092); every amount, rate and balance is an `int64` (`bigint`) number of
+  **₱0.0001** (₱1 = 10,000 units), in `backend/internal/billing` (`Amount`, `ParseAmount`, `Amount.String`).
+- **Rates.** One rate per organization per segment, at most 4 decimals, greater than zero and at most ₱100.0000;
+  each change is a new version.
+- **Prices.** A message costs rate × segments (the shared segmentation function); a blast costs that × its sending
+  recipients. Products of whole numbers are exact, so **no rounding rule is needed** (D-093) and the estimate, the
+  reservation and the charge are the same number. Overflow is checked and refused.
+- **APIs.** Decimal strings with exactly 4 decimals (`"0.3500"`, pattern `^-?[0-9]{1,15}\.[0-9]{4}$`); the portal only
+  formats them (§3.1).
+- **Ledger.** `top_up`, `adjustment`, `reservation`, `charge` and `release` entries (§6), each with the balance after
+  it, written in the same transaction as the balance change; refunds and reversals are not implemented yet
+  (G13-10).
+
 ## 4. Rounding (to be decided — D-093)
+
+Under the Group 13 model (§3.2) nothing is rounded; the questions below return if a later pricing model divides
+amounts (for example a discount percentage or a foreign-currency rate).
 
 The decision must specify:
 

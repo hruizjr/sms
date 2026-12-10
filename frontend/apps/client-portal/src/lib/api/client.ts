@@ -36,6 +36,11 @@ export type AuditParty = Schemas['AuditParty'];
 export type UsageSummary = Schemas['UsageSummary'];
 export type UsagePeriod = Schemas['UsagePeriod'];
 export type UsageQuota = Schemas['UsageQuota'];
+export type CostEstimate = Schemas['CostEstimate'];
+export type BillingSummary = Schemas['BillingSummary'];
+export type BillingEntry = Schemas['BillingEntry'];
+export type BillingEntryList = Schemas['BillingEntryList'];
+export type BillingEntryType = Schemas['BillingEntryType'];
 export type Blast = Schemas['Blast'];
 export type BlastSummary = Schemas['BlastSummary'];
 export type BlastList = Schemas['BlastList'];
@@ -116,6 +121,10 @@ export type ApiClient = {
   revokeApiKey(id: string): Promise<ApiKey>;
   listAuditEvents(params?: AuditEventQuery): Promise<AuditEventList>;
   getUsage(): Promise<UsageSummary>;
+  /** The organization's prepaid balance and current rate (owners only). */
+  getBilling(): Promise<BillingSummary>;
+  /** The organization's ledger entries, newest first (owners only). */
+  listBillingEntries(params?: { cursor?: string; limit?: number }): Promise<BillingEntryList>;
   /** The review step of a blast: counts, segments and invalid entries; nothing is stored. */
   previewBlast(request: BlastCreateRequest): Promise<BlastPreview>;
   createBlast(
@@ -299,6 +308,16 @@ export function createApiClient({
     },
     async getUsage() {
       return (await request('GET', '/usage')).data as UsageSummary;
+    },
+    async getBilling() {
+      return (await request('GET', '/billing')).data as BillingSummary;
+    },
+    async listBillingEntries(params = {}) {
+      const query = new URLSearchParams();
+      if (params.limit !== undefined) query.set('limit', String(params.limit));
+      if (params.cursor !== undefined) query.set('cursor', params.cursor);
+      const suffix = query.size > 0 ? `?${query.toString()}` : '';
+      return (await request('GET', `/billing/entries${suffix}`)).data as BillingEntryList;
     },
     async previewBlast(body) {
       return (await request('POST', '/blast-previews', { body })).data as BlastPreview;

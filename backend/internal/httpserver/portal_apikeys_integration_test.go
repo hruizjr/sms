@@ -12,6 +12,8 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing"
+	"github.com/hruizjr/sms/backend/internal/billing/billingtest"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/messaging"
@@ -48,7 +50,7 @@ func TestIntegrationPortalAPIKeys(t *testing.T) {
 	}
 	deps, logs := testDeps(true)
 	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Blasts: msgs, Auth: keys, RateLimiter: ratelimit.New(db)}
-	deps.Portal = &PortalDeps{Messages: msgs, Blasts: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db), SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db)}
+	deps.Portal = &PortalDeps{Billing: billing.NewService(db), Messages: msgs, Blasts: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db), SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db)}
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())
@@ -63,6 +65,7 @@ func TestIntegrationPortalAPIKeys(t *testing.T) {
 		if err := msgs.ApproveSenderID(ctx, tn.ID, sender, "test"); err != nil {
 			t.Fatal(err)
 		}
+		billingtest.Fund(ctx, t, db, tn.ID)
 		return tn.ID
 	}
 	signedIn := func(tenantID tenancy.ID, email string, role portal.Role) *portalClient {

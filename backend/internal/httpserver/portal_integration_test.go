@@ -14,6 +14,8 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing"
+	"github.com/hruizjr/sms/backend/internal/billing/billingtest"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/messaging"
@@ -128,7 +130,7 @@ func TestIntegrationPortalEndToEnd(t *testing.T) {
 	}
 	deps, logs := testDeps(true)
 	deps.PublicAPI = &PublicAPIDeps{Messages: msgs, Blasts: msgs, Auth: keys, RateLimiter: ratelimit.New(db)}
-	deps.Portal = &PortalDeps{Messages: msgs, Blasts: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db), SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db)}
+	deps.Portal = &PortalDeps{Billing: billing.NewService(db), Messages: msgs, Blasts: msgs, Auth: accounts, APIKeys: keys, Audit: audit.NewService(db), SignInLimiter: testSignInLimiter(t, db), RateLimiter: ratelimit.New(db), Usage: usage.NewService(db)}
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())
@@ -143,6 +145,7 @@ func TestIntegrationPortalEndToEnd(t *testing.T) {
 		if err := msgs.ApproveSenderID(ctx, tn.ID, sender, "test"); err != nil {
 			t.Fatal(err)
 		}
+		billingtest.Fund(ctx, t, db, tn.ID)
 		return tn.ID
 	}
 	newUser := func(tenantID tenancy.ID, email string, role portal.Role) *portalClient {
@@ -202,7 +205,7 @@ func TestIntegrationPortalEndToEnd(t *testing.T) {
 	var session portalapi.Session
 	_ = json.Unmarshal(b, &session)
 	if code != http.StatusOK || session.User.Email != "owner@a.example.invalid" || session.User.Role != "owner" ||
-		session.Organization.Name != "Portal Tenant A" || len(session.Permissions) != 7 || session.CsrfToken != owner.csrf {
+		session.Organization.Name != "Portal Tenant A" || len(session.Permissions) != 8 || session.CsrfToken != owner.csrf {
 		t.Fatalf("GET session: %d %s", code, b)
 	}
 	if strings.Contains(string(b), tenantA.String()) {

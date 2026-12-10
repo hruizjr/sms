@@ -18,6 +18,7 @@ import {
   type BlastCreateRequest,
   type BlastPreview,
 } from '../../lib/api/client';
+import { costProblem, costText } from '../../lib/money';
 import { navigate } from '../../lib/router';
 import { hasPermission, useSession, useSignedInSession } from '../auth/session';
 import { encodingLabel, formatDateTime } from '../messages/status';
@@ -269,6 +270,22 @@ function BlastForm({ newIdempotencyKey }: { newIdempotencyKey: () => string }) {
                   : `This blast would exceed a usage quota of your organization. Nothing was sent. You can send it from ${formatDateTime(new Date(Date.now() + error.retryAfterSeconds * 1000).toISOString(), 'short')}, or send fewer recipients now. See Usage for your quotas.`,
           });
           return;
+        case 'rate-not-configured':
+          setPreview(undefined);
+          setFailure({
+            title: 'Your organization cannot send yet',
+            detail:
+              'No rate per SMS segment is set for your organization, so the blast was refused. Nothing was sent. Contact the platform to set it up.',
+          });
+          return;
+        case 'insufficient-credit':
+          // The whole blast is refused (G13-4); the same request key is kept, so sending again after a top-up is safe.
+          setFailure({
+            title: 'Not enough credit',
+            detail:
+              'Your available balance does not cover the whole blast, so it was refused. Nothing was sent or reserved. Send it to fewer recipients, see Billing for your balance, or contact the platform to top up.',
+          });
+          return;
         case 'service-unavailable':
           setFailure({
             title: 'The service is busy',
@@ -330,6 +347,7 @@ function BlastForm({ newIdempotencyKey }: { newIdempotencyKey: () => string }) {
 
   const canSend =
     preview?.invalid_count === 0 && preview.sender_id_approved && preview.recipient_count > 0;
+  const creditProblem = preview === undefined ? undefined : costProblem(preview.cost);
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-3">
@@ -528,12 +546,18 @@ function BlastForm({ newIdempotencyKey }: { newIdempotencyKey: () => string }) {
                   {countText(preview.total_segments, 'segment', 'segments')} in total
                 </span>
               </ReviewRow>
-              <ReviewRow term="Estimated cost">
-                Not available: billing is not enabled yet.
-              </ReviewRow>
+              <ReviewRow term="Estimated cost">{costText(preview.cost)}</ReviewRow>
             </dl>
+            {creditProblem !== undefined && preview.invalid_count === 0 && (
+              <div className="mt-4">
+                <Alert tone="warning" title={creditProblem.title}>
+                  {creditProblem.detail}
+                </Alert>
+              </div>
+            )}
             <p className="mt-4 text-xs text-text-muted">
-              The whole blast is accepted or refused at once, against your usage quotas. Delivery is
+              The whole blast is accepted or refused at once, against your usage quotas and your
+              available credit; its full estimated cost is reserved when it is accepted. Delivery is
               reported per recipient, later, by the provider.
             </p>
             <div className="mt-4 flex flex-col gap-2">

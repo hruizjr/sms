@@ -452,10 +452,44 @@ Code: `internal/webhook` (endpoints, secrets, URL and address checks, event reco
 - **Disabling and deleting.** Disabling an endpoint ends its pending deliveries as `failed` (`endpoint_disabled`);
   deleting it deletes its deliveries. Events and deliveries are not expired yet (retention open, G12-10).
 
+### Prepaid credits (Phase 4 Group 13)
+
+Decisions G13-1 to G13-11 in the [decision log §31](../docs/engineering/decision-log.md#31-phase-4-group-13--prepaid-credits-2026-12-10)
+(pricing and billing rules owner-approved, pending partner approval). Code: `internal/billing` (amounts, rates, balance,
+ledger, reservation and settlement), `cmd/smsctl/billing.go`, `internal/httpserver/portal_billing.go`; tables in
+`migrations/20261210230000_create_billing.sql`.
+
+- **Money.** Every amount is an `int64` number of ₱0.0001 (`billing.Amount`, `bigint` in PostgreSQL); a message's
+  price is rate × segments and a blast's that price × its sending recipients, so nothing is rounded. APIs carry
+  decimal strings with exactly 4 decimals (`"0.3500"`); `billing.ParseAmount` refuses more decimals, exponents and
+  overflow.
+- **Tables.** `billing_rates` (rate versions, never edited), `billing_balances` (one row per organization:
+  `available` and `reserved`, both `>= 0`), `billing_ledger_entries` (append-only: `top_up`, `adjustment`,
+  `reservation`, `charge`, `release`, each with the balance after it) and `message_charges` (each message's
+  reservation: `reserved`, `charged` or `released`). All are tenant-owned with forced RLS; `sms_app` cannot update
+  or delete entries or rates. Retention class: financial.
+- **Acceptance.** In the acceptance transaction, after the quota checks, the balance row is locked and the
+  message's (or the whole blast's) price is reserved: one `reservation` entry and one `message_charges` row (for a
+  blast, one entry for the blast and a charge row per message when the blast is expanded). Without a rate the
+  request is refused with `402 rate-not-configured`; without enough available credit with `402 insufficient-credit`.
+  Nothing is stored and the idempotency key is not recorded, so the same request can be retried after a top-up.
+- **Settlement.** `messaging.transition` settles in the same transaction as the status change: provider acceptance
+  (`provider_accepted`, or `delivered`/`undelivered`/`unknown` reached without it) **charges**; `rejected` and
+  `failed` before provider acceptance **release**; `submission_uncertain` stays reserved (D-096 open). The
+  conditional update of `message_charges` and a unique entry per message and type make it happen at most once.
+  Messages accepted before this group have no charge row and are never charged.
+- **Portal.** `GET /portal/v1/billing` and `GET /portal/v1/billing/entries` (owners, `billing:read`); the message
+  estimate and blast preview include `cost` (rate, estimated cost, available balance, whether it suffices).
+
 **Local administration.** `smsctl` (development and test only; connects as `sms_app`) creates and activates
 tenants, approves sender IDs, issues API keys (printed once), revokes them, prints a message's internal
-trace (history, attempts, receipts), and sets request-rate limits and quotas (Phase 4 Group 7, below). With the Compose stack: `docker compose -f infra/local/compose.yaml run
---rm smsctl bootstrap --name "Demo Co" --sender-id EXAMPLECO` ([`infra/local/README.md`](../infra/local/README.md)).
+trace (history, attempts, receipts), sets request-rate limits and quotas (Phase 4 Group 7, below) and manages
+prepaid credits (Group 13): `smsctl billing set-rate --tenant ID --rate 0.35`, `billing top-up --tenant ID --amount 500
+--reference REF` (a reference is used once per organization), `billing adjust --tenant ID --amount -5 --reason TEXT` and
+`billing show --tenant ID` (balance, rate, recent entries and a check that the ledger adds up to the balance); each
+change is audited. A new organization has no rate and no credit, so it cannot send until both are set. With the Compose
+stack: `docker compose -f infra/local/compose.yaml run --rm smsctl bootstrap --name "Demo Co" --sender-id EXAMPLECO`
+([`infra/local/README.md`](../infra/local/README.md)).
 
 ## Public API limits, quotas and usage metering (Phase 4 Group 7, decision log §24)
 

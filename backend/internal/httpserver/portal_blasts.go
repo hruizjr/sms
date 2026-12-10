@@ -99,6 +99,12 @@ func (a *portalAPI) PreviewBlast(w http.ResponseWriter, r *http.Request, _ porta
 		MaxCharacters: messaging.MaxBodyCharacters, SegmentCount: pv.Plan.Segmentation.Segments,
 		TotalSegments: (len(pv.Plan.Recipients) - pv.OptedOut) * pv.Plan.Segmentation.Segments, SenderIdApproved: pv.SenderIDApproved,
 	}
+	cost, err := a.costEstimate(r.Context(), p.TenantID, int64(out.TotalSegments))
+	if err != nil {
+		a.serverError(w, r, "estimate blast cost", err)
+		return
+	}
+	out.Cost = cost
 	if pv.Invalid != nil {
 		out.InvalidCount = pv.Invalid.Total
 		for _, prob := range pv.Invalid.Problems {
@@ -168,6 +174,8 @@ func (a *portalAPI) CreateBlast(w http.ResponseWriter, r *http.Request, params p
 			a.metrics.ObserveQuotaRefusal(string(usage.ChannelPortal))
 		}
 		blastQuotaExceeded(w, r, writePortalQuotaProblem, err, "organization")
+	case isCreditRefusal(err):
+		creditRefused(w, r, portalProblem, err)
 	case errors.Is(err, usage.ErrBusy):
 		limitsBusy(w, r, portalProblem)
 	case errors.Is(err, messaging.ErrIdempotencyKeyReused):

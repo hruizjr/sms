@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
@@ -69,6 +70,11 @@ func (d *Dispatcher) expandBlastChunk(ctx context.Context, tenantID tenancy.ID) 
 		}
 		if n != last-first+1 {
 			return fmt.Errorf("%w: blast %s, positions %d to %d, %d created", errBlastExpansionStalled, BlastID(b.ID.Bytes), first, last, n)
+		}
+		// The new messages' reservations, from the blast's reservation (G13-4); none for a blast accepted before
+		// prepaid credits.
+		if _, err := billing.ReserveBlastMessages(ctx, q, tenantID, b.ID.Bytes, first, last); err != nil {
+			return err
 		}
 		if err := q.AdvanceBlastExpansion(ctx, sqlcgen.AdvanceBlastExpansionParams{TenantID: tid, ID: b.ID, Created: n}); err != nil {
 			return err

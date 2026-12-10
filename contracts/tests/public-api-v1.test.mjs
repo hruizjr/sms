@@ -589,3 +589,13 @@ test('quota-exceeded distinguishes an exhausted quota from a message larger than
   assert.match(tooMany.description, /`message_exceeds_quota`[^]*`Retry-After` is\s+\*\*absent\*\*/);
   assert.match(spec.info.description, /`message_exceeds_quota`/);
 });
+
+test('message and blast submissions can be refused for credit (402) with two problem types', () => {
+  for (const path of ['/v1/messages', '/v1/blasts']) {
+    assert.equal(spec.paths[path].post.responses['402'].$ref, '#/components/responses/InsufficientCredit', path);
+  }
+  const response = spec.components.responses.InsufficientCredit;
+  assert.doesNotMatch(response.description, /not currently returned/i);
+  const types = Object.values(response.content['application/problem+json'].examples).map((e) => e.value.type.split('/').pop());
+  assert.deepEqual(types, ['insufficient-credit', 'rate-not-configured']);
+});

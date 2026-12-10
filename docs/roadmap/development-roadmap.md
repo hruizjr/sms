@@ -172,7 +172,12 @@ them relative to Group 8):**
    ([decision log §29](../engineering/decision-log.md#29-phase-4-group-11--opt-out-lists-2026-12-10)): organization and
    platform lists (MVP-14), checked at acceptance and before each hand-off, skipped in blasts, changes audited.
 3. **Status callbacks (webhooks)** to API clients: signed, retried, deduplicated (`AGENTS.md` §12).
-4. **Prepaid credits** (MVP-20; needs ADR-0019, D-080 and D-083 decided).
+4. **Prepaid credits — authorized 2026-12-10 as Group 13**
+   ([decision log §31](../engineering/decision-log.md#31-phase-4-group-13--prepaid-credits-2026-12-10); OP): one versioned
+   rate per organization per segment, a PHP balance and append-only ledger in units of ₱0.0001 (owner's ADR-0019
+   option B), reservation at acceptance, charge at provider acceptance, release if not sent, whole refusal with `402`,
+   `smsctl billing` administration, the owners' Billing page and cost estimates (MVP-20 to MVP-22). Refunds, invoices,
+   postpaid accounts and the admin Finance pages are later work.
 5. **Fair sending and capacity:** throughput limit at M360's contracted rate, fair sharing between organizations,
    partitioning and retention of message tables, several dispatchers, load tests at 1.5 million SMS per day
    (D-165, PG-10).

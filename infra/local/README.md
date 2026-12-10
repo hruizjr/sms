@@ -156,6 +156,16 @@ with `APP_ENV` development or test, and prints the key **once**):
 docker compose -f infra/local/compose.yaml run --rm smsctl bootstrap --name "Demo Co" --sender-id EXAMPLECO
 ```
 
+A new organization has **no rate and no prepaid credit** (Phase 4 Group 13), so its messages are refused with
+`402 rate-not-configured` until you set both, with the tenant ID printed by `bootstrap` (synthetic amounts; no real
+money is involved):
+
+```powershell
+docker compose -f infra/local/compose.yaml run --rm smsctl billing set-rate --tenant <tenant id> --rate 0.35
+docker compose -f infra/local/compose.yaml run --rm smsctl billing top-up --tenant <tenant id> --amount 500 --reference demo-1
+docker compose -f infra/local/compose.yaml run --rm smsctl billing show --tenant <tenant id>
+```
+
 Copy the `smsk_...` line, then submit, follow and replay a message (synthetic numbers only; the last two digits
 of `+6390000000xx` choose the simulator's behaviour, listed in
 [`backend/README.md`, "Messaging"](../../backend/README.md#messaging-phase-4-group-2)):

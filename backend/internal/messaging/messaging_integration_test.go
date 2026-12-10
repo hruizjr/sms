@@ -17,6 +17,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing/billingtest"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
@@ -87,8 +88,16 @@ func (e *env) dispatcher(p provider.Provider) *Dispatcher {
 	return d
 }
 
-// tenant creates an active tenant with the approved sender ID.
+// tenant creates an active tenant with the approved sender ID, a rate and ample credit (billingtest.Fund).
 func (e *env) tenant(name string) tenancy.ID {
+	e.t.Helper()
+	id := e.unfundedTenant(name)
+	billingtest.Fund(e.ctx, e.t, e.app, id)
+	return id
+}
+
+// unfundedTenant creates an active tenant with the approved sender ID and an API key, but no rate and no credit.
+func (e *env) unfundedTenant(name string) tenancy.ID {
 	e.t.Helper()
 	repo := tenancy.NewRepository(e.app.Pool())
 	t, err := repo.Create(e.ctx, name)

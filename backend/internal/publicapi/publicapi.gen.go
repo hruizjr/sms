@@ -2276,6 +2276,25 @@ func (response CreateBlast401ApplicationProblemPlusJSONResponse) VisitCreateBlas
 	return err
 }
 
+type CreateBlast402ApplicationProblemPlusJSONResponse struct {
+	InsufficientCreditApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBlast402ApplicationProblemPlusJSONResponse) VisitCreateBlastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(402)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateBlast403ApplicationProblemPlusJSONResponse struct {
 	ForbiddenApplicationProblemPlusJSONResponse
 }

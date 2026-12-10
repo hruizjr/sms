@@ -38,7 +38,8 @@ const (
 	limitsVersion    = 20261128180000 // migrations/20261128180000_create_api_limits_and_usage.sql
 	blastsVersion    = 20261209120000 // migrations/20261209120000_create_blasts.sql
 	optOutsVersion   = 20261210120000 // migrations/20261210120000_create_opt_outs.sql
-	latestVersion    = 20261210180000 // migrations/20261210180000_create_webhooks.sql
+	webhooksVersion  = 20261210180000 // migrations/20261210180000_create_webhooks.sql
+	latestVersion    = 20261210230000 // migrations/20261210230000_create_billing.sql
 )
 
 func testContext(t *testing.T) context.Context {
@@ -117,9 +118,11 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 	// with every migration that adds or removes a table.
 	want := []string{
 		"public.api_key_rate_buckets sms_migrator", "public.api_key_rate_limits sms_migrator",
-		"public.api_keys sms_migrator", "public.blast_bodies sms_migrator", "public.blast_recipients sms_migrator",
+		"public.api_keys sms_migrator", "public.billing_balances sms_migrator", "public.billing_ledger_entries sms_migrator",
+		"public.billing_rates sms_migrator", "public.blast_bodies sms_migrator", "public.blast_recipients sms_migrator",
 		"public.blasts sms_migrator", "public.dispatch_jobs sms_migrator", "public.goose_db_version sms_migrator",
-		"public.idempotency_keys sms_migrator", "public.message_bodies sms_migrator", "public.message_receipts sms_migrator",
+		"public.idempotency_keys sms_migrator", "public.message_bodies sms_migrator", "public.message_charges sms_migrator",
+		"public.message_receipts sms_migrator",
 		"public.message_status_history sms_migrator", "public.message_usage sms_migrator", "public.messages sms_migrator",
 		"public.opt_outs sms_migrator", "public.organization_rate_buckets sms_migrator",
 		"public.organization_rate_limits sms_migrator", "public.platform_opt_outs sms_migrator",
@@ -131,6 +134,8 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.usage_counters sms_migrator", "public.usage_quotas sms_migrator",
 		"public.webhook_deliveries sms_migrator", "public.webhook_endpoints sms_migrator", "public.webhook_events sms_migrator",
 	}
+	group13 := []string{"public.billing_balances sms_migrator", "public.billing_ledger_entries sms_migrator",
+		"public.billing_rates sms_migrator", "public.message_charges sms_migrator"}
 	group12 := []string{"public.webhook_deliveries sms_migrator", "public.webhook_endpoints sms_migrator",
 		"public.webhook_events sms_migrator"}
 	group11 := []string{"public.opt_outs sms_migrator", "public.platform_opt_outs sms_migrator"}
@@ -140,7 +145,8 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.organization_rate_limits sms_migrator", "public.usage_counters sms_migrator", "public.usage_quotas sms_migrator"}
 	group6 := []string{"public.platform_security_events sms_migrator", "public.portal_sign_in_failure_budgets sms_migrator",
 		"public.portal_sign_in_request_buckets sms_migrator", "public.security_audit_events sms_migrator"}
-	afterOptOuts := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group12, s) })
+	afterWebhooks := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group13, s) })
+	afterOptOuts := slices.DeleteFunc(slices.Clone(afterWebhooks), func(s string) bool { return slices.Contains(group12, s) })
 	afterBlasts := slices.DeleteFunc(slices.Clone(afterOptOuts), func(s string) bool { return slices.Contains(group11, s) })
 	afterLimits := slices.DeleteFunc(slices.Clone(afterBlasts), func(s string) bool { return slices.Contains(group10, s) })
 	afterSecurity := slices.DeleteFunc(slices.Clone(afterLimits), func(s string) bool { return slices.Contains(group7, s) })
@@ -157,11 +163,19 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		t.Errorf("second Up() = %d results, %v; want 0, nil", len(again), err)
 	}
 
-	// Down rolls back one migration at a time (local development and tests only): first the webhook tables, then
+	// Down rolls back one migration at a time (local development and tests only): first the billing tables, then
+	// the webhook tables, then
 	// the opt-out tables, then the blast tables,
 	// then the API limits and usage tables, then the security audit and sign-in limit tables, then the portal
 	// tables, then the messaging tables, then the tenants table, then the baseline. Rolling back past
 	// zero is reported.
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("Down() error: %v", err)
+	}
+	assertVersion(t, ctx, runner, webhooksVersion)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, afterWebhooks) {
+		t.Errorf("tables after rolling back the billing migration = %v, want %v", got, afterWebhooks)
+	}
 	if _, err := runner.Down(ctx); err != nil {
 		t.Fatalf("Down() error: %v", err)
 	}
@@ -366,7 +380,7 @@ func TestIntegrationUpWaitsForMigrationLock(t *testing.T) {
 	assertVersion(t, ctx, runner, latestVersion)
 }
 
-// The security audit, API limits, blasts and opt-outs migrations set lock_timeout (AGENTS.md §10.1): while another
+// The security audit, API limits, blasts, opt-outs, webhooks and billing migrations set lock_timeout (AGENTS.md §10.1): while another
 // transaction holds a lock on a busy table (api_keys, read by every public API request, or messages), each
 // fails within
 // seconds and rolls back, instead of queueing behind that transaction and blocking every later query on
@@ -391,9 +405,13 @@ func TestIntegrationSecurityMigrationLockTimeout(t *testing.T) {
 		{"opt-outs migration", optOutsVersion, blastsVersion, `SELECT to_regclass('opt_outs') IS NOT NULL
 			OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'blasts' AND column_name = 'opted_out_count')`,
 			"security_audit_events"},
-		{"webhooks migration", latestVersion, optOutsVersion, `SELECT to_regclass('webhook_endpoints') IS NOT NULL
+		{"webhooks migration", webhooksVersion, optOutsVersion, `SELECT to_regclass('webhook_endpoints') IS NOT NULL
 			OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_security_audit_events__action'
 				AND pg_get_constraintdef(oid) LIKE '%webhook_endpoint%')`,
+			"security_audit_events"},
+		{"billing migration", latestVersion, webhooksVersion, `SELECT to_regclass('billing_ledger_entries') IS NOT NULL
+			OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_security_audit_events__action'
+				AND pg_get_constraintdef(oid) LIKE '%billing.%')`,
 			"security_audit_events"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
+	"github.com/hruizjr/sms/backend/internal/billing/billingtest"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/messaging"
@@ -62,6 +63,7 @@ func TestIntegrationPublicAPIEndToEnd(t *testing.T) {
 		if err := msgs.ApproveSenderID(ctx, tn.ID, "EXAMPLECO", "test"); err != nil {
 			t.Fatal(err)
 		}
+		billingtest.Fund(ctx, t, db, tn.ID)
 		_, token, err := keys.Create(ctx, tn.ID, "test", []apikey.Scope{apikey.ScopeMessagesSend, apikey.ScopeMessagesRead}, audit.System, "")
 		if err != nil {
 			t.Fatal(err)

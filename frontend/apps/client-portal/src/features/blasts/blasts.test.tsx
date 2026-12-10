@@ -1,7 +1,15 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Blast, BlastPreview, BlastRecipient } from '../../lib/api/client';
-import { CSRF, json, problem, signedIn, type FakeRequest, type Handler } from '../../test/fake-api';
+import {
+  CSRF,
+  costFixture,
+  json,
+  problem,
+  signedIn,
+  type FakeRequest,
+  type Handler,
+} from '../../test/fake-api';
 import { renderApp } from '../../test/render';
 
 // Synthetic numbers only (AGENTS.md rule 20).
@@ -48,6 +56,7 @@ function previewFixture(overrides: Partial<BlastPreview> = {}): BlastPreview {
     segment_count: 1,
     total_segments: 2,
     sender_id_approved: true,
+    cost: costFixture({ estimated_cost: '0.7000' }),
     ...overrides,
   };
 }
@@ -155,9 +164,7 @@ describe('blasts', () => {
     const card = review.closest('section') ?? document.body;
     expect(within(card).getByText('2 recipients')).toBeInTheDocument();
     expect(within(card).getByText(/1 duplicate removed/)).toBeInTheDocument();
-    expect(
-      within(card).getByText('Not available: billing is not enabled yet.'),
-    ).toBeInTheDocument();
+    expect(within(card).getByText('₱0.7000 at ₱0.3500 per segment')).toBeInTheDocument();
     // The entries are sent as entered; the server normalizes and removes duplicates.
     expect(calls(transport.calls, PREVIEW)[0]?.body).toEqual({
       sender_id: 'EXAMPLECO',
@@ -288,6 +295,50 @@ describe('blasts', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Send blast/ }));
     expect(await screen.findByText('Usage quota reached')).toBeInTheDocument();
     expect(screen.getByText(/This blast alone is larger than a usage quota/)).toBeInTheDocument();
+  });
+
+  it('warns when the blast costs more than the available balance, and explains the refusal', async () => {
+    renderApp(
+      '/blasts/new',
+      signedIn(
+        'sender',
+        composeRoutes({
+          [PREVIEW]: () =>
+            json(
+              200,
+              previewFixture({
+                cost: costFixture({
+                  estimated_cost: '0.7000',
+                  available_balance: '0.3500',
+                  sufficient: false,
+                }),
+              }),
+            ),
+          [CREATE]: () => problem(402, 'insufficient-credit'),
+        }),
+      ),
+      keys(),
+    );
+    await fill('+639000000001\n+639000000002');
+    fireEvent.click(screen.getByRole('button', { name: 'Review blast' }));
+    const review = await screen.findByRole('heading', { name: 'Review and send' });
+    const card = review.closest('section') ?? document.body;
+    expect(within(card).getByText('Not enough credit')).toBeInTheDocument();
+    expect(within(card).getByText(/available balance of ₱0.3500/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Send blast/ }));
+    expect(await screen.findByText(/does not cover the whole blast/)).toBeInTheDocument();
+  });
+
+  it('explains that the organization has no rate yet', async () => {
+    renderApp(
+      '/blasts/new',
+      signedIn('sender', composeRoutes({ [CREATE]: () => problem(402, 'rate-not-configured') })),
+      keys(),
+    );
+    await fill('+639000000001');
+    fireEvent.click(screen.getByRole('button', { name: 'Review blast' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Send blast/ }));
+    expect(await screen.findByText('Your organization cannot send yet')).toBeInTheDocument();
   });
 
   it('reads recipients from a CSV file', async () => {

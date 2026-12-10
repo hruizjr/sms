@@ -50,3 +50,33 @@ describe('callback endpoint audit events', () => {
     expect(eventSummary(event)).toBe('The password was wrong');
   });
 });
+
+describe('billing audit events', () => {
+  it('shows a rate change with the previous rate', () => {
+    const event = auditEventFixture({
+      action: 'billing.rate_set',
+      target: null,
+      details: { billing_rate: '0.3500', previous_billing_rate: '0.3000', via: 'smsctl' },
+    });
+    expect(eventTitle(event)).toBe('Rate per SMS segment set');
+    expect(eventSummary(event)).toBe('₱0.3500 per segment (was ₱0.3000)');
+  });
+
+  it('shows a top-up with its reference and an adjustment with its reason', () => {
+    const topUp = auditEventFixture({
+      action: 'billing.top_up',
+      target: null,
+      details: { billing_amount: '1500.0000', billing_reference: 'INV-2026-001' },
+    });
+    expect(eventTitle(topUp)).toBe('Credit added');
+    expect(eventSummary(topUp)).toBe('₱1,500.0000 · reference INV-2026-001');
+
+    const adjust = auditEventFixture({
+      action: 'billing.adjust',
+      target: null,
+      details: { billing_amount: '-5.0000', billing_reason: 'duplicate top-up' },
+    });
+    expect(eventTitle(adjust)).toBe('Balance adjusted');
+    expect(eventSummary(adjust)).toBe('−₱5.0000 · duplicate top-up');
+  });
+});

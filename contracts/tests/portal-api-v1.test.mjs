@@ -92,6 +92,8 @@ test('every operation except the session declares the permission it requires', (
         ? 'audit_log:read'
         : o.path === '/portal/v1/usage'
         ? 'usage:read'
+        : o.path.startsWith('/portal/v1/billing')
+        ? 'billing:read'
         : o.path.startsWith('/portal/v1/webhook-endpoints')
         ? 'webhooks:manage'
         : o.path === '/portal/v1/opt-outs/{opt_out_id}' && o.method === 'delete'
@@ -283,4 +285,32 @@ test('callback endpoint changes are audit actions with a webhook_endpoint target
   assert.ok(spec.components.schemas.AuditParty.properties.type.enum.includes('webhook_endpoint'));
   assert.ok(spec.components.schemas.AuditDetails.properties.webhook_host);
   assert.ok(spec.components.schemas.Permission.enum.includes('webhooks:manage'));
+});
+
+test('billing: owners read the balance and ledger; amounts are 4-decimal strings; submissions can answer 402', () => {
+  assert.ok(spec.components.schemas.Permission.enum.includes('billing:read'));
+  for (const path of ['/portal/v1/billing', '/portal/v1/billing/entries']) {
+    assert.deepEqual(Object.keys(spec.paths[path]), ['get'], path);
+  }
+  const money = spec.components.schemas.MoneyAmount;
+  assert.equal(money.type, 'string');
+  const pattern = new RegExp(money.pattern);
+  for (const ok of ['0.0000', '12.3550', '-5.0000']) assert.ok(pattern.test(ok), ok);
+  for (const bad of ['12.355', '12', '1e3', '12.35500', '']) assert.ok(!pattern.test(bad), bad);
+  for (const name of ['MessageEstimate', 'BlastPreview']) {
+    assert.ok(spec.components.schemas[name].required.includes('cost'), name);
+    assert.equal(spec.components.schemas[name].properties.cost.$ref, '#/components/schemas/CostEstimate');
+  }
+  assert.deepEqual(spec.components.schemas.BillingEntryType.enum, ['top_up', 'adjustment', 'reservation', 'charge', 'release']);
+  for (const path of ['/portal/v1/messages', '/portal/v1/blasts']) {
+    assert.equal(spec.paths[path].post.responses['402'].$ref, '#/components/responses/InsufficientCredit', path);
+  }
+  const types = Object.values(spec.components.responses.InsufficientCredit.content['application/problem+json'].examples)
+    .map((e) => e.value.type.split('/').pop());
+  assert.deepEqual(types, ['insufficient-credit', 'rate-not-configured']);
+  const actions = spec.components.schemas.AuditAction.enum;
+  for (const action of ['billing.rate_set', 'billing.top_up', 'billing.adjust']) assert.ok(actions.includes(action), action);
+  for (const field of ['billing_rate', 'previous_billing_rate', 'billing_amount']) {
+    assert.equal(spec.components.schemas.AuditDetails.properties[field].$ref, '#/components/schemas/MoneyAmount', field);
+  }
 });
