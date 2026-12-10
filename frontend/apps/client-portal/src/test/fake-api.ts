@@ -1,6 +1,7 @@
 import type {
   ApiKey,
   AuditEvent,
+  CostEstimate,
   Message,
   MessageDetail,
   Session,
@@ -88,10 +89,24 @@ export function sessionFor(role: 'owner' | 'sender' | 'viewer' = 'owner'): Sessi
               'usage:read',
               'opt_outs:remove',
               'webhooks:manage',
+              'billing:read',
             ],
     csrf_token: CSRF,
     expires_at: '2026-11-27T20:00:00Z',
     idle_expires_at: '2026-11-27T08:30:00Z',
+  };
+}
+
+/** A cost estimate at ₱0.3500 per segment with enough credit (amounts are the server's strings). */
+export function costFixture(overrides: Partial<CostEstimate> = {}): CostEstimate {
+  return {
+    currency: 'PHP',
+    rate_configured: true,
+    rate_per_segment: '0.3500',
+    estimated_cost: '0.3500',
+    available_balance: '1000.0000',
+    sufficient: true,
+    ...overrides,
   };
 }
 

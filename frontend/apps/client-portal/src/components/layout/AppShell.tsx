@@ -79,6 +79,18 @@ const NAV: NavSection[] = [
     ],
   },
   {
+    label: 'Account',
+    items: [
+      {
+        to: '/billing',
+        label: 'Billing',
+        icon: 'building',
+        permission: 'billing:read',
+        isCurrent: (p) => p.startsWith('/billing'),
+      },
+    ],
+  },
+  {
     label: 'Developers',
     items: [
       {

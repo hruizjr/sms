@@ -81,6 +81,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/portal/v1/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the organization's balance and rate
+         * @description The organization's prepaid balance (available, and reserved for accepted messages not yet charged or
+         *     released) and its current rate per segment, or `null` when no rate is configured (the organization cannot
+         *     send). Only the caller's organization is ever returned. Requires `billing:read` (owners only). Reading it
+         *     is not audited.
+         */
+        get: operations["getBilling"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/billing/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization's ledger entries
+         * @description The organization's prepaid credit ledger, newest first: top-ups, adjustments, and the reservation, charge
+         *     or release of each message or blast, each with the balance after it. Entries are never changed or
+         *     removed; corrections are new entries. Requires `billing:read` (owners only).
+         */
+        get: operations["listBillingEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/portal/v1/blast-previews": {
         parameters: {
             query?: never;
@@ -97,9 +142,10 @@ export interface paths {
          *     parentheses are removed, and the local forms `09XXXXXXXXX` and `639XXXXXXXXX` become `+639XXXXXXXXX`.
          *     The answer counts the distinct valid recipients and the repeated ones, lists the first 100 invalid
          *     entries, counts the recipients on an opt-out list now (they would be skipped), and gives the segments of
-         *     the message and whether the sender ID is approved. It does not
-         *     check usage quotas (the submission does) and gives no cost: billing is not enabled. Requires
-         *     `messages:send`. Not rate-limited as a submission.
+         *     the message and whether the sender ID is approved, and the estimated cost of the blast (`cost`: rate ×
+         *     `total_segments`, opted-out recipients excluded) with the available balance. It does not check usage quotas
+         *     and reserves nothing (the submission does both). Requires `messages:send`. Not rate-limited as a
+         *     submission.
          */
         post: operations["previewBlast"];
         delete?: never;
@@ -132,7 +178,8 @@ export interface paths {
          *     on retries. One request of the organization's submit rate limit. Recipients on the platform-wide or the
          *     organization's opt-out list are skipped (`opted_out_count`; listed after the other recipients as
          *     `rejected` with `recipient_opted_out`); if every recipient is, the blast is refused with
-         *     `422 recipient-opted-out`. Requires `messages:send`.
+         *     `422 recipient-opted-out`. The price of every message is reserved at once from the prepaid balance; a
+         *     blast the balance cannot cover is refused whole (`402`, see Billing). Requires `messages:send`.
          */
         post: operations["createBlast"];
         delete?: never;
@@ -225,8 +272,9 @@ export interface paths {
         /**
          * Estimate encoding and segments
          * @description Returns the encoding and segment count the platform would calculate for a message text, using
-         *     the platform's one shared segmentation function. Nothing is stored or sent. Requires
-         *     `messages:send`.
+         *     the platform's one shared segmentation function, and the estimated cost of sending it to one recipient at
+         *     the organization's current rate, with the available balance (`cost`). Nothing is stored, reserved or
+         *     sent; the price is fixed when the message is accepted. Requires `messages:send`.
          */
         post: operations["estimateMessage"];
         delete?: never;
@@ -254,7 +302,8 @@ export interface paths {
          *     messaging engine as `POST /v1/messages`, with the same idempotency rules (ADR-0018): the portal
          *     generates one `Idempotency-Key` per intended send and reuses it on retries, so a repeated click
          *     or a network retry cannot create a second message. Requires `messages:send`. Counts against the
-         *     organization's submit request-rate limit and usage quotas (see Messages).
+         *     organization's submit request-rate limit and usage quotas (see Messages), and reserves the message's
+         *     price from the prepaid balance (`402`, see Billing).
          */
         post: operations["createMessage"];
         delete?: never;
@@ -623,15 +672,24 @@ export interface components {
          *     `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number);
          *     `webhook_endpoint.create`, `webhook_endpoint.update`, `webhook_endpoint.delete` and
          *     `webhook_endpoint.rotate_secret` (an owner changed a status callback endpoint; the target is the
-         *     endpoint and `details.webhook_host` its host).
+         *     endpoint and `details.webhook_host` its host); and, performed by the platform's administration
+         *     tool, `billing.rate_set` (a new rate; `details.billing_rate` and `details.previous_billing_rate`),
+         *     `billing.top_up` (`details.billing_amount` and `details.billing_reference`) and `billing.adjust`
+         *     (`details.billing_amount`, which may be negative, and `details.billing_reason`).
          * @enum {string}
          */
-        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove" | "webhook_endpoint.create" | "webhook_endpoint.update" | "webhook_endpoint.delete" | "webhook_endpoint.rotate_secret";
+        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove" | "webhook_endpoint.create" | "webhook_endpoint.update" | "webhook_endpoint.delete" | "webhook_endpoint.rotate_secret" | "billing.rate_set" | "billing.top_up" | "billing.adjust";
         /** @description Structured, non-secret details. Only the fields that apply are present. */
         AuditDetails: {
             /** @description The name of the API key that was created or revoked. */
             api_key_name?: string;
             api_key_scopes?: components["schemas"]["ApiKeyScope"][];
+            billing_amount?: components["schemas"]["MoneyAmount"];
+            billing_rate?: components["schemas"]["MoneyAmount"];
+            /** @description Why the balance was adjusted (`billing.adjust` only). */
+            billing_reason?: string;
+            /** @description The top-up's reference (`billing.top_up` only). */
+            billing_reference?: string;
             /**
              * @description Set on a refused request: further refusals of the same user and action within the same
              *     interval of this many seconds are not recorded again.
@@ -646,6 +704,7 @@ export interface components {
             opt_out_count?: number;
             /** @description The number added or removed, masked (for example `+63917****567`), when it was one number. */
             phone_number_masked?: string;
+            previous_billing_rate?: components["schemas"]["MoneyAmount"];
             previous_quota?: components["schemas"]["AuditQuota"];
             previous_rate_limit?: components["schemas"]["AuditRatePolicy"];
             quota?: components["schemas"]["AuditQuota"];
@@ -743,6 +802,55 @@ export interface components {
             default: boolean;
             requests_per_second: number;
         };
+        BillingEntry: {
+            /** @description The entry's amount; only an `adjustment` can be negative. */
+            amount: components["schemas"]["MoneyAmount"];
+            available_after: components["schemas"]["MoneyAmount"];
+            /** @description The blast whose price was reserved at once, or `null`. */
+            blast_id: components["schemas"]["BlastId"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The message reserved, charged or released, or `null`. */
+            message_id: components["schemas"]["MessageId"] | null;
+            /** @description An adjustment's reason, or `null`. */
+            reason: string | null;
+            /** @description A top-up's reference, or `null`. */
+            reference: string | null;
+            reserved_after: components["schemas"]["MoneyAmount"];
+            type: components["schemas"]["BillingEntryType"];
+        };
+        BillingEntryList: {
+            data: components["schemas"]["BillingEntry"][];
+            /** @description Cursor for the next page, or `null` when there are no more items. */
+            next_cursor: string | null;
+        };
+        /**
+         * @description `top_up` (credit added; `reference`), `adjustment` (a correction by the platform, positive or negative;
+         *     `reason`), `reservation` (a message's or blast's price set aside at acceptance), `charge` (a message paid
+         *     for when the provider accepted it) and `release` (a reservation returned because the message ended
+         *     before provider acceptance).
+         * @enum {string}
+         */
+        BillingEntryType: "top_up" | "adjustment" | "reservation" | "charge" | "release";
+        BillingRate: {
+            per_segment: components["schemas"]["MoneyAmount"];
+            /**
+             * Format: date-time
+             * @description When this rate took effect (for messages accepted from then on).
+             */
+            since: string;
+        };
+        BillingSummary: {
+            available_balance: components["schemas"]["MoneyAmount"];
+            /** @enum {string} */
+            currency: "PHP";
+            /** @description The current rate, or `null` when none is configured (the organization cannot send). */
+            rate: components["schemas"]["BillingRate"] | null;
+            /** @description Reserved for accepted messages that are not yet charged or released. */
+            reserved_balance: components["schemas"]["MoneyAmount"];
+        };
         /** @description A blast with its counts per status (one item per status, adding up to `recipient_count`). */
         Blast: components["schemas"]["BlastSummary"] & {
             status_counts: components["schemas"]["BlastStatusCount"][];
@@ -765,6 +873,7 @@ export interface components {
         };
         BlastPreview: {
             characters: number;
+            cost: components["schemas"]["CostEstimate"];
             /** @description Valid entries that repeat an earlier recipient (sent once). */
             duplicate_count: number;
             encoding: components["schemas"]["Encoding"];
@@ -828,6 +937,23 @@ export interface components {
             status: components["schemas"]["BlastStatus"];
         };
         /**
+         * @description What sending would cost now, computed by the server with the current rate and the shared segmentation
+         *     function. Nothing is reserved: the price is fixed at acceptance, and the balance can change meanwhile.
+         */
+        CostEstimate: {
+            available_balance: components["schemas"]["MoneyAmount"];
+            /** @enum {string} */
+            currency: "PHP";
+            /** @description Rate × segments (× recipients for a blast), or `null` without a rate. */
+            estimated_cost: components["schemas"]["MoneyAmount"] | null;
+            /** @description False when the organization has no rate; sending would be refused (`402 rate-not-configured`). */
+            rate_configured: boolean;
+            /** @description The current rate per segment, or `null` without a rate. */
+            rate_per_segment: components["schemas"]["MoneyAmount"] | null;
+            /** @description True when a rate is configured and the available balance covers the estimated cost now. */
+            sufficient: boolean;
+        };
+        /**
          * @description Encoding chosen by the platform from the message text.
          * @enum {string}
          */
@@ -878,6 +1004,7 @@ export interface components {
         MessageEstimate: {
             /** @description Number of characters (Unicode code points) in the text. */
             characters: number;
+            cost: components["schemas"]["CostEstimate"];
             encoding: components["schemas"]["Encoding"];
             /**
              * @description The maximum message length in characters (D-144).
@@ -906,6 +1033,14 @@ export interface components {
          * @enum {string}
          */
         MessageStatus: "accepted" | "provider_accepted" | "submission_uncertain" | "delivered" | "undelivered" | "unknown" | "rejected" | "failed";
+        /**
+         * @description An amount of Philippine pesos (PHP) with exactly 4 decimals, as a string (ADR-0019 option B): never a JSON
+         *     number. Display it as received; do not calculate with it.
+         * @example 12.3550
+         * @example 0.3500
+         * @example -5.0000
+         */
+        MoneyAmount: string;
         OptOut: {
             /** @description The portal user's email address, or the API key's `id`. */
             added_by: string;
@@ -933,7 +1068,7 @@ export interface components {
          * @description A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
          * @enum {string}
          */
-        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read" | "opt_outs:remove" | "webhooks:manage";
+        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read" | "opt_outs:remove" | "webhooks:manage" | "billing:read";
         /**
          * @description E.164 phone number. Only Philippine mobile numbers (`+639…`) are served.
          * @example +639000000001
@@ -972,7 +1107,8 @@ export interface components {
         QuotaValue: number | null;
         /**
          * @description Client portal role (MVP-03). `owner` and `sender` may read and send messages; `viewer` may only
-         *     read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log. User
+         *     read (G3-3). Only `owner` manages API keys (MVP-03) and reads the security audit log and the billing
+         *     page (`billing:read`). User
          *     management is not part of this version.
          * @enum {string}
          */
@@ -1269,6 +1405,21 @@ export interface components {
                  *       "request_id": "9b2f4c1e7d3a5b65"
                  *     }
                  */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description Not accepted because of the organization's prepaid credit, and nothing was stored; the `Idempotency-Key`
+         *     is not recorded, so the same request can be sent again once the problem is solved. Problem types:
+         *     `insufficient-credit` (the price of the message, or of the whole blast, is more than the available
+         *     balance) and `rate-not-configured` (the organization has no rate, so it cannot send).
+         */
+        InsufficientCredit: {
+            headers: {
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
@@ -1734,6 +1885,66 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    getBilling: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's balance and rate. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingSummary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listBillingEntries: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`, used with the same filters. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of items to return. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of ledger entries. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingEntryList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     previewBlast: {
         parameters: {
             query?: never;
@@ -1849,6 +2060,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["InsufficientCredit"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["IdempotencyRequestInProgress"];
             413: components["responses"]["PayloadTooLarge"];
@@ -2080,6 +2292,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["InsufficientCredit"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["IdempotencyRequestInProgress"];
             413: components["responses"]["PayloadTooLarge"];

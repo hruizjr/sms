@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   CSRF,
+  costFixture,
   detailFixture,
   json,
   messageFixture,
@@ -34,6 +35,7 @@ function routes(extra: Record<string, Handler> = {}): Record<string, Handler> {
         segment_count: body.length > 160 ? 2 : 1,
         characters: Array.from(body).length,
         max_characters: 1600,
+        cost: costFixture(),
       });
     },
     'GET /portal/v1/messages/msg_1': () =>
@@ -89,7 +91,7 @@ describe('compose page', () => {
     expect(creates(transport.calls)).toHaveLength(0);
   });
 
-  it('reviews (one recipient, segments, no cost) and sends once, with CSRF and an idempotency key', async () => {
+  it('reviews (one recipient, segments, cost) and sends once, with CSRF and an idempotency key', async () => {
     const { transport } = renderApp(
       '/messages/new',
       signedIn(
@@ -108,10 +110,10 @@ describe('compose page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review message' }));
     const review = await screen.findByRole('region', { name: 'Review and send' });
     expect(review).toHaveTextContent('Recipients1 (+639000000001)');
-    expect(review).toHaveTextContent('Not available: billing is not enabled yet.');
     await waitFor(() => {
       expect(review).toHaveTextContent('1 · GSM-7');
     });
+    expect(review).toHaveTextContent('Estimated cost₱0.3500 at ₱0.3500 per segment');
 
     const send = screen.getByRole('button', { name: 'Send message' });
     fireEvent.click(send);
@@ -264,6 +266,106 @@ describe('compose page', () => {
       'key-1',
       'key-1',
     ]);
+  });
+
+  it('warns in the review when there is no rate or not enough credit', async () => {
+    let cost = costFixture({
+      rate_configured: false,
+      rate_per_segment: null,
+      estimated_cost: null,
+      available_balance: '0.0000',
+      sufficient: false,
+    });
+    renderApp(
+      '/messages/new',
+      signedIn(
+        'owner',
+        routes({
+          [ESTIMATE]: () =>
+            json(200, {
+              encoding: 'gsm7',
+              segment_count: 1,
+              characters: 5,
+              max_characters: 1600,
+              cost,
+            }),
+        }),
+      ),
+      keys(),
+    );
+    await fill('+639000000001', 'Hello');
+    fireEvent.click(screen.getByRole('button', { name: 'Review message' }));
+    const review = await screen.findByRole('region', { name: 'Review and send' });
+    await waitFor(() => {
+      expect(review).toHaveTextContent('Not available: no rate is set for your organization yet.');
+    });
+    expect(within(review).getByText('Your organization cannot send yet')).toBeInTheDocument();
+
+    cost = costFixture({
+      available_balance: '1234.0000',
+      estimated_cost: '2000.0000',
+      sufficient: false,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello again' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review message' }));
+    const again = await screen.findByRole('region', { name: 'Review and send' });
+    await waitFor(() => {
+      expect(within(again).getByText('Not enough credit')).toBeInTheDocument();
+    });
+    expect(again).toHaveTextContent('available balance of ₱1,234.0000');
+    // The server decides; sending stays possible.
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+  });
+
+  it('explains credit refusals, keeping the request key after insufficient credit', async () => {
+    let attempt = 0;
+    const { transport } = renderApp(
+      '/messages/new',
+      signedIn(
+        'owner',
+        routes({
+          [CREATE]: () => {
+            attempt += 1;
+            return attempt === 1
+              ? problem(402, 'insufficient-credit')
+              : attempt === 2
+                ? json(
+                    202,
+                    messageFixture({
+                      id: 'msg_1',
+                      status: 'accepted',
+                      status_category: 'in_progress',
+                    }),
+                  )
+                : problem(500, 'internal');
+          },
+        }),
+      ),
+      keys(),
+    );
+    await fill('+639000000001', 'Hello');
+    fireEvent.click(screen.getByRole('button', { name: 'Review message' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send message' }));
+    expect(await screen.findByText('Not enough credit')).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was sent or reserved/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await screen.findByRole('heading', { name: 'Message details' });
+    const sent = creates(transport.calls);
+    expect(sent.map((c) => c.headers['Idempotency-Key'])).toEqual(['key-1', 'key-1']);
+  });
+
+  it('explains that the organization has no rate yet', async () => {
+    renderApp(
+      '/messages/new',
+      signedIn('owner', routes({ [CREATE]: () => problem(402, 'rate-not-configured') })),
+      keys(),
+    );
+    await fill('+639000000001', 'Hello');
+    fireEvent.click(screen.getByRole('button', { name: 'Review message' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send message' }));
+    expect(await screen.findByText('Your organization cannot send yet')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Review and send' })).not.toBeInTheDocument();
   });
 
   it('tells a viewer that their role cannot send, without showing the form', async () => {

@@ -1,5 +1,6 @@
 import type { BadgeTone, IconName } from '@sms/ui';
 import type { AuditAction, AuditEvent, AuditOutcome } from '../../lib/api/client';
+import { formatPesos } from '../../lib/money';
 
 /*
  * Plain-language descriptions of security audit events (contracts/openapi/portal-api-v1.yaml,
@@ -28,6 +29,9 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'webhook_endpoint.update': 'Callback endpoint change',
   'webhook_endpoint.delete': 'Callback endpoint deletion',
   'webhook_endpoint.rotate_secret': 'Callback secret replacement',
+  'billing.rate_set': 'Rate change',
+  'billing.top_up': 'Credit top-up',
+  'billing.adjust': 'Balance adjustment',
 };
 
 export const ACTIONS = Object.keys(ACTION_LABELS) as AuditAction[];
@@ -118,6 +122,12 @@ export function eventTitle(event: AuditEvent): string {
         : outcome === 'denied'
           ? 'Callback secret replacement refused'
           : 'Callback secret replacement failed';
+    case 'billing.rate_set':
+      return 'Rate per SMS segment set';
+    case 'billing.top_up':
+      return 'Credit added';
+    case 'billing.adjust':
+      return 'Balance adjusted';
   }
 }
 
@@ -174,6 +184,7 @@ export function eventSummary(event: AuditEvent): string {
     return `${rateLimitSubject(event)}: ${ratePolicyText(event.details.rate_limit)}`;
   }
   if (event.details.quota !== undefined) return quotaText(event.details.quota);
+  if (event.action.startsWith('billing.')) return billingText(event);
   if (event.action === 'opt_out.add' || event.action === 'opt_out.remove') return optOutText(event);
   if (event.action.startsWith('portal_user.') && event.target?.email) return event.target.email;
   if (event.details.webhook_host !== undefined) return webhookText(event);
@@ -198,6 +209,28 @@ export function webhookText(event: AuditEvent): string {
   if (host === undefined) return '';
   if (enabled === undefined) return host;
   return `${host} · ${enabled ? 'enabled' : 'disabled'}`;
+}
+
+/**
+ * "₱0.3500 per segment (was ₱0.3000)", "₱500.0000 · reference INV-1" or "−₱5.0000 · duplicate top-up" for a billing
+ * event; amounts are shown as the server recorded them.
+ */
+export function billingText(event: AuditEvent): string {
+  const d = event.details;
+  if (d.billing_rate !== undefined) {
+    const rate = `${formatPesos(d.billing_rate)} per segment`;
+    return d.previous_billing_rate === undefined
+      ? rate
+      : `${rate} (was ${formatPesos(d.previous_billing_rate)})`;
+  }
+  if (d.billing_amount === undefined) return '';
+  const note =
+    d.billing_reference !== undefined
+      ? ` · reference ${d.billing_reference}`
+      : d.billing_reason !== undefined
+        ? ` · ${d.billing_reason}`
+        : '';
+  return `${formatPesos(d.billing_amount)}${note}`;
 }
 
 /** "5 minutes" (or seconds) for a deduplication interval. */

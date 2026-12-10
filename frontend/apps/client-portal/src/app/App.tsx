@@ -6,6 +6,7 @@ import { AppShell } from '../components/layout/AppShell';
 import { PageHeader } from '../components/layout/PageHeader';
 import { ApiKeysPage } from '../features/api-keys/ApiKeysPage';
 import { AuditLogPage } from '../features/audit-log/AuditLogPage';
+import { BillingPage } from '../features/billing/BillingPage';
 import { BlastDetailPage } from '../features/blasts/BlastDetailPage';
 import { BlastsPage } from '../features/blasts/BlastsPage';
 import { NewBlastPage } from '../features/blasts/NewBlastPage';
@@ -29,8 +30,9 @@ export type AppProps = {
 };
 
 /**
- * The client portal (Phase 4 Groups 3 to 7, 10 and 11): sign-in, the organization's messages, message
- * details, single-SMS composition, SMS blasts, the opt-out list, API key management and the security audit log, against
+ * The client portal (Phase 4 Groups 3 to 7 and 10 to 13): sign-in, the organization's messages, message
+ * details, single-SMS composition, SMS blasts, the opt-out list, API key management, status callbacks, the security audit log and the
+ * organization's prepaid credit, against
  * the session-authenticated portal API.
  * Routes:
  *
@@ -45,6 +47,7 @@ export type AppProps = {
  *   /webhooks        status callback endpoints and their delivery logs (owners)
  *   /audit-log       the organization's security audit log (owners)
  *   /usage           the organization's accepted-message usage and quotas (all roles)
+ *   /billing         the organization's prepaid credit: balance, rate and transactions (owners)
  *
  * Without a valid session every route shows the sign-in page. All access control is enforced by the
  * server; hiding a link here is a convenience only.
@@ -137,6 +140,9 @@ function Portal({ newIdempotencyKey }: { newIdempotencyKey: (() => string) | und
   } else if (path === '/usage') {
     page = <UsagePage />;
     routeKey = 'usage';
+  } else if (path === '/billing') {
+    page = <BillingPage />;
+    routeKey = 'billing';
   } else if (detail?.[1] !== undefined) {
     const justSent = new URLSearchParams(window.location.search).has('sent');
     page = <MessageDetailPage id={detail[1]} justSent={justSent} />;
