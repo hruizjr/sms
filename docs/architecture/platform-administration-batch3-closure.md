@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| **Proposed — accepted by the owner in architectural direction** (amendment packets of 2026-11-29 to 2026-12-09, reviewed in chat and recorded here so that nothing is lost). **Not yet recorded as owner decisions**: the approval checklist in §9 is pending. Nothing here is implemented | Project owner | 2026-12-09 |
+| **Approved by the owner on 2026-12-10** (G8-82, G8-83; [decision log §25.10](../engineering/decision-log.md#2510-batch-3-closure-batch-4-and-the-implementation-plan-2026-12-10)): the checklist of §9 and the amendments of §10 (review against Groups 9 to 14). Amendment packets of 2026-11-29 to 2026-12-09, reviewed in chat and recorded here so that nothing is lost. Nothing here is implemented | Project owner | 2026-12-10 |
 
 This document consolidates the Batch 3 closure packet and its amendments for Phase 4 Group 8. It resolves the
 technical decisions TD-1, TD-3 to TD-5, TD-7, TD-8 and TD-11 to TD-17 left open by the
@@ -459,7 +459,10 @@ immutable, never deleted; `sender_ids` refuses updates as `sms_app` and deletes.
 TD-2 (comparison rule), TD-6 (lock contention measurement) and TD-9 (carrier sender ID rules; partly settled by
 M360's documented 11-character limit) stay open pending evidence or measurement.
 
-## 9. Owner approval checklist (pending)
+## 9. Owner approval checklist (approved 2026-12-10)
+
+**Approved by the owner on 2026-12-10:** items 1 to 20 (G8-82; item 2a: add the index; item 18: the names are kept
+outside Git) and item 21 (G8-83).
 
 1. Approach 1; **1b** the G8-58 reading for platform registry records.
 2. The consolidated DDL of §2; **2a** no index on `messages` for `fk_messages__sender_id_generation` (exception to
@@ -469,3 +472,24 @@ M360's documented 11-character limit) stay open pending evidence or measurement.
 10. TD-4. 11. G8-H1 (§6). 12. TD-5 and TD-5a. 13. TD-7. 14. TD-8. 15. TD-11 to TD-14.
 16. TD-15. 17. TD-16 with 17a storage, 17b publication order, 17c key rotation. 18. TD-16 production
 prerequisites (custodian and deputy named by the owner). 19. TD-17. 20. TD-2, TD-6 and TD-9 stay open.
+21. The amendments of §10 (review against Groups 9 to 14): **21a** R1 to R5, R7 and R8; **21b** R6, the held
+    marker as the default design.
+
+## 10. Review against Groups 9 to 14 (2026-12-10)
+
+This specification was written before Groups 9 to 14 were merged. On 2026-12-10 it was checked against the code on
+`main` (M360 adapter, blasts, opt-out lists, status callbacks, prepaid credits and fair sending). The amendments
+below belong to checklist item 21 and were **approved by the owner on 2026-12-10** (G8-83). Everything else in §1 to §8 is unchanged.
+
+| # | Group | Finding | Proposed amendment |
+| - | ----- | ------- | ------------------ |
+| R1 | 11 | The `queued → rejected` transition already exists: the dispatcher uses it for opt-outs (`recipient_opted_out`). `policy_violation` is already in the contract's reason list and in `internal/messaging/status.go` | G8-72 adds **a new use of an existing transition**, not a new transition. No contract change; the implementation PR only checks the reason's description |
+| R2 | 11 | The dispatcher checks the opt-out lists just before the hand-off (G11-1), after the age check | Order at the boundary: (1) the sender ID checks of §1 (revoked or a wrong generation → `rejected / policy_violation`; suspended or `T >= authorized_until` → hold); (2) the age check; (3) the opt-out check; (4) the attempt. A held message is checked against the opt-out lists again when it is released |
+| R3 | 13 | `transition` settles the reservation: a message that ends `rejected` or `failed` before the provider accepts it releases its reserved credit (G13-6). The sender ID check runs before `billing.Reserve` at acceptance | A `policy_violation` rejection or an expiry releases the reservation through the existing hook. **A held message keeps its reservation while it is held**; the owner's Billing page shows it as reserved. A refusal at acceptance (`sender-id-not-approved`) reserves nothing. No billing change |
+| R4 | 12 | `transition` records a status callback event for every customer-visible status change | A `policy_violation` rejection or an expiry sends a status callback through the existing hook. **A hold changes no status and sends nothing.** Sender ID lifecycle changes are not status callback events (G12 events are message statuses only) |
+| R5 | 10 | `blasts.sender_id` is checked at blast acceptance; the dispatcher creates the messages later | Blast acceptance requires an approved, authorized sender ID and stores `sender_id_generation` on the blast; expansion copies it to every message without checking again (the boundary does). The expand migration (§4 step 1) adds the column to `blasts` as it does to `messages`, and the back-fill covers existing blasts |
+| R6 | 14 | Each claimed job uses one throughput token. A claim that ends without a hand-off (hold, rejection, expiry, opt-out) does not give its token back. With the 60 s hold interval of TD-4, a held backlog of 100,000 messages would be claimed again about 1,667 times a second; Group 14 measured about 440 hand-offs a second per host (`tests/load/README.md`). Held messages would use up their organization's fair share and most of the dispatcher, and G8-H1 would fail by design | (a) **Tokens are counted per hand-off:** the tokens of claimed jobs that start no attempt are given back with the cycle's unused tokens (this also corrects the opt-out and expiry cases of Group 14). (b) **The held marker becomes the default design**, not the fallback of §6: at the boundary, a held message's job is marked held with the sender ID's generation instead of being rescheduled; the claim and the due count (`CountDueDispatchJobs`) skip held jobs; a release step in each cycle clears the marks of a sender ID that is approved and authorized again (batches of 1,000, `FOR UPDATE SKIP LOCKED`, at most 10 per cycle, as TD-5); an expiry step fails held jobs past `MaxMessageAge`. The dispatcher owns all of it, so `sms_admin` gets no privilege on `dispatch_jobs`. (c) G8-H1 (§6) runs with `DISPATCH_MAX_RATE` unset, so calibration C measures the dispatcher, with fair sharing on |
+| R7 | 9 | M360 documents a sender ID of at most 11 characters, provisioned on the M360 account ([integration note](../integrations/m360/integration-note.md)) | New sender ID **requests** are limited to 1 to 11 characters; existing sender IDs keep the current 1 to 32 rule until they are reviewed. Approval records that M360 has provisioned the sender ID (a required reference, as for TD-3). The remaining carrier rules stay in TD-9 |
+| R8 | 13 | Group 13 left the admin Finance pages to Group 8's exclusions (G13-10); G8-10 excludes billing management | No change: billing administration stays in `smsctl billing`. Group 8 adds no billing page |
+
+**Migration version.** The expand migration is timestamped after `20261210235000` (fair sending).

@@ -139,17 +139,19 @@ endpoints) and the RLS catalog guard. Each later group was approved separately:
   management (§21), portal UI (§22), security audit log and sign-in limits (§23), public API limits, quotas and usage
   metering (§24). Some of their work is also listed under Phases 6 and 9 (simulator, idempotent submission, rate
   limiting, audit log); those checkboxes are not updated here.
-- **Group 8 (authorized 2026-11-29, [decision log §25](../engineering/decision-log.md#25-phase-4-group-8--platform-administration-foundation-2026-11-29); not implemented):**
+- **Group 8 (authorized 2026-11-29, [decision log §25](../engineering/decision-log.md#25-phase-4-group-8--platform-administration-foundation-2026-11-29); design fully approved 2026-12-10; not implemented):**
   platform administration foundation: internal administrators with mandatory MFA, the Super Admin, Operations and Finance
   roles, admin sessions, `admin-portal`, tenant lifecycle, platform administration audit, sender ID and limit/quota
   administration, restricted platform security-event access; added on 2026-11-29: internal administrator management by
   Super Admins (G8-23) and the sender ID request and review lifecycle (G8-25). Design batches 1 (RBAC, deployment; G8-11 to G8-22) and 2
   (MFA, sessions, throttling, bootstrap and invitations; G8-26 to G8-49) approved, and the QR-code library `uqr@0.1.3`
   approved subject to source review (G8-50); batch 3 (platform audit, security events, cross-tenant boundaries, sender
-  ID lifecycle and sharing rule; G8-51 to G8-75, corrected by G8-76 to G8-79) approved; the Batch 3 closure of the remaining
-  technical decisions is accepted in architectural direction and pending final approval
-  ([closure specification](../architecture/platform-administration-batch3-closure.md)); batch 4 (frontend, DG-9) still open; implementation starts after the owner approves the remaining design decisions
-  ([platform administration design](../architecture/platform-administration-design.md)). Production admin functionality
+  ID lifecycle and sharing rule; G8-51 to G8-75, corrected by G8-76 to G8-79) approved; on 2026-12-10 the owner approved the Batch 3
+  closure ([closure specification](../architecture/platform-administration-batch3-closure.md)) with its review against Groups 9 to 14,
+  batch 4 (frontend, DG-9) and the implementation plan (G8-82 to G8-85,
+  [decision log §25.10](../engineering/decision-log.md#2510-batch-3-closure-batch-4-and-the-implementation-plan-2026-12-10)): five pull requests,
+  8.1 identity and audit, 8.2 admin portal shell, 8.3 organizations, limits and quotas, 8.4 security events, 8.5 sender
+  ID lifecycle, each merged before the next ([platform administration design](../architecture/platform-administration-design.md) §11). Production admin functionality
   stays disabled until the external immutable audit export is verified (G8-24). It addresses the admin parts of the
   criteria below (administrators and organizations); client user management by organization Owners is excluded (G8-10),
   so the client-user part of the first criterion stays open after Group 8.
