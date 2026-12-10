@@ -1,0 +1,1583 @@
+// Code generated from contracts/openapi/admin-api-v1.yaml by openapi-typescript. DO NOT EDIT.
+// Regenerate with: pnpm --filter @sms/admin-portal generate:api
+/* eslint-disable */
+export interface paths {
+    "/admin/v1/admin-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List administrators
+         * @description Every administrator record (invited, active and disabled), without secrets. Disabled records are kept; an email is never reused (TD-7).
+         */
+        get: operations["listAdminUsers"];
+        put?: never;
+        /**
+         * Invite an administrator
+         * @description Creates an invited administrator and returns its setup link (24 hours, single use), shown once. An
+         *     email already used by any administrator, whatever its status, receives `409 email-in-use` (emails are
+         *     never reused).
+         */
+        post: operations["inviteAdminUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admin-users/{admin_user_id}/credential-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset an administrator's credentials
+         * @description Removes the password, second factor and recovery codes, ends the sessions and returns a new setup link, shown once.
+         */
+        post: operations["resetAdminUserCredentials"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admin-users/{admin_user_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable an administrator
+         * @description Ends the administrator's sessions and setup links. Not on one's own account; the last active Super Admin cannot be disabled.
+         */
+        post: operations["disableAdminUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admin-users/{admin_user_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-enable an administrator
+         * @description Active again if the administrator had completed setup; otherwise invited (a credential reset then issues a setup link).
+         */
+        post: operations["enableAdminUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admin-users/{admin_user_id}/invitation-revocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke an invitation
+         * @description Disables an administrator who has not completed setup and revokes the setup links.
+         */
+        post: operations["revokeAdminUserInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admin-users/{admin_user_id}/mfa-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset an administrator's MFA
+         * @description Removes the second factor and recovery codes and ends the sessions; the administrator enrols again at the next sign-in.
+         */
+        post: operations["resetAdminUserMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admin-users/{admin_user_id}/role-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change an administrator's role
+         * @description Ends the administrator's sessions. Not on one's own account; the last active Super Admin cannot be demoted.
+         */
+        post: operations["changeAdminUserRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admin-users/{admin_user_id}/session-revocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End another administrator's sessions
+         * @description Revokes every session of the target administrator. Needs a fresh-MFA window and a reason (G8-37); recorded as `admin.sessions_revoke`.
+         */
+        post: operations["revokeAdminUserSessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change my password
+         * @description Needs the current password, fresh MFA and a reason. The administrator's other sessions are ended.
+         */
+        post: operations["changeOwnPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count my usable recovery codes
+         * @description The number of unused recovery codes; a warning is shown at two or fewer (DG-2.6). The codes themselves are never shown again.
+         */
+        get: operations["getRecoveryCodeStatus"];
+        put?: never;
+        /**
+         * Replace my recovery codes
+         * @description Ten new codes, shown once; every earlier code stops working.
+         */
+        post: operations["regenerateRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my sessions
+         * @description The caller's own unexpired, unrevoked sessions, newest first, with masked source addresses.
+         */
+        get: operations["listOwnSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End one of my sessions
+         * @description Revokes one of the caller's own sessions. Ending the current session this way is the same as signing out.
+         */
+        delete: operations["revokeOwnSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/platform-audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List platform administration audit records
+         * @description Newest first. The read is recorded before any record is returned, once per administrator and filter set
+         *     per five minutes; if it cannot be recorded the request fails (`500`). Source addresses are masked.
+         */
+        get: operations["listPlatformAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the current session
+         * @description The signed-in administrator, the session's stage, permissions, CSRF token and fresh-MFA window.
+         */
+        get: operations["getSession"];
+        put?: never;
+        /**
+         * Sign in with email and password
+         * @description A correct password of an active administrator starts a pre-MFA session and sets the cookie. Unknown
+         *     addresses, wrong passwords, invited and disabled accounts all receive the same `401`
+         *     (`invalid-credentials`).
+         */
+        post: operations["signIn"];
+        /**
+         * Sign out
+         * @description Ends the current session (pre-MFA or full) and clears the session cookie. Recorded as `admin.sign_out`.
+         */
+        delete: operations["signOut"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/session/mfa-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start TOTP enrolment (after an MFA reset)
+         * @description Generates a new pending TOTP secret, shown once. Only for an administrator without a confirmed factor.
+         */
+        post: operations["startMfaEnrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/session/mfa-enrolment/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm TOTP enrolment and complete the sign-in
+         * @description A valid code confirms the pending secret, issues ten new recovery codes (shown once) and completes the
+         *     sign-in with a new full session.
+         */
+        post: operations["confirmMfaEnrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/session/second-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete the sign-in with a TOTP code or a recovery code
+         * @description Exactly one of `totp_code` and `recovery_code`. Success discards the pre-MFA session and sets the
+         *     cookie of a new full session. A wrong, reused or malformed code receives `401 invalid-credentials`.
+         */
+        post: operations["completeSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/session/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the fresh-MFA window with a TOTP code
+         * @description Opens a 5-minute fresh-MFA window in this session. A recovery code is not accepted. A code already used
+         *     (for example at sign-in) is refused: wait for the next one.
+         */
+        post: operations["stepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/setup/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a setup link
+         * @description Sets the password, confirms the TOTP secret from `startSetup` with a valid code, activates the account
+         *     and returns ten recovery codes, shown once. No session is created: sign in afterwards.
+         */
+        post: operations["completeSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/setup/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a setup link
+         * @description Returns the account's email and role and a new TOTP secret to enrol (replacing any earlier pending
+         *     one). An unknown, used, revoked or expired link receives `404 setup-link-invalid`.
+         */
+        post: operations["startSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        /**
+         * @description The admin permission matrix (G8-12, amended by G8-82).
+         * @enum {string}
+         */
+        AdminPermission: "tenants:read" | "tenants:create" | "tenants:change_status" | "sender_ids:read" | "sender_ids:approve" | "sender_ids:authorize_sharing" | "rate_limits:read" | "rate_limits:manage" | "quotas:read" | "quotas:manage" | "security_events:read" | "security_events:reveal_source_ip" | "platform_audit:read" | "platform_audit:reveal_source_ip" | "admin_users:read" | "admin_users:manage";
+        /** @enum {string} */
+        AdminRole: "super_admin" | "operations" | "finance";
+        /** @enum {string} */
+        AdminStatus: "invited" | "active" | "disabled";
+        AdminUser: {
+            /** Format: date-time */
+            activated_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            disabled_at?: string;
+            email: string;
+            id: components["schemas"]["Id"];
+            /** Format: date-time */
+            last_sign_in_at?: string;
+            mfa_enrolled: boolean;
+            role: components["schemas"]["AdminRole"];
+            /**
+             * Format: date-time
+             * @description Expiry of a usable setup link of an invited administrator (never the link).
+             */
+            setup_link_expires_at?: string;
+            status: components["schemas"]["AdminStatus"];
+        };
+        AdminUserList: {
+            data: components["schemas"]["AdminUser"][];
+        };
+        /** @enum {string} */
+        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "platform_audit.list" | "admin.production_enabled";
+        AuditEvent: {
+            /** @description An `AuditAction`; later pull requests add values, so clients must accept unknown ones. */
+            action: string;
+            actor_admin_id?: components["schemas"]["Id"];
+            actor_email?: string;
+            actor_role?: components["schemas"]["AdminRole"];
+            /** @enum {string} */
+            actor_type: "admin" | "bootstrap" | "anonymous" | "system";
+            /** @description Closed, non-secret details (at most 4 KiB). */
+            details: {
+                [key: string]: unknown;
+            };
+            fresh_mfa: boolean;
+            id: components["schemas"]["Id"];
+            /** Format: date-time */
+            occurred_at: string;
+            outcome: components["schemas"]["AuditOutcome"];
+            reason?: string;
+            request_id?: string;
+            /** @description Masked (IPv4 /24, IPv6 /48). */
+            source_ip?: string;
+            target_id?: string;
+            target_tenant_id?: components["schemas"]["Id"];
+            target_type?: string;
+            user_agent?: string;
+        };
+        AuditEventList: {
+            data: components["schemas"]["AuditEvent"][];
+            next_cursor?: string;
+        };
+        /** @enum {string} */
+        AuditOutcome: "success" | "failure" | "denied" | "enforced";
+        ChangePasswordRequest: {
+            current_password: string;
+            new_password: string;
+            reason: components["schemas"]["Reason"];
+        };
+        CompleteSetupRequest: {
+            /** @description At least 12 characters and at most 128 bytes, as for client portal passwords (G8-39). */
+            password: string;
+            token: string;
+            totp_code: string;
+        };
+        EnrolmentResult: {
+            recovery_codes: string[];
+            session: components["schemas"]["Session"];
+        };
+        FieldError: {
+            code: string;
+            detail: string;
+            parameter?: string;
+            pointer?: string;
+        };
+        /**
+         * Format: uuid
+         * @description Opaque identifier.
+         */
+        Id: string;
+        Invitation: {
+            admin_user: components["schemas"]["AdminUser"];
+            setup_link: components["schemas"]["SetupLink"];
+        };
+        InviteRequest: {
+            email: string;
+            reason: components["schemas"]["Reason"];
+            role: components["schemas"]["AdminRole"];
+        };
+        OwnSession: {
+            /** Format: date-time */
+            created_at: string;
+            current: boolean;
+            /** Format: date-time */
+            expires_at: string;
+            id: components["schemas"]["Id"];
+            /** Format: date-time */
+            last_seen_at: string;
+            mfa_method?: string;
+            /** @description Masked (IPv4 /24, IPv6 /48). */
+            source_ip?: string;
+            user_agent?: string;
+        };
+        OwnSessionList: {
+            data: components["schemas"]["OwnSession"][];
+        };
+        /** @description RFC 9457 problem details; `detail` never contains internal error text. */
+        Problem: {
+            detail?: string;
+            errors?: components["schemas"]["FieldError"][];
+            request_id?: string;
+            status: number;
+            title: string;
+            /** Format: uri */
+            type: string;
+        };
+        /** @description The internal reason, 10–500 characters, no control characters (G8-15). */
+        Reason: string;
+        ReasonRequest: {
+            reason: components["schemas"]["Reason"];
+        };
+        RecoveryCodes: {
+            /** @description Ten single-use codes, shown once. */
+            recovery_codes: string[];
+        };
+        RecoveryCodeStatus: {
+            remaining: number;
+        };
+        RoleChangeRequest: {
+            reason: components["schemas"]["Reason"];
+            role: components["schemas"]["AdminRole"];
+        };
+        /** @description Exactly one of the two. */
+        SecondFactorRequest: {
+            recovery_code?: string;
+            totp_code?: string;
+        };
+        Session: {
+            admin_user_id: components["schemas"]["Id"];
+            csrf_token: string;
+            email: string;
+            /**
+             * @description The environment `cmd/admin` runs in (`APP_ENV`). The admin application shows it in its header
+             *     (DG-9.3); it is never taken from the application's build.
+             * @enum {string}
+             */
+            environment: "development" | "test" | "production";
+            /** Format: date-time */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description End of the fresh-MFA window, when open.
+             */
+            fresh_mfa_until?: string;
+            /** Format: date-time */
+            idle_expires_at: string;
+            mfa_enrolled: boolean;
+            /**
+             * @description How the sign-in was completed (full sessions).
+             * @enum {string}
+             */
+            mfa_method?: "totp" | "recovery_code";
+            /** @description The role's permissions (empty for a pre-MFA session). */
+            permissions: components["schemas"]["AdminPermission"][];
+            /** @description Usable recovery codes (full sessions); the application warns at 2 or fewer. */
+            recovery_codes_remaining?: number;
+            /** @description Production is restricted until two active, MFA-enrolled Super Admins exist (G8-49). */
+            restricted_mode: boolean;
+            role: components["schemas"]["AdminRole"];
+            /**
+             * @description `pre_mfa`: only the second factor or enrolment is possible.
+             * @enum {string}
+             */
+            stage: "pre_mfa" | "full";
+        };
+        SetupLink: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @description Shown once. The admin application builds `/setup#<token>`. */
+            token: string;
+        };
+        SetupStart: {
+            email: string;
+            enrolment: components["schemas"]["TotpEnrolment"];
+            /** Format: date-time */
+            expires_at: string;
+            role: components["schemas"]["AdminRole"];
+        };
+        SetupTokenRequest: {
+            token: string;
+        };
+        SignInRequest: {
+            email: string;
+            password: string;
+        };
+        StatusResult: {
+            status: components["schemas"]["AdminStatus"];
+        };
+        StepUpResult: {
+            /** Format: date-time */
+            fresh_mfa_until: string;
+        };
+        TotpCodeRequest: {
+            totp_code: string;
+        };
+        TotpEnrolment: {
+            /** @description The `otpauth://` URI, rendered as a QR code by the admin application. */
+            otpauth_uri: string;
+            /** @description Base32 secret for manual entry. Shown once; never stored by the browser. */
+            secret: string;
+        };
+    };
+    responses: {
+        /**
+         * @description Malformed or invalid (`malformed-request`, `validation-error` with field `errors`; a weak password,
+         *     an invalid email, role or reason are field errors).
+         */
+        BadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin` or `invalid-state`. */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Done. */
+        Done: {
+            headers: {
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /**
+         * @description Refused: `forbidden` (permission), `mfa-required` (pre-MFA session), `mfa-enrolment-required`,
+         *     `step-up-required`, `restricted-mode`, `csrf-token-invalid` or `origin-not-allowed`.
+         */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Unexpected error (`internal-error`). */
+        InternalError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The TOTP code is wrong or was already used (`invalid-code`). */
+        InvalidCode: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Wrong credentials or code (`invalid-credentials`), or no valid session (`unauthenticated`). */
+        InvalidCredentials: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description No such resource (`not-found`). */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The request body is too large (`payload-too-large`). */
+        PayloadTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The password could not be checked now (`service-busy`). */
+        ServiceBusy: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The setup link is unknown, used, revoked or expired (`setup-link-invalid`). */
+        SetupLinkInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Throttled (`too-many-attempts`); nothing was checked. */
+        TooManyAttempts: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description No valid session (`unauthenticated`). */
+        Unauthenticated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The body is not `application/json` (`unsupported-media-type`). */
+        UnsupportedMediaType: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+    };
+    parameters: {
+        AdminUserIdPath: components["schemas"]["Id"];
+        /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+        CsrfToken: string;
+        /** @description Optional correlation identifier, handled as in the public API. */
+        RequestId: string;
+    };
+    requestBodies: never;
+    headers: {
+        /** @description Seconds to wait before retrying. */
+        RetryAfter: number;
+        /** @description The session cookie `__Host-sms_admin_session` (`HttpOnly; Secure; SameSite=Strict; Path=/`). */
+        SessionCookie: string;
+        /** @description Request identifier for support and troubleshooting. */
+        XRequestID: string;
+    };
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    listAdminUsers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every administrator, by email. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    inviteAdminUser: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteRequest"];
+            };
+        };
+        responses: {
+            /** @description Invited. */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    resetAdminUserCredentials: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                admin_user_id: components["parameters"]["AdminUserIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The new setup link. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupLink"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    disableAdminUser: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                admin_user_id: components["parameters"]["AdminUserIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            204: components["responses"]["Done"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    enableAdminUser: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                admin_user_id: components["parameters"]["AdminUserIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Re-enabled. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    revokeAdminUserInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                admin_user_id: components["parameters"]["AdminUserIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            204: components["responses"]["Done"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    resetAdminUserMfa: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                admin_user_id: components["parameters"]["AdminUserIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            204: components["responses"]["Done"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    changeAdminUserRole: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                admin_user_id: components["parameters"]["AdminUserIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleChangeRequest"];
+            };
+        };
+        responses: {
+            204: components["responses"]["Done"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    revokeAdminUserSessions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                admin_user_id: components["parameters"]["AdminUserIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            204: components["responses"]["Done"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    changeOwnPassword: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description The password was changed. */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["InvalidCredentials"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    getRecoveryCodeStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number of usable codes. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodeStatus"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    regenerateRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The new codes. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listOwnSessions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The administrator's usable sessions. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnSessionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    revokeOwnSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                session_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session was ended. */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listPlatformAuditEvents: {
+        parameters: {
+            query?: {
+                action?: components["schemas"]["AuditAction"];
+                actor_admin_id?: components["schemas"]["Id"];
+                /** @description Records before this time. */
+                before?: string;
+                cursor?: string;
+                /** @description Records at or after this time. */
+                from?: string;
+                limit?: number;
+                outcome?: components["schemas"]["AuditOutcome"];
+                target_tenant_id?: components["schemas"]["Id"];
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of records. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current session. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    signIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Password accepted; a pre-MFA session was started. */
+            201: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["InvalidCredentials"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyAttempts"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    signOut: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. The response clears the cookie. */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    startMfaEnrolment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secret to add to an authenticator application. */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpEnrolment"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    confirmMfaEnrolment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Enrolled and signed in. */
+            200: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrolmentResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["InvalidCredentials"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyAttempts"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    completeSignIn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecondFactorRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["InvalidCredentials"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyAttempts"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    stepUp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description The window is open. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidCode"];
+            429: components["responses"]["TooManyAttempts"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    completeSetup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description The account is active. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["SetupLinkInvalid"];
+            422: components["responses"]["InvalidCode"];
+            429: components["responses"]["TooManyAttempts"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    startSetup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The account and the secret to enrol. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupStart"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["SetupLinkInvalid"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+}

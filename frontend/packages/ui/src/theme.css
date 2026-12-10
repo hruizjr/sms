@@ -79,6 +79,25 @@
   --radius-card: 0.5rem;
 }
 
+/*
+ * The admin application's values of the same semantic tokens (DG-9.3): a violet shell and accent, so
+ * that an administrator never mistakes the admin portal for the client portal. They apply under
+ * data-app="admin" on the root element (apps/admin-portal/index.html); components use the same class
+ * names in both applications. tokens.test.ts checks the same contrast pairs for these values.
+ */
+[data-app='admin'] {
+  --color-primary: #6d28d9;
+  --color-primary-hover: #5b21b6;
+  --color-primary-subtle: #f5f3ff;
+  --color-focus: #7c3aed;
+  --color-nav: #2e1065;
+  --color-nav-raised: #4c1d95;
+  --color-nav-foreground: #ddd6fe;
+  --color-nav-muted: #c4b5fd;
+  --color-nav-active-foreground: #ffffff;
+  --color-nav-focus: #fcd34d;
+}
+
 @layer base {
   html {
     background-color: var(--color-surface-muted);

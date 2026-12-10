@@ -1,8 +1,6 @@
-import { Badge, Button, type BadgeTone } from '@sms/ui';
+import { Link } from '@sms/ui/router';
+import { Badge, Button, type BadgeTone, Alert, Skeleton } from '@sms/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert } from '../../components/feedback/Alert';
-import { Skeleton } from '../../components/feedback/Skeleton';
-import { Link } from '../../lib/router';
 import type { WebhookDelivery, WebhookDeliveryList } from '../../lib/api/client';
 import { useSession } from '../auth/session';
 import { formatDateTime } from '../messages/status';

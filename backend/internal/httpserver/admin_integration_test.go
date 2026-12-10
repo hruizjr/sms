@@ -83,7 +83,8 @@ func newAdminHTTPFixture(t *testing.T) adminHTTPFixture {
 	readiness := &Readiness{}
 	readiness.SetReady(true)
 	router := NewAdminRouter(AdminRouterDeps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Metrics: observability.NewMetrics(), Readiness: readiness, Database: db, Admin: svc, Origin: testAdminOrigin})
+		Metrics: observability.NewMetrics(), Readiness: readiness, Database: db, Admin: svc, Origin: testAdminOrigin,
+		Environment: "test"})
 	return adminHTTPFixture{ctx: ctx, router: router, clock: clk,
 		bootstrap: open(dbroles.AdminBootstrap, "sms-admin-http-test-bootstrap", database.RequireBootstrapRole())}
 }
@@ -285,7 +286,7 @@ func TestIntegrationAdminHTTPLifecycle(t *testing.T) {
 	if err := json.Unmarshal(sa.mustDo(http.StatusOK, http.MethodGet, "/admin/v1/session", nil), &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.Stage != adminapi.PreMfa || s.Role != adminapi.SuperAdmin {
+	if s.Stage != adminapi.PreMfa || s.Role != adminapi.SuperAdmin || s.Environment != adminapi.Test {
 		t.Errorf("pre-MFA session = %+v", s)
 	}
 	// A pre-MFA session cannot use a full-session endpoint.

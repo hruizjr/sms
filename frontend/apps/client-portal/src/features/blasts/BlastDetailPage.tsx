@@ -1,11 +1,17 @@
-import { Button, Card, Icon } from '@sms/ui';
+import { Link } from '@sms/ui/router';
+import {
+  Button,
+  Card,
+  Icon,
+  CopyButton,
+  DescriptionItem,
+  DescriptionList,
+  Alert,
+  EmptyState,
+  Skeleton,
+  PageHeader,
+} from '@sms/ui';
 import { useCallback, useEffect, useId, useState } from 'react';
-import { CopyButton } from '../../components/actions/CopyButton';
-import { DescriptionItem, DescriptionList } from '../../components/data/DescriptionList';
-import { Alert } from '../../components/feedback/Alert';
-import { EmptyState } from '../../components/feedback/EmptyState';
-import { Skeleton } from '../../components/feedback/Skeleton';
-import { PageHeader } from '../../components/layout/PageHeader';
 import {
   ApiError,
   NetworkError,
@@ -14,7 +20,6 @@ import {
   type BlastRecipient,
   type MessageStatus,
 } from '../../lib/api/client';
-import { Link } from '../../lib/router';
 import { useSession } from '../auth/session';
 import { StatusBadge } from '../messages/StatusBadge';
 import { STATUS_INFO, encodingLabel, formatDateTime } from '../messages/status';

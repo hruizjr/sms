@@ -632,7 +632,7 @@ production; the attestation is never configurable at runtime (closure §7, which
 | Command | Database role | What it does |
 | ------- | ------------- | ------------ |
 | `admin` / `admin serve` | `sms_admin` | Serves the admin API until SIGINT or SIGTERM; removes idle throttle rows every 5 minutes and refreshes the gauges every minute |
-| `admin bootstrap --email EMAIL [--operator NAME] [--reference REF]` | `sms_admin_bootstrap` | Creates the first Super Admin (invited) and prints its single-use setup link (24 hours) on standard output, never in a log. Refused once any administrator exists; two concurrent runs give one success (G8-48). `--operator` and `--reference` are stored as declared, unverified values (G8-43); both are required in production. With `ADMIN_ORIGIN` set the link is printed as `ADMIN_ORIGIN/setup#token=…` (the token stays in the URL fragment, never sent to a server) |
+| `admin bootstrap --email EMAIL [--operator NAME] [--reference REF]` | `sms_admin_bootstrap` | Creates the first Super Admin (invited) and prints its single-use setup link (24 hours) on standard output, never in a log. Refused once any administrator exists; two concurrent runs give one success (G8-48). `--operator` and `--reference` are stored as declared, unverified values (G8-43); both are required in production. With `ADMIN_ORIGIN` set the link is printed as `ADMIN_ORIGIN/setup#…` (the format the admin application reads, `/setup#<token>`) (the token stays in the URL fragment, never sent to a server) |
 | `admin mfa-rekey` | `sms_admin` | Re-encrypts every TOTP secret stored under an older key version with the current key (TD-8); run it after a rotation, then remove the old key |
 
 Each command checks its role on every connection and refuses any other role by name (for example `admin` as `sms_app`,
@@ -680,7 +680,9 @@ or the bootstrap with the runtime `sms_admin` credentials).
 `sms_admin_audit_write_failures_total`, `sms_admin_restricted_mode` and the throttle cleanup metrics
 `sms_admin_signin_cleanup_*`. Alerts: [security baseline §9.1](../docs/security/security-baseline.md#91-operational-monitoring-of-the-security-controls).
 
-**Not in pull request 8.1:** the admin portal (8.2), tenant lifecycle (8.3), sender IDs and the reviewer role (8.4),
+**Pull request 8.2** adds the admin portal (`frontend/apps/admin-portal`, [frontend README](../frontend/README.md)) and one additive contract field: every `Session` reports the `environment` (`development`, `test` or `production`, from `APP_ENV`) so that the portal's header shows it (DG-9.3); `cmd/admin` refuses to build its router without a valid environment. The bootstrap's setup link is printed as `ADMIN_ORIGIN/setup#<token>`, the form the contract and the portal use (8.1 printed `#token=<token>`, which the portal does not read).
+
+**Not in pull requests 8.1 and 8.2:** tenant lifecycle (8.3), sender IDs and the reviewer role (8.4),
 rate-limit and quota administration and security events (8.5); the audit exporter, its store and the continuous head
 check (S-8, outside Group 8); the production warning while `sms_admin_bootstrap` can still log in (recommended in
 DG-8.3; production cannot start yet).

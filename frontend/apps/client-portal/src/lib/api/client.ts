@@ -1,3 +1,4 @@
+import { createRequester, type Transport } from '@sms/ui/http';
 import type { components } from './schema.gen';
 
 /*
@@ -62,42 +63,7 @@ export type WebhookDeliveryList = Schemas['WebhookDeliveryList'];
 export type Problem = Schemas['Problem'];
 export type FieldError = Schemas['FieldError'];
 
-/** Sends one HTTP request; the browser's fetch in production, a fake in tests. */
-export type Transport = (url: string, init: RequestInit) => Promise<Response>;
-
-/** The browser transport: same-origin fetch that never caches. */
-export const browserTransport: Transport = (url, init) =>
-  fetch(url, { ...init, credentials: 'same-origin', cache: 'no-store' });
-
-/** The server answered with an error (RFC 9457 problem details when available). */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly problem: Problem | undefined;
-  /** Seconds to wait before retrying, from a valid Retry-After header (429, 409, 503). */
-  readonly retryAfterSeconds: number | undefined;
-
-  constructor(status: number, problem: Problem | undefined, retryAfterSeconds?: number) {
-    super(problem?.detail ?? problem?.title ?? `Request failed with status ${String(status)}`);
-    this.name = 'ApiError';
-    this.status = status;
-    this.problem = problem;
-    this.retryAfterSeconds = retryAfterSeconds;
-  }
-
-  /** The problem type's name, for example "invalid-credentials" ("" if unknown). */
-  get problemType(): string {
-    const type = this.problem?.type ?? '';
-    return type.slice(type.lastIndexOf('/') + 1);
-  }
-}
-
-/** The request did not get an answer (offline, server down, connection reset). */
-export class NetworkError extends Error {
-  constructor() {
-    super('The server could not be reached.');
-    this.name = 'NetworkError';
-  }
-}
+export { ApiError, browserTransport, NetworkError, type Transport } from '@sms/ui/http';
 
 export type ApiClient = {
   getSession(): Promise<Session>;
@@ -200,48 +166,14 @@ export function createApiClient({
   onUnauthenticated,
 }: ApiClientOptions): ApiClient {
   // Returns the parsed JSON body (typed by the caller from the generated schema) and the response.
-  async function request(
+  const send = createRequester({ transport, basePath: BASE, csrfToken, onUnauthenticated });
+  function request(
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     options: { body?: unknown; headers?: Record<string, string>; signIn?: boolean } = {},
   ): Promise<{ data: unknown; response: Response }> {
-    const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
-    if (options.body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-    }
-    const token = csrfToken();
-    if (method !== 'GET' && !options.signIn && token !== undefined) {
-      headers['X-CSRF-Token'] = token;
-    }
-    let response: Response;
-    try {
-      response = await transport(BASE + path, {
-        method,
-        headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      });
-    } catch {
-      throw new NetworkError();
-    }
-    let data: unknown = undefined;
-    if (response.status !== 204) {
-      try {
-        data = await response.json();
-      } catch {
-        data = undefined;
-      }
-    }
-    if (!response.ok) {
-      if (response.status === 401 && !options.signIn) {
-        onUnauthenticated?.();
-      }
-      throw new ApiError(
-        response.status,
-        isProblem(data) ? data : undefined,
-        retryAfter(response.headers.get('Retry-After')),
-      );
-    }
-    return { data, response };
+    const { signIn, ...rest } = options;
+    return send(method, path, { ...rest, anonymous: signIn === true });
   }
 
   return {
@@ -404,19 +336,4 @@ export function createApiClient({
       ).data as WebhookDeliveryList;
     },
   };
-}
-
-/** Retry-After as whole seconds (the API sends delay-seconds only); undefined if absent or invalid. */
-function retryAfter(value: string | null): number | undefined {
-  if (value === null || !/^\d{1,9}$/.test(value.trim())) return undefined;
-  return Number(value.trim());
-}
-
-function isProblem(value: unknown): value is Problem {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { type?: unknown }).type === 'string' &&
-    typeof (value as { status?: unknown }).status === 'number'
-  );
 }

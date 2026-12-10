@@ -13,9 +13,23 @@ function colourTokens(css: string): Map<string, string> {
   return tokens;
 }
 
-const tokens = colourTokens(themeCss);
+// The base tokens (the @theme block) and the admin application's values (DG-9.3), which redefine some
+// of the same names under [data-app='admin'].
+function block(css: string, start: RegExp): string {
+  const match = start.exec(css);
+  if (match === null) throw new Error(`theme.css has no block matching ${String(start)}`);
+  const from = match.index + match[0].length;
+  return css.slice(from, css.indexOf('}', from));
+}
 
-function token(name: string): string {
+const baseTokens = colourTokens(block(themeCss, /@theme\s*\{/));
+const adminOverrides = colourTokens(block(themeCss, /\[data-app='admin'\]\s*\{/));
+const themes: [name: string, tokens: Map<string, string>][] = [
+  ['client portal', baseTokens],
+  ['admin portal', new Map([...baseTokens, ...adminOverrides])],
+];
+
+function token(tokens: Map<string, string>, name: string): string {
   const value = tokens.get(name);
   if (value === undefined) {
     throw new Error(`colour token --color-${name} is not defined in theme.css`);
@@ -86,18 +100,44 @@ describe('design tokens', () => {
   });
 
   it('define every colour as #rrggbb', () => {
-    expect(tokens.size).toBeGreaterThan(0);
-    for (const [name, value] of tokens) {
+    expect(baseTokens.size).toBeGreaterThan(0);
+    for (const [name, value] of [...baseTokens, ...adminOverrides]) {
       expect(value, `--color-${name}`).toMatch(/^#[0-9a-f]{6}$/i);
     }
   });
 
-  it.each(textPairs)('text %s on %s meets 4.5:1', (foreground, background) => {
-    expect(contrastRatio(token(foreground), token(background))).toBeGreaterThanOrEqual(4.5);
+  it('give the admin application its own shell, accent and focus colours, and nothing else', () => {
+    expect([...adminOverrides.keys()].sort()).toEqual(
+      [
+        'focus',
+        'nav',
+        'nav-active-foreground',
+        'nav-focus',
+        'nav-foreground',
+        'nav-muted',
+        'nav-raised',
+        'primary',
+        'primary-hover',
+        'primary-subtle',
+      ].sort(),
+    );
+    for (const name of ['nav', 'primary', 'focus']) {
+      expect(adminOverrides.get(name), name).not.toBe(baseTokens.get(name));
+    }
   });
 
-  it.each(nonTextPairs)('non-text %s on %s meets 3:1', (foreground, background) => {
-    expect(contrastRatio(token(foreground), token(background))).toBeGreaterThanOrEqual(3);
+  describe.each(themes)('%s', (_, tokens) => {
+    it.each(textPairs)('text %s on %s meets 4.5:1', (foreground, background) => {
+      expect(
+        contrastRatio(token(tokens, foreground), token(tokens, background)),
+      ).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(nonTextPairs)('non-text %s on %s meets 3:1', (foreground, background) => {
+      expect(
+        contrastRatio(token(tokens, foreground), token(tokens, background)),
+      ).toBeGreaterThanOrEqual(3);
+    });
   });
 
   it('draws the keyboard focus indicator with the focus token, offset onto the background', () => {

@@ -1,6 +1,4 @@
-import { Badge, Button, Dialog } from '@sms/ui';
-import { CopyButton } from '../../components/actions/CopyButton';
-import { DescriptionItem, DescriptionList } from '../../components/data/DescriptionList';
+import { Badge, Button, Dialog, CopyButton, DescriptionItem, DescriptionList } from '@sms/ui';
 import type { AuditEvent } from '../../lib/api/client';
 import { formatPesos } from '../../lib/money';
 import { formatDateTime } from '../messages/status';

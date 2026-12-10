@@ -1,4 +1,4 @@
-import { Icon, type IconName } from '@sms/ui';
+import { Icon, type IconName } from '../Icon';
 import { useId, type ReactNode } from 'react';
 
 /** A named region explaining why a list is empty, with an optional next step. */

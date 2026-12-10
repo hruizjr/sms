@@ -76,6 +76,9 @@ type AdminRouterDeps struct {
 	// Origin is the admin application's origin (scheme://host[:port]); every state-changing request
 	// must carry exactly this Origin header (G8-35). Required.
 	Origin string
+	// Environment is APP_ENV (development, test or production), returned with the session so that the
+	// admin application can show it (DG-9.3). Required.
+	Environment string
 }
 
 // Session stages of an operation (x-session-stage in the contract; "full" when absent).
@@ -128,8 +131,9 @@ var adminPublicRoutes = []string{"/admin/v1/session", "/admin/v1/setup/start", "
 // NewAdminRouter returns the admin process's HTTP handler: the health endpoints and /admin/v1 only. It
 // never serves /v1 or /portal/v1, and the client router never serves /admin (G8-18).
 func NewAdminRouter(deps AdminRouterDeps) http.Handler {
-	if deps.Database == nil || deps.Admin == nil || deps.Origin == "" {
-		panic("httpserver: AdminRouterDeps.Database, Admin and Origin are required") // programmer error at startup
+	if deps.Database == nil || deps.Admin == nil || deps.Origin == "" ||
+		!adminapi.SessionEnvironment(deps.Environment).Valid() {
+		panic("httpserver: AdminRouterDeps.Database, Admin, Origin and a valid Environment are required") // programmer error at startup
 	}
 	timeout := deps.ReadinessTimeout
 	if timeout <= 0 {
@@ -152,7 +156,8 @@ func NewAdminRouter(deps AdminRouterDeps) http.Handler {
 	r.Method(http.MethodGet, "/readyz", &readinessCheck{
 		readiness: deps.Readiness, database: deps.Database, timeout: timeout, logger: deps.Logger,
 	})
-	api := &adminAPI{svc: deps.Admin, origin: deps.Origin, logger: deps.Logger}
+	api := &adminAPI{svc: deps.Admin, origin: deps.Origin, environment: adminapi.SessionEnvironment(deps.Environment),
+		logger: deps.Logger}
 	r.Group(func(r chi.Router) {
 		r.Use(api.guard)
 		adminapi.HandlerWithOptions(api, adminapi.ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: adminParameterErrorHandler})
@@ -161,9 +166,10 @@ func NewAdminRouter(deps AdminRouterDeps) http.Handler {
 }
 
 type adminAPI struct {
-	svc    AdminService
-	origin string
-	logger *slog.Logger
+	svc         AdminService
+	origin      string
+	environment adminapi.SessionEnvironment
+	logger      *slog.Logger
 }
 
 var _ adminapi.ServerInterface = (*adminAPI)(nil)
@@ -458,7 +464,7 @@ func adminParameterErrorHandler(w http.ResponseWriter, r *http.Request, err erro
 func (a *adminAPI) toSession(ctx context.Context, p admin.Principal) (adminapi.Session, error) {
 	s := adminapi.Session{AdminUserId: adminapi.Id(p.AdminID), Email: p.Email, Role: adminapi.AdminRole(p.Role),
 		Stage: adminapi.Full, MfaEnrolled: p.MFAEnrolled, Permissions: []adminapi.AdminPermission{},
-		CsrfToken: p.CSRFToken, ExpiresAt: p.ExpiresAt, IdleExpiresAt: p.IdleExpiresAt}
+		CsrfToken: p.CSRFToken, ExpiresAt: p.ExpiresAt, IdleExpiresAt: p.IdleExpiresAt, Environment: a.environment}
 	restricted, err := a.svc.RestrictedNow(ctx)
 	if err != nil {
 		return s, err

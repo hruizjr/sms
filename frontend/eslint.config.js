@@ -6,7 +6,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 const NO_NETWORK =
-  'Network calls go only through the typed portal API client in apps/client-portal/src/lib/api/ (owner decision G3-6, Phase 4 Group 3).';
+  'Network calls go only through the typed API clients (src/lib/api/ of each application) and their shared HTTP layer @sms/ui/http (owner decisions G3-6 and G8-84).';
 const NO_PERSISTENCE =
   'No browser persistence: session state lives in server-managed HttpOnly cookies (AGENTS.md §8.10).';
 
@@ -62,10 +62,11 @@ export default defineConfig([
     },
   },
   {
-    // The one place that may call fetch: the typed client of the session-authenticated portal API
-    // (AGENTS.md §8.5). XMLHttpRequest, WebSocket, EventSource, sendBeacon and browser persistence stay
-    // forbidden here too. Its tests inject a fake transport; the test network guard blocks real calls.
-    files: ['apps/client-portal/src/lib/api/client.ts'],
+    // The one place that may call fetch: the HTTP layer shared by the typed API clients of the
+    // applications (AGENTS.md §8.5; G3-6, DG-9.2). XMLHttpRequest, WebSocket, EventSource, sendBeacon and
+    // browser persistence stay forbidden here too. Tests inject a fake transport; the test network guard
+    // blocks real calls.
+    files: ['packages/ui/src/http/http.ts'],
     rules: {
       'no-restricted-globals': [
         'error',

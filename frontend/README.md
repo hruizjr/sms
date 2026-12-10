@@ -58,8 +58,30 @@ in memory only), enable or disable, edit description, replace secret (password; 
 delete after confirmation, and each endpoint's delivery log (event, message link, state, attempts, last error, next
 attempt), 25 at a time. The audit log shows endpoint changes with the host only.
 
-Not here yet, each needing separate owner approval: an admin portal; billing or cost display; user or sender ID
-management; router, data-fetching, form or headless UI libraries.
+Phase 4 Group 8, pull request 8.2 ([decision log §25.10](../docs/engineering/decision-log.md#2510-batch-3-closure-batch-4-and-the-implementation-plan-2026-12-10), G8-85; design DG-9 in the
+[platform administration design](../docs/architecture/platform-administration-design.md)) adds the **admin portal**
+(`apps/admin-portal`) for internal administrators, against `cmd/admin`'s `/admin/v1`
+([`contracts/openapi/admin-api-v1.yaml`](../contracts/openapi/admin-api-v1.yaml)), and moves the client portal's generic
+code into `@sms/ui` so that both applications share it (DG-9.2):
+
+- **Sign-in** with email and password, then an authenticator (TOTP) code or one recovery code; a new authenticator's
+  enrolment when a Super Admin reset it (key shown once, with a QR code; ten recovery codes shown once);
+- **Account setup** through a setup link (`/setup#<token>`; the token is read from the URL fragment and removed from
+  the address at once): password, authenticator key with QR code, ten recovery codes shown once;
+- **Your account** (every role): profile, recovery codes left and their replacement, password change, own sessions
+  with sign-out of any other session;
+- **Administrators** (Super Admins only, `admin_users:read` and `admin_users:manage`): the list, invitation (setup link
+  shown once), role change, credential reset (new setup link shown once), authenticator reset, sign-out everywhere,
+  invitation revocation, disable and enable; nobody acts on their own row;
+- every sensitive action asks for an internal **reason** (10 to 500 characters) and, when the server answers
+  `403 step-up-required`, for a **current authenticator code** (fresh MFA), then sends the action once more;
+- the header shows "Platform administration" and the **environment** reported by the server (a production session
+  is never mistaken for a test one); violet admin tokens (`data-app="admin"`) set it apart from the client portal;
+  restricted mode (production with fewer than two Super Admins) and a low recovery-code count are shown on every page.
+
+Tenants, sender IDs, rate limits and quotas, security events and the platform audit page follow in pull requests 8.3 to
+8.5. Not here yet, each needing separate owner approval: billing administration; router, data-fetching, form or
+headless UI libraries.
 
 ## Structure
 
@@ -73,7 +95,10 @@ frontend/
 ├── .prettierrc.json        Prettier, with Tailwind class sorting
 ├── tsconfig.base.json      Shared strict compiler options
 ├── apps/
-│   └── client-portal/      The client portal (admin-portal added later, ADR-0013)
+│   ├── admin-portal/       The admin portal (Group 8, DG-9): same layout as the client portal; port 5174
+│   │   └── src/features/   auth (sign-in, second factor, enrolment), setup, account, administrators,
+│   │                       mfa (QR code, key, code field, recovery codes), step-up (reason dialog, fresh MFA)
+│   └── client-portal/      The client portal
 │       ├── index.html
 │       ├── vite.config.ts  Vite, React, Tailwind, Vitest; production Content Security Policy; dev proxy
 │       ├── config/         Build configuration code (Content Security Policy, development proxy) and its tests
@@ -81,8 +106,7 @@ frontend/
 │       └── src/
 │           ├── main.tsx
 │           ├── app/                App (routes), error boundary
-│           ├── components/         App shell (sidebar, menu panel), page header (breadcrumbs), alerts, empty states,
-│           │                       skeletons, form fields, description list, copy button
+│           ├── components/         App shell (sidebar, menu panel) and brand mark
 │           ├── features/auth/      Session context (sign-in, sign-out, central 401 handling), sign-in page
 │           ├── features/messages/  Messages list, message details, compose, status presentation
 │           ├── features/api-keys/  API keys page, create and revoke dialogs, one-time key display (owners)
@@ -91,14 +115,18 @@ frontend/
 │           ├── features/opt-outs/  The organization's opt-out list: search, add (paste or file), remove (owners)
 │           ├── features/webhooks/  Status callback endpoints, one-time secret display, delivery log (owners)
 │           ├── lib/api/            The typed portal API client; schema.gen.ts GENERATED from the contract
-│           ├── lib/router.tsx      Minimal History-API router (no router library, G3-6)
 │           ├── styles/index.css    Tailwind entry point; imports the shared theme
 │           └── test/               Test setup (network guard), fake API transport, render helper
 └── packages/
     └── ui/                 @sms/ui: shared design tokens and primitives (owner decision F8)
         └── src/
-            ├── theme.css   Design tokens (Tailwind @theme); default colour palette switched off
+            ├── theme.css   Design tokens (Tailwind @theme); default colour palette switched off; admin tokens
             ├── Badge, Button, Card, Dialog, Icon (+ tests)
+            ├── feedback/, form/, data/, actions/, layout/, navigation/
+            │               Alert, EmptyState, Skeleton, form fields, DescriptionList, CopyButton, PageHeader,
+            │               SkipLink, ButtonLink (moved from the client portal in Group 8, DG-9.2)
+            ├── router/     @sms/ui/router: minimal History-API router (no router library, G3-6)
+            ├── http/       @sms/ui/http: the one fetch wrapper (CSRF header, RFC 9457 problems, central 401)
             ├── tokens.test.ts      WCAG AA contrast checks for the tokens
             └── testing/            Test support: contrast, network guard, styling rules
 ```
@@ -106,10 +134,13 @@ frontend/
 Shared tokens and primitives live in `packages/ui`. Components that only one application uses stay in that
 application (`src/components/`). `@sms/ui` is consumed as TypeScript source; it has no build step.
 
-**API types are generated** from [`contracts/openapi/portal-api-v1.yaml`](../contracts/openapi/portal-api-v1.yaml)
-with `openapi-typescript` (types only) into `apps/client-portal/src/lib/api/schema.gen.ts` (never edit it). After a
-contract change run `pnpm --filter @sms/client-portal generate:api`; `pnpm check:api` (and CI) fails if the
-committed file is stale. The browser never uses the public `/v1` API or API keys.
+**API types are generated** with `openapi-typescript` (types only), never edited by hand:
+[`contracts/openapi/portal-api-v1.yaml`](../contracts/openapi/portal-api-v1.yaml) into
+`apps/client-portal/src/lib/api/schema.gen.ts`, and [`contracts/openapi/admin-api-v1.yaml`](../contracts/openapi/admin-api-v1.yaml)
+into `apps/admin-portal/src/lib/api/schema.gen.ts`. After a contract change run
+`pnpm --filter @sms/client-portal generate:api` or `pnpm --filter @sms/admin-portal generate:api`; `pnpm check:api` (and
+CI) fails if a committed file is stale. The browser never uses the public `/v1` API or API keys, and each application
+calls only its own API.
 
 ## Prerequisites
 
@@ -124,14 +155,16 @@ Run from `frontend/`:
 | ----------------------------------- | --------------------------------------------------------------------------------------- |
 | `pnpm install --frozen-lockfile`    | Install exactly what the lockfile records (what CI does)                                |
 | `pnpm dev`                          | Development server for the client portal at http://localhost:5173                       |
-| `pnpm build`                        | Production build into `apps/client-portal/dist/`, then build verification               |
-| `pnpm preview`                      | Serve the production build at http://localhost:4173                                     |
+| `pnpm dev:admin`                    | Development server for the admin portal at http://127.0.0.1:5174                        |
+| `pnpm build`                        | Production builds into `apps/*/dist/`, then build verification of each                  |
+| `pnpm preview`                      | Serve the client portal's production build at http://localhost:4173                     |
+| `pnpm preview:admin`                | Serve the admin portal's production build at http://127.0.0.1:4174                      |
 | `pnpm test`                         | Unit and component tests (Vitest, jsdom, Testing Library) in every package              |
 | `pnpm typecheck`                    | TypeScript type check of every package                                                  |
 | `pnpm lint`                         | ESLint, failing on any warning                                                          |
 | `pnpm format` / `pnpm format:check` | Format with Prettier / check formatting                                                 |
 | `pnpm audit`                        | Dependency vulnerability audit; fails on moderate or higher                             |
-| `pnpm check:api`                    | Fails if the generated portal API types differ from the contract                        |
+| `pnpm check:api`                    | Fails if either application's generated API types differ from its contract              |
 | `pnpm check`                        | API types, formatting, lint, type check, tests, build: everything CI runs but the audit |
 
 The commands work the same on Linux, macOS and Windows. CI runs them on Linux; Windows compatibility is
@@ -171,6 +204,8 @@ validated by the owner's local Windows testing (owner decision, 2026-11-27).
   background.
 - Light theme only. The colours and the "Client Portal" label are neutral placeholders until branding is
   decided. Fonts are the operating system's own.
+- The admin portal sets `data-app="admin"` on `<html>`, which replaces the primary, focus and navigation tokens with
+  violet ones (`theme.css`; the same contrast checks run for both sets), so the two applications are never confused.
 - Responsive layout is mobile-first and checked at 360, 768 and 1280 px.
 
 ## Frontend security rules
@@ -180,7 +215,8 @@ The session is an `HttpOnly` cookie managed by the server; the CSRF token is kep
 `X-CSRF-Token` on every state-changing request. Three layers enforce the rules:
 
 1. **ESLint** rejects:
-   - `fetch` everywhere except `apps/client-portal/src/lib/api/client.ts` (owner decision G3-6);
+   - `fetch` everywhere except `packages/ui/src/http/http.ts`, the one wrapper both applications' typed clients use
+     (owner decision G3-6; DG-9.2);
    - `XMLHttpRequest`, `WebSocket`, `EventSource` and `navigator.sendBeacon`;
    - `localStorage`, `sessionStorage`, `indexedDB`, `caches`, `navigator.serviceWorker` and `document.cookie`;
    - `dangerouslySetInnerHTML`.
@@ -188,7 +224,8 @@ The session is an `HttpOnly` cookie managed by the server; the CSRF token is kep
    network fails (`@sms/ui/testing`, `installNetworkGuard`). Pages are tested through an injected fake
    transport (`src/test/fake-api.ts`).
 3. **The production build** contains a Content Security Policy in a `<meta>` element:
-   - `connect-src 'self'` lets the page call only its own origin (the portal API); every other host is refused;
+   - `connect-src 'self'` lets the page call only its own origin (the portal API, or the admin API for the admin
+     portal); every other host is refused;
    - only same-origin scripts and styles are allowed, with nothing inline.
 
    `scripts/verify-build.mjs` fails the build if the policy is missing or misplaced, if `index.html` has
@@ -234,11 +271,53 @@ The "Local stack check" CI job starts the stack and `pnpm dev`, then checks:
 - `/readyz` and `/healthz` answer through the proxy;
 - `/v1/messages` is not proxied.
 
+## Running the admin portal with the local admin API
+
+Start `cmd/admin` with the `admin` profile and create the first Super Admin with the bootstrap tool
+([`infra/local/README.md`](../infra/local/README.md), "Platform administration"); it prints a setup link
+`http://127.0.0.1:5174/setup#<token>` once. Then run `pnpm dev:admin` here and open that link.
+
+- **The address is http://127.0.0.1:5174**, the default `ADMIN_ORIGIN`: `cmd/admin` accepts state-changing requests only
+  from that exact origin, so the development server listens on 127.0.0.1 (not "localhost", which may resolve to `::1`).
+  The `__Host-` session cookie is `Secure`; Chromium accepts it over plain HTTP on 127.0.0.1 and localhost.
+- **The proxy** forwards `/healthz`, `/readyz` and `/admin/v1/` to `cmd/admin` at `http://127.0.0.1:8081`
+  (`apps/admin-portal/config/dev-proxy.ts`). The API key ends with a slash: Vite matches keys as path prefixes, and
+  "/admin" would also send the application's own `/administrators` page to `cmd/admin` on a full page load.
+- **Nothing else is proxied:** neither the client portal API nor the public API; `cmd/admin` serves neither.
+- Sensitive values (setup links, TOTP keys, recovery codes) are shown once, marked `data-sensitive`, and leave the page
+  when their panel or dialog closes; the tests check that none remains in the DOM.
+
+## uqr source review
+
+The admin portal draws QR codes with **`uqr@0.1.3`** (approved by the owner subject to a source review, G8-50; MIT
+licence; no dependencies; no install scripts). It is pinned exactly in the catalog. Only `encode()` is used: the
+module returns a matrix of booleans, and `src/features/mfa/QrCode.tsx` turns each row's dark runs into one SVG path of
+numbers (`M x y h n v1 h-n z`). The encoded value never enters the markup, nothing is inserted as HTML, and the Content
+Security Policy is unchanged. A test feeds hostile text (`<script>`, `onerror`) and checks the SVG contains only `rect`
+and `path` elements.
+
+Review recorded for pull request 8.2 (2026-12-10):
+
+- **Integrity:** the registry tarball's `sha512` (also recorded in `pnpm-lock.yaml`) and `sha1` match the registry
+  metadata. The package holds `dist/index.{mjs,cjs,d.ts,d.mts,d.cts}`, `README.md`, `LICENSE` and `package.json`.
+- **Published code:** `dist/index.mjs` was read in full. It is a pure QR encoder (a port of Project Nayuki's QR Code
+  generator): no network, file system, `eval`, `Function`, dynamic import, globals or DOM access. Its `renderSVG` and
+  other renderers build strings; they are not used.
+- **Source match:** the source of tag `v0.1.3` of `github.com/unjs/uqr` (commit `23ac4e3`, 2026-04-03) was compiled
+  (types stripped) and compared with `dist/index.mjs`. The only differences are build artefacts: enum lowering, field
+  order, removed assertions, tree-shaken unused helpers, renamed locals and literal forms. The published
+  `package.json` differs from the tag's only by fields stripped at publication (`packageManager`, `prepublishOnly`).
+- **Changes since 0.1.2:** comments, regular expressions and style; no behavioural or security-relevant change.
+- **Age:** published 2026-04-03, well past the 7-day minimum release age; the lockfile resolved only this one new
+  package.
+
 ## Routing
 
-No router library (owner decision G3-6): `src/lib/router.tsx` (about 50 lines on the History API) provides the
-current path, navigation and links. Routes: `/messages` (also `/`), `/messages/new`, `/messages/{id}`; without a
-session every path shows the sign-in page. Hosting must serve `index.html` for every client-side path (Vite's
+No router library (owner decision G3-6): `@sms/ui/router` (about 50 lines on the History API) provides the
+current path, navigation and links to both applications. Client portal routes: `/messages` (also `/`),
+`/messages/new`, `/messages/{id}` and the other pages in its navigation. Admin portal routes: `/setup` (no session),
+`/administrators`, `/account`, and `/` (the first page the administrator may use). Without a session every other path
+shows the sign-in page. Hosting must serve `index.html` for every client-side path (Vite's
 development server already does).
 
 Follow [`AGENTS.md`](../AGENTS.md) §8 (Frontend standards).

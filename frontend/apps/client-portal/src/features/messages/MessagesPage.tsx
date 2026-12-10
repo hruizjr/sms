@@ -1,12 +1,7 @@
-import { Button, Card, Icon } from '@sms/ui';
+import { Link } from '@sms/ui/router';
+import { Button, Card, Icon, EmptyState, Alert, Skeleton, PageHeader, ButtonLink } from '@sms/ui';
 import { useCallback, useEffect, useId, useState } from 'react';
-import { EmptyState } from '../../components/feedback/EmptyState';
-import { Alert } from '../../components/feedback/Alert';
-import { Skeleton } from '../../components/feedback/Skeleton';
-import { PageHeader } from '../../components/layout/PageHeader';
-import { ButtonLink } from '../../components/navigation/ButtonLink';
 import { NetworkError, type Message, type MessageStatus } from '../../lib/api/client';
-import { Link } from '../../lib/router';
 import { hasPermission, useSession, useSignedInSession } from '../auth/session';
 import { StatusBadge } from './StatusBadge';
 import { STATUS_INFO, formatDateTime } from './status';

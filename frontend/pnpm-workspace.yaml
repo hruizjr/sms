@@ -50,5 +50,8 @@ catalog:
   tailwindcss: 4.3.5
   typescript: 6.0.3
   typescript-eslint: 8.73.0
+  # QR-code rendering for admin MFA enrolment (G8-50): exactly 0.1.3, after the source review recorded in
+  # Group 8 pull request 8.2 (frontend/README.md, "uqr source review"). Another version needs a new approval.
+  uqr: 0.1.3
   vite: 8.3.8
   vitest: 5.1.1

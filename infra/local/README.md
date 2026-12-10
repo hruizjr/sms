@@ -538,8 +538,8 @@ back to the in-process simulator.
 
 `admin` is the platform administration API (`cmd/admin`, [decision log §25](../../docs/engineering/decision-log.md#25-phase-4-group-8--platform-administration-foundation-2026-11-29)):
 a separate process that connects as `sms_admin` and listens on `127.0.0.1:${ADMIN_PORT:-8081}`. It is for
-development only; with `APP_ENV=production` it refuses to start (G8-24). The admin portal that uses it comes in a
-later pull request; until then, use it with `curl` or the integration tests.
+development only; with `APP_ENV=production` it refuses to start (G8-24). The admin portal
+(`frontend/apps/admin-portal`, pull request 8.2) runs on the Vite development server and uses it through a proxy.
 
 1. In `infra/local/.env`, set your own random values for `DB_ADMIN_PASSWORD` and `DB_ADMIN_BOOTSTRAP_PASSWORD`, and
    `ADMIN_MFA_ENCRYPTION_KEY` to the output of `openssl rand -hex 32` (the placeholder in `.env.example` is not
@@ -553,7 +553,13 @@ later pull request; until then, use it with `curl` or the integration tests.
 4. Create the first Super Admin once (it uses `sms_admin_bootstrap`, never `sms_admin`, and is refused once any
    administrator exists):
    `docker compose -f infra/local/compose.yaml run --rm admin-bootstrap --email you@example.invalid`
-   It prints a single-use setup link valid for 24 hours. Treat it as a password: it is shown only once.
+   It prints a single-use setup link valid for 24 hours, `http://127.0.0.1:5174/setup#<token>`. Treat it as a
+   password: it is shown only once.
+5. Open the admin portal: from `frontend/`, run `pnpm dev:admin` (it listens on `127.0.0.1:5174` and forwards
+   `/admin/v1/` to `admin`), then open the setup link. Choose a password, add the key to an authenticator application
+   (QR code or typed key), store the ten recovery codes, and sign in at http://127.0.0.1:5174 with the password and a
+   code. Use the address `http://127.0.0.1:5174` exactly: it is the default `ADMIN_ORIGIN`, the only origin `admin`
+   accepts state-changing requests from ([frontend README](../../frontend/README.md#running-the-admin-portal-with-the-local-admin-api)).
 
 State-changing requests must carry `Origin: ${ADMIN_ORIGIN:-http://127.0.0.1:5174}` (the admin portal's
 development origin) and, inside a session, the `X-CSRF-Token` of the session. `admin` stops with the stack

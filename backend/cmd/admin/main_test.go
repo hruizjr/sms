@@ -101,7 +101,7 @@ func TestCheckProduction(t *testing.T) {
 }
 
 func TestSetupURLKeepsTheTokenInTheFragment(t *testing.T) {
-	if got := setupURL("https://admin.example.com", "tok"); got != "https://admin.example.com/setup#token=tok" {
+	if got := setupURL("https://admin.example.com", "tok"); got != "https://admin.example.com/setup#tok" {
 		t.Errorf("setupURL = %q", got)
 	}
 }

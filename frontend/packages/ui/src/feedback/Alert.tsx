@@ -1,4 +1,4 @@
-import { Icon, type IconName } from '@sms/ui';
+import { Icon, type IconName } from '../Icon';
 import type { ReactNode } from 'react';
 
 export type AlertTone = 'error' | 'success' | 'info' | 'warning';

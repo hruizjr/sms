@@ -1,9 +1,5 @@
-import { Button, Icon } from '@sms/ui';
+import { Button, Icon, Alert, EmptyState, Skeleton, PageHeader } from '@sms/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert } from '../../components/feedback/Alert';
-import { EmptyState } from '../../components/feedback/EmptyState';
-import { Skeleton } from '../../components/feedback/Skeleton';
-import { PageHeader } from '../../components/layout/PageHeader';
 import {
   NetworkError,
   type WebhookEndpoint,

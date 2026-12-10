@@ -1,7 +1,7 @@
 {
   "name": "@sms/frontend",
   "private": true,
-  "description": "Frontend workspace: the client portal and the shared UI package (ADR-0013).",
+  "description": "Frontend workspace: the client portal, the admin portal and the shared UI package (ADR-0013; Group 8, DG-9).",
   "license": "UNLICENSED",
   "type": "module",
   "packageManager": "pnpm@10.34.9",
@@ -11,15 +11,17 @@
   },
   "scripts": {
     "dev": "pnpm --filter @sms/client-portal dev",
-    "build": "pnpm --filter @sms/client-portal build",
+    "dev:admin": "pnpm --filter @sms/admin-portal dev",
+    "build": "pnpm --recursive --filter \"./apps/*\" build",
     "preview": "pnpm --filter @sms/client-portal preview",
+    "preview:admin": "pnpm --filter @sms/admin-portal preview",
     "test": "pnpm --recursive --sort test",
     "typecheck": "pnpm --recursive typecheck",
     "lint": "eslint --max-warnings=0 .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "audit": "pnpm audit --audit-level moderate",
-    "check:api": "pnpm --filter @sms/client-portal check:api",
+    "check:api": "pnpm --recursive --filter \"./apps/*\" check:api",
     "check": "pnpm check:api && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {

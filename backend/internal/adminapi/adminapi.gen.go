@@ -239,6 +239,27 @@ func (e AuditOutcome) Valid() bool {
 	}
 }
 
+// Defines values for SessionEnvironment.
+const (
+	Development SessionEnvironment = "development"
+	Production  SessionEnvironment = "production"
+	Test        SessionEnvironment = "test"
+)
+
+// Valid indicates whether the value is a known member of the SessionEnvironment enum.
+func (e SessionEnvironment) Valid() bool {
+	switch e {
+	case Development:
+		return true
+	case Production:
+		return true
+	case Test:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionMfaMethod.
 const (
 	RecoveryCode SessionMfaMethod = "recovery_code"
@@ -470,10 +491,14 @@ type SecondFactorRequest struct {
 // Session defines model for Session.
 type Session struct {
 	// AdminUserId Opaque identifier.
-	AdminUserId Id        `json:"admin_user_id"`
-	CsrfToken   string    `json:"csrf_token"`
-	Email       string    `json:"email"`
-	ExpiresAt   time.Time `json:"expires_at"`
+	AdminUserId Id     `json:"admin_user_id"`
+	CsrfToken   string `json:"csrf_token"`
+	Email       string `json:"email"`
+
+	// Environment The environment `cmd/admin` runs in (`APP_ENV`). The admin application shows it in its header
+	// (DG-9.3); it is never taken from the application's build.
+	Environment SessionEnvironment `json:"environment"`
+	ExpiresAt   time.Time          `json:"expires_at"`
 
 	// FreshMfaUntil End of the fresh-MFA window, when open.
 	FreshMfaUntil *time.Time `json:"fresh_mfa_until,omitempty"`
@@ -496,6 +521,10 @@ type Session struct {
 	// Stage `pre_mfa`: only the second factor or enrolment is possible.
 	Stage SessionStage `json:"stage"`
 }
+
+// SessionEnvironment The environment `cmd/admin` runs in (`APP_ENV`). The admin application shows it in its header
+// (DG-9.3); it is never taken from the application's build.
+type SessionEnvironment string
 
 // SessionMfaMethod How the sign-in was completed (full sessions).
 type SessionMfaMethod string

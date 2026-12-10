@@ -1,11 +1,16 @@
-import { Button, Card, Icon } from '@sms/ui';
+import {
+  Button,
+  Card,
+  Icon,
+  CopyButton,
+  DescriptionItem,
+  DescriptionList,
+  Alert,
+  Skeleton,
+  PageHeader,
+} from '@sms/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { CopyButton } from '../../components/actions/CopyButton';
-import { DescriptionItem, DescriptionList } from '../../components/data/DescriptionList';
-import { Alert } from '../../components/feedback/Alert';
-import { Skeleton } from '../../components/feedback/Skeleton';
 import { ApiError, NetworkError, type MessageDetail } from '../../lib/api/client';
-import { PageHeader } from '../../components/layout/PageHeader';
 import { useSession } from '../auth/session';
 import { StatusBadge } from './StatusBadge';
 import { encodingLabel, formatDateTime, statusInfo, type StatusTone } from './status';
