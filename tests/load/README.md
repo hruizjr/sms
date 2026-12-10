@@ -114,5 +114,42 @@ to rate + burst hand-offs (540 here with 375 + 375 allowed). If M360 enforces it
 `DISPATCH_RATE_BURST` well below the rate (for example a tenth of it) once M360 says how it measures throughput
 (integration note §8, question 4).
 
-STRESS_PLACEHOLDER
+### Run 2: stress through blasts, 750 messages/s (2026-12-10)
+
+16 organizations each submitted one blast of 42,188 distinct synthetic numbers (675,008 messages, the stress
+target's 15 minutes at 750/s) through `POST /v1/blasts`; the dispatchers were started only after every blast was
+accepted. `DISPATCH_MAX_RATE=750` (burst 750), two dispatchers with `DISPATCH_CONCURRENCY=32`, `DB_MAX_CONNS=35`.
+
+| Measurement | Result |
+| ----------- | ------ |
+| Blast acceptance | 16 × `202`; all 675,008 messages accepted within 19 s |
+| Expansion | The first hand-off came 17 s after the dispatchers started (expansion of the blasts' first chunks) |
+| Hand-offs | **438.7/s on average over 25 m 56 s: about 58 % of the 750/s stress target**; per minute between 413 and 479/s once expansion had finished |
+| Most hand-offs in one second | 962 (allowed: up to the rate plus the burst, 1,500) |
+| Fair sharing | Exactly 42,188 hand-offs per organization; every organization's first hand-off within 3.5 s of the others' and its last within 0.9 s; p95 delay 24 m 45 s to 25 m 7 s |
+| Correctness | All 675,008 `delivered`; no message with more than one submission attempt |
+| Database | 3.1 GB after the run |
+
+**Reading.** Fair sharing held under a large backlog: 16 equal blasts finished together, none ahead of the others.
+The stress rate was **not reached on this machine**: PostgreSQL used about 3 of the 4 vCPUs, and the dispatchers
+about 0.9, so the database is the limit here. Each hand-off is three short transactions in the tenant's context
+(start the attempt, record the outcome, apply the receipt), each with status history, charge settlement and the status
+callback event, as built in Groups 2 to 13. The blast body is one segment, so this run averaged 1.00 segments per
+message, not 1.3; the limit counts hand-offs, not segments.
+
+### Summary
+
+| Target (G14-6) | Result on this machine |
+| -------------- | ---------------------- |
+| 375 messages/s accepted through the API for 15 minutes | **Met** with 16 organizations (375.0/s, all `202`, p99 419 ms) |
+| 375 messages/s handed off for 15 minutes | **Met only when the API was idle** (375.9/s, the limit); 209/s while the API accepted 375/s on the same 4 vCPUs |
+| 750 messages/s handed off for 15 minutes (stress) | **Not met**: 439/s on average, database-bound |
+| The throughput limit holds across dispatchers | Met: never more than rate + burst in one second; integration tests prove the exact count |
+| Fair sharing | Met in both runs |
+| No duplicate hand-off | Met: no message with more than one attempt in 1,002,576 hand-offs (both runs) |
+
+These are development measurements on one shared 4-vCPU container. They are not production sizing and do not verify
+the 1.5-million figure (D-165). PG-10 still requires a re-baseline against validated pilot volume and M360's contracted
+throughput, on the intended production hardware, before production.
+
 
