@@ -819,3 +819,34 @@ func TestIntegrationAdapterFailuresAreUncertain(t *testing.T) {
 		}
 	}
 }
+
+// A receipt committed after the dispatcher's receipt transaction began has a received_at later
+// than that transaction's now(). Matching it must still satisfy matched_at >= received_at
+// (ck_provider_receipts__matched_at). The test moves received_at into the future to reproduce
+// that interleaving deterministically.
+func TestIntegrationReceiptReceivedAfterMatchingBeganIsMatched(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	tenantID := e.tenant("Late Inbox Co")
+	m := e.accept(tenantID, "+639000000061", "k1")
+	if _, err := e.d.RunOnce(e.ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if _, err := e.sim.DeliverPending(e.ctx, e.sink); err != nil {
+		t.Fatalf("DeliverPending: %v", err)
+	}
+	e.adminExec(`UPDATE provider_receipts r SET received_at = now() + interval '1 minute'
+		FROM submission_attempts a
+		WHERE a.message_id = $1 AND r.provider_id = a.provider_id AND r.provider_message_ref = a.provider_message_ref`, m.ID[:])
+	if _, err := e.d.RunOnce(e.ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if cur, _ := e.svc.Get(e.ctx, tenantID, m.ID); cur.State != StateDelivered {
+		t.Errorf("state %s, want delivered", cur.State)
+	}
+	if n := adminValue[int](e, `SELECT count(*) FROM provider_receipts r JOIN submission_attempts a
+		ON r.provider_id = a.provider_id AND r.provider_message_ref = a.provider_message_ref
+		WHERE a.message_id = $1 AND r.matched_at >= r.received_at`, m.ID[:]); n != 1 {
+		t.Errorf("matched receipts with matched_at >= received_at: %d, want 1", n)
+	}
+}
