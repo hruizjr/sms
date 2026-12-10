@@ -44,6 +44,9 @@ export type BlastPreview = Schemas['BlastPreview'];
 export type BlastRecipient = Schemas['BlastRecipient'];
 export type BlastRecipientList = Schemas['BlastRecipientList'];
 export type InvalidRecipient = Schemas['InvalidRecipient'];
+export type OptOut = Schemas['OptOut'];
+export type OptOutList = Schemas['OptOutList'];
+export type OptOutAddResult = Schemas['OptOutAddResult'];
 export type Problem = Schemas['Problem'];
 export type FieldError = Schemas['FieldError'];
 
@@ -118,6 +121,14 @@ export type ApiClient = {
     id: string,
     params?: { cursor?: string; limit?: number; status?: MessageStatus },
   ): Promise<BlastRecipientList>;
+  /** The organization's opt-out list, newest first; phoneNumber finds one number. */
+  listOptOuts(params?: {
+    cursor?: string;
+    limit?: number;
+    phoneNumber?: string;
+  }): Promise<OptOutList>;
+  addOptOuts(phoneNumbers: string[]): Promise<OptOutAddResult>;
+  removeOptOut(id: string): Promise<void>;
 };
 
 /**
@@ -294,6 +305,21 @@ export function createApiClient({
       const suffix = query.size > 0 ? `?${query.toString()}` : '';
       return (await request('GET', `/blasts/${encodeURIComponent(id)}/recipients${suffix}`))
         .data as BlastRecipientList;
+    },
+    async listOptOuts(params = {}) {
+      const query = new URLSearchParams();
+      if (params.limit !== undefined) query.set('limit', String(params.limit));
+      if (params.cursor !== undefined) query.set('cursor', params.cursor);
+      if (params.phoneNumber !== undefined) query.set('phone_number', params.phoneNumber);
+      const suffix = query.size > 0 ? `?${query.toString()}` : '';
+      return (await request('GET', `/opt-outs${suffix}`)).data as OptOutList;
+    },
+    async addOptOuts(phoneNumbers) {
+      return (await request('POST', '/opt-outs', { body: { phone_numbers: phoneNumbers } }))
+        .data as OptOutAddResult;
+    },
+    async removeOptOut(id) {
+      await request('DELETE', `/opt-outs/${encodeURIComponent(id)}`);
     },
   };
 }

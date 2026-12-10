@@ -44,6 +44,13 @@ cost: not available") and a confirmation sent with one idempotency key; and the 
 progress, counts per status (refreshed while processing), the recipients with a status filter linking to each message,
 and the CSV report download.
 
+Phase 4 Group 11 ([decision log §29](../docs/engineering/decision-log.md#29-phase-4-group-11--opt-out-lists-2026-12-10))
+adds the **opt-out list** ("Opt-outs" under Messaging, every role, `/opt-outs`): the organization's opted-out numbers,
+newest first, with who added each and a search by number; owners and senders add numbers (typed, pasted or from a CSV
+or text file, up to 10,000 at once); owners remove a number after a confirmation that says the removal is audited. The
+blast review and details show how many numbers were skipped because they opted out; sending a single SMS to an
+opted-out number shows "The recipient has opted out"; the audit log shows additions and removals with masked numbers.
+
 Not here yet, each needing separate owner approval: an admin portal; billing or cost display; user or sender ID
 management; router, data-fetching, form or headless UI libraries.
 
@@ -74,6 +81,7 @@ frontend/
 │           ├── features/api-keys/  API keys page, create and revoke dialogs, one-time key display (owners)
 │           ├── features/audit-log/ Security audit log page, filters and event details dialog (owners)
 │           ├── features/blasts/    SMS blasts: list, new blast (paste or file, review, send), details and report
+│           ├── features/opt-outs/  The organization's opt-out list: search, add (paste or file), remove (owners)
 │           ├── lib/api/            The typed portal API client; schema.gen.ts GENERATED from the contract
 │           ├── lib/router.tsx      Minimal History-API router (no router library, G3-6)
 │           ├── styles/index.css    Tailwind entry point; imports the shared theme

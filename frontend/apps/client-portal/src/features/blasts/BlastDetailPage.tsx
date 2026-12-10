@@ -202,6 +202,12 @@ function Summary({ blast }: { blast: Blast }) {
                 ({blast.duplicate_count.toLocaleString('en-PH')} duplicates removed)
               </span>
             )}
+            {blast.opted_out_count > 0 && (
+              <span className="text-text-muted tabular-nums">
+                {' '}
+                ({blast.opted_out_count.toLocaleString('en-PH')} skipped: opted out)
+              </span>
+            )}
           </DescriptionItem>
           <DescriptionItem term="Messages created">
             <span className="tabular-nums">{blast.messages_created.toLocaleString('en-PH')}</span>

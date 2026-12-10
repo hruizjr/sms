@@ -36,7 +36,8 @@ const (
 	portalVersion    = 20261127200000 // migrations/20261127200000_create_portal_accounts.sql
 	securityVersion  = 20261128120000 // migrations/20261128120000_create_security_audit_and_sign_in_limits.sql
 	limitsVersion    = 20261128180000 // migrations/20261128180000_create_api_limits_and_usage.sql
-	latestVersion    = 20261209120000 // migrations/20261209120000_create_blasts.sql
+	blastsVersion    = 20261209120000 // migrations/20261209120000_create_blasts.sql
+	latestVersion    = 20261210120000 // migrations/20261210120000_create_opt_outs.sql
 )
 
 func testContext(t *testing.T) context.Context {
@@ -119,7 +120,8 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.blasts sms_migrator", "public.dispatch_jobs sms_migrator", "public.goose_db_version sms_migrator",
 		"public.idempotency_keys sms_migrator", "public.message_bodies sms_migrator", "public.message_receipts sms_migrator",
 		"public.message_status_history sms_migrator", "public.message_usage sms_migrator", "public.messages sms_migrator",
-		"public.organization_rate_buckets sms_migrator", "public.organization_rate_limits sms_migrator",
+		"public.opt_outs sms_migrator", "public.organization_rate_buckets sms_migrator",
+		"public.organization_rate_limits sms_migrator", "public.platform_opt_outs sms_migrator",
 		"public.platform_security_events sms_migrator", "public.portal_login_directory sms_migrator",
 		"public.portal_sessions sms_migrator", "public.portal_sign_in_failure_budgets sms_migrator",
 		"public.portal_sign_in_request_buckets sms_migrator", "public.portal_users sms_migrator",
@@ -127,13 +129,15 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.submission_attempts sms_migrator", "public.tenants sms_migrator",
 		"public.usage_counters sms_migrator", "public.usage_quotas sms_migrator",
 	}
+	group11 := []string{"public.opt_outs sms_migrator", "public.platform_opt_outs sms_migrator"}
 	group10 := []string{"public.blast_bodies sms_migrator", "public.blast_recipients sms_migrator", "public.blasts sms_migrator"}
 	group7 := []string{"public.api_key_rate_buckets sms_migrator", "public.api_key_rate_limits sms_migrator",
 		"public.message_usage sms_migrator", "public.organization_rate_buckets sms_migrator",
 		"public.organization_rate_limits sms_migrator", "public.usage_counters sms_migrator", "public.usage_quotas sms_migrator"}
 	group6 := []string{"public.platform_security_events sms_migrator", "public.portal_sign_in_failure_budgets sms_migrator",
 		"public.portal_sign_in_request_buckets sms_migrator", "public.security_audit_events sms_migrator"}
-	afterLimits := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group10, s) })
+	afterBlasts := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group11, s) })
+	afterLimits := slices.DeleteFunc(slices.Clone(afterBlasts), func(s string) bool { return slices.Contains(group10, s) })
 	afterSecurity := slices.DeleteFunc(slices.Clone(afterLimits), func(s string) bool { return slices.Contains(group7, s) })
 	afterPortal := slices.DeleteFunc(slices.Clone(afterSecurity), func(s string) bool { return slices.Contains(group6, s) })
 	afterMessaging := slices.DeleteFunc(slices.Clone(afterPortal), func(s string) bool { return strings.HasPrefix(s, "public.portal_") })
@@ -148,10 +152,18 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		t.Errorf("second Up() = %d results, %v; want 0, nil", len(again), err)
 	}
 
-	// Down rolls back one migration at a time (local development and tests only): first the blast tables,
+	// Down rolls back one migration at a time (local development and tests only): first the opt-out tables, then
+	// the blast tables,
 	// then the API limits and usage tables, then the security audit and sign-in limit tables, then the portal
 	// tables, then the messaging tables, then the tenants table, then the baseline. Rolling back past
 	// zero is reported.
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("Down() error: %v", err)
+	}
+	assertVersion(t, ctx, runner, blastsVersion)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, afterBlasts) {
+		t.Errorf("tables after rolling back the opt-outs migration = %v, want %v", got, afterBlasts)
+	}
 	if _, err := runner.Down(ctx); err != nil {
 		t.Fatalf("Down() error: %v", err)
 	}
@@ -342,7 +354,7 @@ func TestIntegrationUpWaitsForMigrationLock(t *testing.T) {
 	assertVersion(t, ctx, runner, latestVersion)
 }
 
-// The security audit, API limits and blasts migrations set lock_timeout (AGENTS.md §10.1): while another
+// The security audit, API limits, blasts and opt-outs migrations set lock_timeout (AGENTS.md §10.1): while another
 // transaction holds a lock on a busy table (api_keys, read by every public API request, or messages), each
 // fails within
 // seconds and rolls back, instead of queueing behind that transaction and blocking every later query on
@@ -362,8 +374,11 @@ func TestIntegrationSecurityMigrationLockTimeout(t *testing.T) {
 			OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'api_keys' AND column_name = 'last_used_at')`, "api_keys"},
 		{"API limits migration", limitsVersion, securityVersion, `SELECT to_regclass('message_usage') IS NOT NULL
 			OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ux_api_keys__tenant_id_id')`, "api_keys"},
-		{"blasts migration", latestVersion, limitsVersion, `SELECT to_regclass('blasts') IS NOT NULL
+		{"blasts migration", blastsVersion, limitsVersion, `SELECT to_regclass('blasts') IS NOT NULL
 			OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'messages' AND column_name = 'blast_id')`, "messages"},
+		{"opt-outs migration", latestVersion, blastsVersion, `SELECT to_regclass('opt_outs') IS NOT NULL
+			OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'blasts' AND column_name = 'opted_out_count')`,
+			"security_audit_events"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

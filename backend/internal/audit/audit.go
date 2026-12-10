@@ -98,12 +98,20 @@ const (
 	ActionRateLimitReset Action = "rate_limit.reset"
 	// ActionQuotaUpdate: the local administration tool changed the organization's usage quotas (G7-8).
 	ActionQuotaUpdate Action = "quota.update"
+	// ActionOptOutAdd: a portal user or an API key added numbers to the organization's opt-out list (G11-5).
+	ActionOptOutAdd Action = "opt_out.add"
+	// ActionOptOutRemove: an owner removed a number from the organization's opt-out list (G11-4, G11-5).
+	ActionOptOutRemove Action = "opt_out.remove"
 )
 
 // Actions of platform events (platform_security_events): no organization can be identified.
 const (
 	// ActionSignInRateLimited: sign-in attempts from one source exceeded the per-source limit.
 	ActionSignInRateLimited Action = "portal.sign_in_rate_limited"
+	// ActionPlatformOptOutAdd and ActionPlatformOptOutRemove: the local administration tool changed the
+	// platform-wide opt-out list (G11-5).
+	ActionPlatformOptOutAdd    Action = "opt_out.platform_add"
+	ActionPlatformOptOutRemove Action = "opt_out.platform_remove"
 )
 
 // TenantActions are the actions of tenant events, in display order.
@@ -111,11 +119,11 @@ var TenantActions = []Action{
 	ActionSignIn, ActionSignOut, ActionAccountLocked,
 	ActionAPIKeyCreate, ActionAPIKeyRevoke, ActionAPIKeyList, ActionAuditLogList,
 	ActionPortalUserCreate, ActionPortalUserUnlock, ActionPortalUserSessionsRevoke, ActionSenderIDApprove,
-	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate,
+	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionOptOutAdd, ActionOptOutRemove,
 }
 
 // platformActions are the actions of platform events.
-var platformActions = []Action{ActionSignIn, ActionSignInRateLimited}
+var platformActions = []Action{ActionSignIn, ActionSignInRateLimited, ActionPlatformOptOutAdd, ActionPlatformOptOutRemove}
 
 // Outcome is the result of the action.
 type Outcome string
@@ -143,6 +151,7 @@ const (
 	ActorPortalUser ActorType = "portal_user" // a signed-in portal user (ID: the user)
 	ActorAnonymous  ActorType = "anonymous"   // an unauthenticated caller
 	ActorSystem     ActorType = "system"      // the platform itself, or the local administration tool
+	ActorAPIKey     ActorType = "api_key"     // an API key of the organization (ID: the key)
 )
 
 // Actor is who performed the action.
@@ -153,6 +162,9 @@ type Actor struct {
 
 // PortalUser is the actor of a signed-in portal user.
 func PortalUser(id [16]byte) Actor { return Actor{Type: ActorPortalUser, ID: id} }
+
+// APIKey is the actor of a request authenticated with an API key of the organization.
+func APIKey(id [16]byte) Actor { return Actor{Type: ActorAPIKey, ID: id} }
 
 // Anonymous is the actor of an unauthenticated request.
 var Anonymous = Actor{Type: ActorAnonymous}
@@ -222,6 +234,11 @@ type Details struct {
 	// Quota changes (ActionQuotaUpdate): the organization's quotas before and after the change.
 	Quota         *QuotaLimits `json:"quota,omitempty"`
 	PreviousQuota *QuotaLimits `json:"previous_quota,omitempty"`
+
+	// Opt-out list changes (ActionOptOutAdd, ActionOptOutRemove and the platform actions): how many numbers
+	// were added or removed, and, when it is one number, that number masked (MaskPhoneNumber).
+	OptOutCount       int    `json:"opt_out_count,omitempty"`
+	PhoneNumberMasked string `json:"phone_number_masked,omitempty"`
 
 	// Platform events only: the sign-in limit that refused (Limit is a failure budget's limit or the
 	// token bucket's burst), its window or rate, and the prefix length of the limited source.
@@ -360,7 +377,7 @@ func Insert(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, ev Event) error
 		Details:   details,
 		DedupKey:  optional(ev.DedupKey),
 	}
-	if ev.Actor.Type == ActorPortalUser {
+	if ev.Actor.Type == ActorPortalUser || ev.Actor.Type == ActorAPIKey {
 		params.ActorID = pgtype.UUID{Bytes: ev.Actor.ID, Valid: true}
 	}
 	if ev.Target != nil {
@@ -419,10 +436,14 @@ func (ev Event) validate() error {
 	case (ev.Details.Quota != nil) != (ev.Action == ActionQuotaUpdate), (ev.Details.Quota != nil) != (ev.Details.PreviousQuota != nil):
 		return fmt.Errorf("%w: quotas belong to %q events only, and are required there", ErrInvalidEvent, ActionQuotaUpdate)
 	}
+	optOutChange := ev.Action == ActionOptOutAdd || ev.Action == ActionOptOutRemove
+	if (ev.Details.OptOutCount > 0 && !optOutChange) || (optOutChange && ev.Outcome == OutcomeSuccess && ev.Details.OptOutCount < 1) {
+		return fmt.Errorf("%w: an opt-out count belongs to opt-out events only, and is required for a change", ErrInvalidEvent)
+	}
 	switch ev.Actor.Type {
-	case ActorPortalUser:
+	case ActorPortalUser, ActorAPIKey:
 		if ev.Actor.ID == ([16]byte{}) {
-			return fmt.Errorf("%w: portal user actor without an ID", ErrInvalidEvent)
+			return fmt.Errorf("%w: %s actor without an ID", ErrInvalidEvent, ev.Actor.Type)
 		}
 	case ActorAnonymous, ActorSystem:
 		if ev.Actor.ID != ([16]byte{}) {
@@ -452,4 +473,14 @@ func optionalAddr(ip netip.Addr) *netip.Addr {
 	}
 	ip = ip.Unmap().WithZone("")
 	return &ip
+}
+
+// MaskPhoneNumber returns an E.164 number with its middle digits replaced by asterisks, for example
+// +63917****567: the country code and the first three and last three digits stay (AGENTS.md §7.6). A value too
+// short to mask is replaced entirely.
+func MaskPhoneNumber(number string) string {
+	if len(number) < 9 {
+		return strings.Repeat("*", len(number))
+	}
+	return number[:6] + strings.Repeat("*", len(number)-9) + number[len(number)-3:]
 }

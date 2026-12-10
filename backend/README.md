@@ -26,7 +26,9 @@ See [Messaging](#messaging-phase-4-group-2). **Phase 4 Group 9** ([decision log 
 adapter** and the **M360-compatible simulator** `m360sim`; the adapter never connects to M360 (see
 [M360 adapter](#m360-adapter-phase-4-group-9)). **Phase 4 Group 10** ([decision log §28](../docs/engineering/decision-log.md#28-phase-4-group-10--sms-blasts-2026-12-09))
 adds **SMS blasts**: one message text to up to 100,000 recipients through `/v1/blasts` and the client portal (see
-[SMS blasts](#sms-blasts-phase-4-group-10)).
+[SMS blasts](#sms-blasts-phase-4-group-10)). **Phase 4 Group 11** ([decision log §29](../docs/engineering/decision-log.md#29-phase-4-group-11--opt-out-lists-2026-12-10))
+adds **opt-out lists**, checked at acceptance and before each hand-off (see
+[Opt-out lists](#opt-out-lists-phase-4-group-11)).
 
 ## Layout
 
@@ -163,12 +165,14 @@ report `503` when the pool is exhausted.
 | Application | `GET /v1/messages` | The caller's messages, newest first, cursor pagination and filters. Permission `messages:read`. |
 | Application | `POST /v1/blasts` | Accept an SMS blast (`202`; `Idempotency-Key` required; body up to 4 MiB). Permission `messages:send`. |
 | Application | `GET /v1/blasts`, `GET /v1/blasts/{blast_id}`, `GET /v1/blasts/{blast_id}/recipients` | The caller's blasts, one blast's progress and counts per status, its recipients with their statuses (cursor pagination, status filter). Permission `messages:read`. |
+| Application | `POST /v1/opt-outs`, `GET /v1/opt-outs` | Add up to 10,000 numbers to the organization's opt-out list (`messages:send`); read it, newest first, search by number (`messages:read`) (Phase 4 Group 11). |
 | Application | `POST`, `GET`, `DELETE /portal/v1/session` | Client portal sign-in (sets the session cookie), current session (user, organization, permissions, CSRF token), sign-out. |
 | Application | `GET /portal/v1/sender-ids`, `POST /portal/v1/message-estimates` | The organization's approved sender IDs; encoding and segment estimate from the shared segmentation function. |
 | Application | `GET`, `POST /portal/v1/messages`, `GET /portal/v1/messages/{message_id}` | Portal list, submission (same engine and idempotency as `/v1`) and detail with customer-visible status history. |
 | Application | `GET`, `POST /portal/v1/api-keys`, `DELETE /portal/v1/api-keys/{api_key_id}` | Owners only: list the organization's API keys (metadata only), create one (the full key is in the `201` response only), revoke one (Phase 4 Group 4). |
 | Application | `GET /portal/v1/audit-events` | Owners only: the organization's security audit log (Phase 4 Group 6). |
 | Application | `POST /portal/v1/blast-previews`, `GET`, `POST /portal/v1/blasts`, `GET /portal/v1/blasts/{blast_id}`, `GET /portal/v1/blasts/{blast_id}/recipients`, `GET /portal/v1/blasts/{blast_id}/reports` | SMS blasts in the portal: review (nothing stored), send (`messages:send`), list, read, recipients and the CSV report (`messages:read`) (Phase 4 Group 10). |
+| Application | `GET`, `POST /portal/v1/opt-outs`, `DELETE /portal/v1/opt-outs/{opt_out_id}` | The organization's opt-out list: every role reads it, owners and senders add numbers (`messages:send`), owners remove them (`opt_outs:remove`, audited) (Phase 4 Group 11). |
 | Application | `GET /portal/v1/usage` | Every role (`usage:read`): accepted messages and segments by Asia/Manila day and month, and the configured quotas with their use (Phase 4 Group 7). |
 
 The `/v1` endpoints follow [`contracts/openapi/public-api-v1.yaml`](../contracts/openapi/public-api-v1.yaml)
@@ -176,10 +180,9 @@ exactly. Not implemented (no features yet):
 
 - **Billing and credit enforcement.** No credit is checked or reserved; `402 insufficient-credit` is reserved in
   the contract and never returned.
-- **Recipient suppression and opt-out enforcement.** No recipient is checked against a suppression list;
-  `422 recipient-opted-out` and the status reason `recipient_opted_out` are reserved in the contract and never
-  produced (the reason constant exists in `internal/messaging/status.go` but is not assigned). The enforcement
-  point and resulting behaviour are undecided.
+
+Opt-out lists are enforced since Phase 4 Group 11 (`422 recipient-opted-out`, status reason `recipient_opted_out`;
+[below](#opt-out-lists-phase-4-group-11)).
 
 Request-rate limits (`429 rate-limited`) and usage quotas (`429 quota-exceeded`) are implemented (Phase 4 Group 7,
 below). A quota refusal is a `429`, never a `402`.
@@ -377,8 +380,37 @@ Code: `internal/messaging/blast.go` (planning, acceptance, reads), `internal/mes
   `accepted`.
 - **Report:** `GET /portal/v1/blasts/{id}/reports` streams CSV in pages of 1,000 recipients; cells that a
   spreadsheet would read as a formula are prefixed with `'` (E.164 numbers excepted).
-- **Not implemented:** opt-out lists (required before production use of blasts, G10-5), status callbacks,
-  scheduling, cancelling, credits, fair sending across organizations.
+- **Opt-out lists** (Group 11): listed entries are skipped at acceptance (`opted_out_count`, stored after the other
+  recipients with `opted_out = true` and no message); see the next section.
+- **Not implemented:** status callbacks, scheduling, cancelling, credits, fair sending across organizations.
+
+### Opt-out lists (Phase 4 Group 11)
+
+Decisions G11-1 to G11-9 in the [decision log §29](../docs/engineering/decision-log.md#29-phase-4-group-11--opt-out-lists-2026-12-10).
+Code: `internal/optout` (adding, listing, removing, both lists, audit), the checks in `internal/messaging/service.go`
+(acceptance), `blast.go` (skipping) and `dispatcher.go` (hand-off), `internal/httpserver/optouts.go`; tables in
+`migrations/20261210120000_create_opt_outs.sql`.
+
+- **Lists.** `opt_outs` (one per organization, forced RLS) and `platform_opt_outs` (platform-wide, no tenant; never
+  exposed to customers). One query (`IsOptedOut`) checks both.
+- **Acceptance.** A message to a listed number is refused with `ErrRecipientOptedOut` (`422 recipient-opted-out`)
+  before anything is stored. A blast skips listed entries (`opted_out_count`; they do not count against quotas) and is
+  refused only when every entry is listed.
+- **Hand-off.** `startAttempt` checks both lists after the age check and before recording an attempt: a listed number
+  moves the message `queued → rejected` (`recipient_opted_out`, source `dispatcher`), completes its job and logs
+  `recipient opted out; message not sent` with the tenant and message IDs only.
+- **Changes.** Owners and senders add numbers in the portal, API keys with `messages:send` through `/v1/opt-outs`
+  (at most 10,000 per request; any invalid entry refuses the request). Only owners remove numbers
+  (`opt_outs:remove`). Each change writes `opt_out.add` or `opt_out.remove` to the organization's audit log in the
+  same transaction (counts and a masked number, never a full number; actor the portal user or the API key).
+- **Platform list** (development and test only, like all `smsctl` commands; each change is a platform security event
+  `opt_out.platform_add` or `opt_out.platform_remove`, `via: smsctl`):
+
+```bash
+smsctl platform-opt-out add    --phone-number +639171234567[,09181234567...]
+smsctl platform-opt-out remove --phone-number +639171234567
+smsctl platform-opt-out list   [--after +639171234567] [--limit 100]
+```
 
 **Local administration.** `smsctl` (development and test only; connects as `sms_app`) creates and activates
 tenants, approves sender IDs, issues API keys (printed once), revokes them, prints a message's internal
@@ -477,7 +509,8 @@ portal session never opens `/v1`, and an API key never opens `/portal/v1`.
   `GET /portal/v1/session` response and is derived from the cookie's secret, so it is never stored). Sign-in
   accepts only `application/json`.
 - **Permissions:** Owner and Sender may read and send; Viewer may only read; only the Owner manages API keys
-  (`api_keys:manage`, MVP-03) and reads the audit log (`audit_log:read`, Group 6). Checked by every handler; the tenant always comes from the session.
+  (`api_keys:manage`, MVP-03), reads the audit log (`audit_log:read`, Group 6) and removes opt-out numbers
+  (`opt_outs:remove`, Group 11). Checked by every handler; the tenant always comes from the session.
 - **API keys** (Phase 4 Group 4, decision log §21): the portal calls the same `apikey.Service` as `smsctl` and the
   public API. Creating a key requires the owner's current password (`current_password`; `portal.Service.Reauthenticate`,
   owner decision G4-7): failures count toward the sign-in lockout and receive `403 reauthentication-failed`, and no
@@ -502,6 +535,7 @@ logs remain operational logging only.
 | `api_key.list`, `audit_log.list` | denied only | the portal handler |
 | `portal_user.create`, `portal_user.unlock`, `portal_user.sessions_revoke` | success (actor `system`, details `via: smsctl`; creation also `role`) | `portal.Service.CreateUser`, `Unlock`, `RevokeUserSessions` (used by `smsctl`), in the same transaction as the change |
 | `sender_id.approve` | success (actor `system`, details `sender_id` and `via: smsctl`; no target) — a new approval only; approving an already approved sender ID changes and records nothing | `messaging.Service.ApproveSenderID` (`smsctl sender-id approve` and `bootstrap`), in the same transaction as the approval |
+| `opt_out.add`, `opt_out.remove` | success (actor the portal user or the API key (`api_key`); details `opt_out_count` and, for one number, `phone_number_masked`); removal also denied (role) | `optout.Service.Add`, `Remove`, the portal handler (Phase 4 Group 11) |
 
 **System actor.** Administration through `smsctl` is recorded with the actor `system` and `via: smsctl`: the tool
 has no operator identity (it runs with the API's database credentials), so these events do not say which person

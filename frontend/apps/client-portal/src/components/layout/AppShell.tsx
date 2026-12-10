@@ -63,6 +63,13 @@ const NAV: NavSection[] = [
         isCurrent: (p) => p.startsWith('/blasts'),
       },
       {
+        to: '/opt-outs',
+        label: 'Opt-outs',
+        icon: 'ban',
+        permission: 'messages:read',
+        isCurrent: (p) => p.startsWith('/opt-outs'),
+      },
+      {
         to: '/usage',
         label: 'Usage',
         icon: 'chart',

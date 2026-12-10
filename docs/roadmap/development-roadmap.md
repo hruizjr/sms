@@ -168,11 +168,14 @@ them relative to Group 8):**
    validation and duplicate removal, server-side review and confirmation, the whole-blast quota rule, asynchronous
    creation of one ordinary message per recipient, progress, per-recipient statuses and the CSV report. Opt-out lists
    are a separate group, required before production use of blasts (G10-5).
+   **Opt-out lists — authorized 2026-12-10 as Group 11**
+   ([decision log §29](../engineering/decision-log.md#29-phase-4-group-11--opt-out-lists-2026-12-10)): organization and
+   platform lists (MVP-14), checked at acceptance and before each hand-off, skipped in blasts, changes audited.
 3. **Status callbacks (webhooks)** to API clients: signed, retried, deduplicated (`AGENTS.md` §12).
 4. **Prepaid credits** (MVP-20; needs ADR-0019, D-080 and D-083 decided).
 5. **Fair sending and capacity:** throughput limit at M360's contracted rate, fair sharing between organizations,
    partitioning and retention of message tables, several dispatchers, load tests at 1.5 million SMS per day
-   (D-165, PG-10). Opt-out lists (MVP-14) are scheduled with or before the first promotional blasts.
+   (D-165, PG-10).
 
 Later groups need separate approval.
 **Acceptance criteria:**

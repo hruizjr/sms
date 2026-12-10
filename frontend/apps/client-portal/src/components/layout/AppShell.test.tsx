@@ -73,6 +73,7 @@ describe('small-screen menu', () => {
     expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Messages',
       'Blasts',
+      'Opt-outs',
       'Usage',
     ]);
   });

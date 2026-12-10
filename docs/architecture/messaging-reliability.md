@@ -147,7 +147,7 @@ Each milestone proves something different. **None of the earlier milestones prov
 | `SUBMITTING` | Transitional | M3 in progress; an attempt record exists |
 | `SUBMIT_UNCERTAIN` | **Uncertain** | Submission outcome unknown (timeout, crash after sending, ambiguous response) — see §4 |
 | `SUBMITTED` | Transitional | M4: provider accepted |
-| `REJECTED` | Final | Explicitly refused by the provider before acceptance, or refused by the platform after acceptance. **Implemented today:** provider refusal only (`provider_rejected`, set by the dispatcher). Approved, not implemented: `policy_violation` for a revoked sender ID (§4.1, G8-72). Suppression (`recipient_opted_out`) is **not implemented** (D-024), and whether it would lead to this state is undecided. A request that fails validation is refused by the API (`400`, `422`) before any message exists, so it never reaches this state |
+| `REJECTED` | Final | Explicitly refused by the provider before acceptance, or refused by the platform after acceptance. **Implemented today:** provider refusal (`provider_rejected`, set by the dispatcher) and opt-out at hand-off (`recipient_opted_out`, §4.2). Approved, not implemented: `policy_violation` for a revoked sender ID (§4.1, G8-72). A request that fails validation, or a single message to a number already on an opt-out list, is refused by the API (`400`, `422`) is refused by the API (`400`, `422`) before any message exists, so it never reaches this state |
 | `FAILED` | Final | Permanent failure or retries exhausted **before** provider acceptance |
 | `DELIVERED` | Final (provider-reported) | Receipt reports delivery |
 | `UNDELIVERED` | Final (provider-reported) | Receipt reports a final non-delivery state (including provider-reported expiry) |
@@ -227,6 +227,22 @@ check sender IDs.
    transactions after** the change commits. They skip messages a dispatcher holds (`FOR UPDATE SKIP LOCKED`).
    Correctness rests on the boundary, not on the batches. Status history is written only when the conditional state
    change succeeds, so a message is never finalized twice.
+
+### 4.2 Opt-out lists at acceptance and hand-off (Phase 4 Group 11, implemented)
+
+Owner decisions G11-1 and G11-2 ([decision log §29](../engineering/decision-log.md#29-phase-4-group-11--opt-out-lists-2026-12-10)).
+Two lists apply to every outbound message: the organization's own list and the platform-wide list.
+
+1. **Acceptance.** A single message to a listed number is refused (`422 recipient-opted-out`) before anything is
+   stored. In a blast, listed entries are skipped and stored without a message (`opted_out_count`).
+2. **Hand-off.** Before each submission attempt (the first and every retry) the dispatcher checks both lists. A listed
+   number moves the message `QUEUED → REJECTED` with reason `recipient_opted_out`; no attempt is recorded, no provider
+   call is made, its job is completed and the change is written to status history. This is the second new transition
+   from `QUEUED` (with §4.1).
+3. **Already handed over** (`SUBMITTING` and later): unaffected. A message is never recalled, and uncertain submissions
+   keep the D-095 interim rule.
+4. The check is an unlocked read: a number listed while an attempt is starting may still be handed over once. The
+   window is the time between the check and the provider call.
 
 ---
 

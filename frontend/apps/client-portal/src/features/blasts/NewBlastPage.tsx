@@ -217,6 +217,14 @@ function BlastForm({ newIdempotencyKey }: { newIdempotencyKey: () => string }) {
           setFailure({ title: 'Check the highlighted fields', detail });
           return;
         }
+        case 'recipient-opted-out':
+          setPreview(undefined);
+          setFailure({
+            title: 'Every recipient has opted out',
+            detail:
+              'All the numbers are on an opt-out list, so the blast would send nothing. Nothing was sent.',
+          });
+          return;
         case 'sender-id-not-approved':
         case 'message-too-long':
           setPreview(undefined);
@@ -320,7 +328,8 @@ function BlastForm({ newIdempotencyKey }: { newIdempotencyKey: () => string }) {
     );
   }
 
-  const canSend = preview?.invalid_count === 0 && preview.sender_id_approved;
+  const canSend =
+    preview?.invalid_count === 0 && preview.sender_id_approved && preview.recipient_count > 0;
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-3">
@@ -473,6 +482,13 @@ function BlastForm({ newIdempotencyKey }: { newIdempotencyKey: () => string }) {
                 <InvalidList preview={preview} />
               </div>
             )}
+            {preview.invalid_count === 0 && preview.recipient_count === 0 && (
+              <div className="mb-4">
+                <Alert tone="error" title="Every recipient has opted out">
+                  All the numbers are on an opt-out list, so the blast would send nothing.
+                </Alert>
+              </div>
+            )}
             {!preview.sender_id_approved && (
               <div className="mb-4">
                 <Alert tone="error" title="Sender ID not approved">
@@ -489,6 +505,12 @@ function BlastForm({ newIdempotencyKey }: { newIdempotencyKey: () => string }) {
                   <span className="block text-xs text-text-muted tabular-nums">
                     {countText(preview.duplicate_count, 'duplicate', 'duplicates')} removed (each
                     number gets one message)
+                  </span>
+                )}
+                {preview.opted_out_count > 0 && (
+                  <span className="block text-xs text-text-muted tabular-nums">
+                    {countText(preview.opted_out_count, 'number', 'numbers')} skipped: on an opt-out
+                    list (not sent, not counted against quotas)
                   </span>
                 )}
               </ReviewRow>
@@ -538,6 +560,10 @@ function BlastForm({ newIdempotencyKey }: { newIdempotencyKey: () => string }) {
           <ul className="space-y-3 text-text-muted">
             <Guideline>Philippine mobile numbers only; 09… and 639… are accepted.</Guideline>
             <Guideline>Duplicate numbers are removed: each number gets one message.</Guideline>
+            <Guideline>
+              Numbers on an opt-out list are skipped: they are shown in the review and the report,
+              but not sent.
+            </Guideline>
             <Guideline>
               The whole blast is refused if any entry is invalid or if it would exceed a usage
               quota. Nothing is half-sent.

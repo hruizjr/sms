@@ -37,7 +37,9 @@ type PublicAPIDeps struct {
 	Messages MessageService
 	// Blasts serves /v1/blasts. Without it, the blast routes answer 404.
 	Blasts BlastService
-	Auth   Authenticator
+	// OptOuts serves /v1/opt-outs. Without it, those routes answer 404.
+	OptOuts OptOutService
+	Auth    Authenticator
 	// RateLimiter enforces the request-rate limits per API key and organization. It is required.
 	RateLimiter RequestRateLimiter
 	// Metrics counts limit refusals (optional).
@@ -66,7 +68,7 @@ func mountMessagesAPI(r chi.Router, deps PublicAPIDeps, logger *slog.Logger) {
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(requireAPIKey(deps.Auth, logger), limitPublicAPI(deps.RateLimiter, deps.Metrics, logger))
-		publicapi.HandlerWithOptions(&messagesAPI{svc: deps.Messages, blasts: deps.Blasts, metrics: deps.Metrics, logger: logger}, publicapi.ChiServerOptions{
+		publicapi.HandlerWithOptions(&messagesAPI{svc: deps.Messages, blasts: deps.Blasts, optOuts: deps.OptOuts, metrics: deps.Metrics, logger: logger}, publicapi.ChiServerOptions{
 			BaseRouter:       r,
 			ErrorHandlerFunc: parameterErrorHandler,
 		})
@@ -77,6 +79,7 @@ func mountMessagesAPI(r chi.Router, deps PublicAPIDeps, logger *slog.Logger) {
 type messagesAPI struct {
 	svc     MessageService
 	blasts  BlastService
+	optOuts OptOutService
 	metrics LimitMetrics
 	logger  *slog.Logger
 }
@@ -139,6 +142,9 @@ func (a *messagesAPI) CreateMessage(w http.ResponseWriter, r *http.Request, para
 		w.Header().Set("Retry-After", "1")
 		writePublicProblem(w, r, http.StatusConflict, "idempotency-request-in-progress", "A request with this Idempotency-Key is in progress",
 			"Retry after the indicated delay with the same key and body.", nil)
+	case errors.Is(err, messaging.ErrRecipientOptedOut):
+		writePublicProblem(w, r, http.StatusUnprocessableEntity, "recipient-opted-out", "Recipient opted out",
+			"The recipient is on an opt-out list. Nothing was accepted.", nil)
 	case errors.Is(err, messaging.ErrSenderIDNotApproved):
 		writePublicProblem(w, r, http.StatusUnprocessableEntity, "sender-id-not-approved", "Sender ID not approved",
 			"The sender_id is not an approved sender ID for this account.", nil)

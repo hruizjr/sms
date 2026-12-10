@@ -61,14 +61,15 @@ func TestIntegrationMigrateCommands(t *testing.T) {
 		{"status", exitOK, []string{"VERSION", "20261125041208", "pending", "20261125041208_baseline.sql",
 			"20261126175603_create_tenants.sql", "20261127150000_create_messaging.sql", "20261127200000_create_portal_accounts.sql",
 			"20261128120000_create_security_audit_and_sign_in_limits.sql", "20261128180000_create_api_limits_and_usage.sql",
-			"20261209120000_create_blasts.sql"}},
+			"20261209120000_create_blasts.sql", "20261210120000_create_opt_outs.sql"}},
 		{"up", exitOK, []string{"20261125041208_baseline.sql", "20261126175603_create_tenants.sql",
 			"20261127150000_create_messaging.sql", "20261127200000_create_portal_accounts.sql",
 			"20261128120000_create_security_audit_and_sign_in_limits.sql", "20261128180000_create_api_limits_and_usage.sql",
-			"20261209120000_create_blasts.sql", "database version: 20261209120000"}},
-		{"up", exitOK, []string{"no pending migrations", "database version: 20261209120000"}},
+			"20261209120000_create_blasts.sql", "20261210120000_create_opt_outs.sql", "database version: 20261210120000"}},
+		{"up", exitOK, []string{"no pending migrations", "database version: 20261210120000"}},
 		{"status", exitOK, []string{"applied"}},
-		{"version", exitOK, []string{"20261209120000"}},
+		{"version", exitOK, []string{"20261210120000"}},
+		{"down", exitOK, []string{"20261210120000_create_opt_outs.sql", "database version: 20261209120000"}},
 		{"down", exitOK, []string{"20261209120000_create_blasts.sql", "database version: 20261128180000"}},
 		{"down", exitOK, []string{"20261128180000_create_api_limits_and_usage.sql", "database version: 20261128120000"}},
 		{"down", exitOK, []string{"20261128120000_create_security_audit_and_sign_in_limits.sql", "database version: 20261127200000"}},
@@ -77,7 +78,7 @@ func TestIntegrationMigrateCommands(t *testing.T) {
 		{"down", exitOK, []string{"20261126175603_create_tenants.sql", "database version: 20261125041208"}},
 		{"down", exitOK, []string{"20261125041208_baseline.sql", "database version: 0"}},
 		{"down", exitError, nil},
-		{"up", exitOK, []string{"database version: 20261209120000"}},
+		{"up", exitOK, []string{"database version: 20261210120000"}},
 	}
 	for i, s := range steps {
 		code, out := runCmd(s.command)

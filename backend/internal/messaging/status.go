@@ -63,7 +63,7 @@ const (
 // reasonDescriptions are the human-readable texts of the reason codes (English; clients must not
 // parse them).
 var reasonDescriptions = map[Reason]string{
-	ReasonRecipientOptedOut:           "The recipient is on a suppression list, so the message was not sent.",
+	ReasonRecipientOptedOut:           "The recipient is on an opt-out list, so the message was not sent.",
 	ReasonPolicyViolation:             "The message was not sent because it violates a sending policy.",
 	ReasonProviderRejected:            "The provider refused the message; it was not sent.",
 	ReasonRetriesExhausted:            "The message could not be handed to the provider before the attempt limit was reached; it was not sent.",
@@ -151,7 +151,9 @@ func (s State) IsFinal() bool {
 // by a provider-reported final outcome; an uncertain submission is never moved back to the queue
 // or failed automatically (D-095 interim rule).
 var transitions = map[State][]State{
-	StateQueued:          {StateSubmitting, StateFailed},
+	// queued -> rejected: the recipient is on an opt-out list at hand-off (recipient_opted_out, G11-1); the
+	// message is not sent.
+	StateQueued:          {StateSubmitting, StateFailed, StateRejected},
 	StateSubmitting:      {StateSubmitted, StateRejected, StateFailed, StateQueued, StateSubmitUncertain},
 	StateSubmitted:       {StateDelivered, StateUndelivered, StateUnknown},
 	StateSubmitUncertain: {StateDelivered, StateUndelivered},

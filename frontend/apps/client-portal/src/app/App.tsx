@@ -14,6 +14,7 @@ import { SessionProvider, useSession } from '../features/auth/session';
 import { ComposePage } from '../features/messages/ComposePage';
 import { MessageDetailPage } from '../features/messages/MessageDetailPage';
 import { MessagesPage } from '../features/messages/MessagesPage';
+import { OptOutsPage } from '../features/opt-outs/OptOutsPage';
 import { UsagePage } from '../features/usage/UsagePage';
 import { browserTransport, type Transport } from '../lib/api/client';
 import { Link, navigate, usePath } from '../lib/router';
@@ -27,8 +28,8 @@ export type AppProps = {
 };
 
 /**
- * The client portal (Phase 4 Groups 3 to 7 and 10): sign-in, the organization's messages, message
- * details, single-SMS composition, SMS blasts, API key management and the security audit log, against
+ * The client portal (Phase 4 Groups 3 to 7, 10 and 11): sign-in, the organization's messages, message
+ * details, single-SMS composition, SMS blasts, the opt-out list, API key management and the security audit log, against
  * the session-authenticated portal API.
  * Routes:
  *
@@ -38,6 +39,7 @@ export type AppProps = {
  *   /blasts          SMS blasts (one message to many recipients)
  *   /blasts/new      compose, review and send a blast
  *   /blasts/{id}     a blast's progress, statuses, recipients and CSV report
+ *   /opt-outs        the organization's opt-out list (all roles read; owners and senders add; owners remove)
  *   /api-keys        API keys of the public API (owners)
  *   /audit-log       the organization's security audit log (owners)
  *   /usage           the organization's accepted-message usage and quotas (all roles)
@@ -118,6 +120,9 @@ function Portal({ newIdempotencyKey }: { newIdempotencyKey: (() => string) | und
     const justSent = new URLSearchParams(window.location.search).has('sent');
     page = <BlastDetailPage id={blast[1]} justSent={justSent} />;
     routeKey = `blast:${blast[1]}`;
+  } else if (path === '/opt-outs') {
+    page = <OptOutsPage />;
+    routeKey = 'opt-outs';
   } else if (path === '/api-keys') {
     page = <ApiKeysPage />;
     routeKey = 'api-keys';

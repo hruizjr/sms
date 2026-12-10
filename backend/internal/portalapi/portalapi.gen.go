@@ -56,6 +56,8 @@ const (
 	AuditActionApiKeyList               AuditAction = "api_key.list"
 	AuditActionApiKeyRevoke             AuditAction = "api_key.revoke"
 	AuditActionAuditLogList             AuditAction = "audit_log.list"
+	AuditActionOptOutAdd                AuditAction = "opt_out.add"
+	AuditActionOptOutRemove             AuditAction = "opt_out.remove"
 	AuditActionPortalAccountLocked      AuditAction = "portal.account_locked"
 	AuditActionPortalSignIn             AuditAction = "portal.sign_in"
 	AuditActionPortalSignOut            AuditAction = "portal.sign_out"
@@ -78,6 +80,10 @@ func (e AuditAction) Valid() bool {
 	case AuditActionApiKeyRevoke:
 		return true
 	case AuditActionAuditLogList:
+		return true
+	case AuditActionOptOutAdd:
+		return true
+	case AuditActionOptOutRemove:
 		return true
 	case AuditActionPortalAccountLocked:
 		return true
@@ -317,12 +323,31 @@ func (e MessageStatus) Valid() bool {
 	}
 }
 
+// Defines values for OptOutAddedVia.
+const (
+	OptOutAddedViaApi    OptOutAddedVia = "api"
+	OptOutAddedViaPortal OptOutAddedVia = "portal"
+)
+
+// Valid indicates whether the value is a known member of the OptOutAddedVia enum.
+func (e OptOutAddedVia) Valid() bool {
+	switch e {
+	case OptOutAddedViaApi:
+		return true
+	case OptOutAddedViaPortal:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Permission.
 const (
 	PermissionApiKeysManage Permission = "api_keys:manage"
 	PermissionAuditLogRead  Permission = "audit_log:read"
 	PermissionMessagesRead  Permission = "messages:read"
 	PermissionMessagesSend  Permission = "messages:send"
+	PermissionOptOutsRemove Permission = "opt_outs:remove"
 	PermissionUsageRead     Permission = "usage:read"
 )
 
@@ -336,6 +361,8 @@ func (e Permission) Valid() bool {
 	case PermissionMessagesRead:
 		return true
 	case PermissionMessagesSend:
+		return true
+	case PermissionOptOutsRemove:
 		return true
 	case PermissionUsageRead:
 		return true
@@ -511,7 +538,8 @@ type ApiKeyScope string
 // organization; `details.sender_id` names it), `rate_limit.update` and `rate_limit.reset` (the
 // organization's or an API key's request-rate policy was set, or returned to the default; the
 // target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
-// changed).
+// changed); `opt_out.add` (a portal user or an API key added numbers to the opt-out list;
+// `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number).
 type AuditAction string
 
 // AuditDetails Structured, non-secret details. Only the fields that apply are present.
@@ -526,6 +554,12 @@ type AuditDetails struct {
 
 	// LockedUntil When the account lock ends.
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
+
+	// OptOutCount How many numbers were added or removed (`opt_out.*` only).
+	OptOutCount *int `json:"opt_out_count,omitempty"`
+
+	// PhoneNumberMasked The number added or removed, masked (for example `+63917****567`), when it was one number.
+	PhoneNumberMasked *string `json:"phone_number_masked,omitempty"`
 
 	// PreviousQuota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
 	PreviousQuota *AuditQuota `json:"previous_quota,omitempty"`
@@ -580,7 +614,8 @@ type AuditEvent struct {
 	// organization; `details.sender_id` names it), `rate_limit.update` and `rate_limit.reset` (the
 	// organization's or an API key's request-rate policy was set, or returned to the default; the
 	// target is the API key for a key's policy) and `quota.update` (the organization's usage quotas
-	// changed).
+	// changed); `opt_out.add` (a portal user or an API key added numbers to the opt-out list;
+	// `details.opt_out_count` says how many) and `opt_out.remove` (an owner removed a number).
 	Action AuditAction `json:"action"`
 
 	// Actor The actor or target of an event.
@@ -631,13 +666,15 @@ type AuditParty struct {
 	// Id The resource identifier (an API key's `id`; a UUID otherwise), or `null`.
 	Id *string `json:"id"`
 
-	// Type Actor: `portal_user`, `anonymous` (not signed in) or `system` (the platform, or its local
-	// administration tool). Target: `portal_user`, `portal_session` or `api_key`.
+	// Type Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
+	// `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`
+	// or `api_key`.
 	Type AuditPartyType `json:"type"`
 }
 
-// AuditPartyType Actor: `portal_user`, `anonymous` (not signed in) or `system` (the platform, or its local
-// administration tool). Target: `portal_user`, `portal_session` or `api_key`.
+// AuditPartyType Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
+// `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`
+// or `api_key`.
 type AuditPartyType string
 
 // AuditQuota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
@@ -679,8 +716,11 @@ type Blast struct {
 	// Id Opaque blast identifier assigned at acceptance.
 	Id              BlastId `json:"id"`
 	MessagesCreated int     `json:"messages_created"`
-	RecipientCount  int     `json:"recipient_count"`
-	SegmentCount    int     `json:"segment_count"`
+
+	// OptedOutCount Distinct recipients skipped at acceptance because they were on an opt-out list (no message; not in the counts per status).
+	OptedOutCount  int `json:"opted_out_count"`
+	RecipientCount int `json:"recipient_count"`
+	SegmentCount   int `json:"segment_count"`
 
 	// SenderId An approved sender ID of the organization.
 	//
@@ -736,14 +776,17 @@ type BlastPreview struct {
 	InvalidRecipients []InvalidRecipient `json:"invalid_recipients"`
 	MaxCharacters     int                `json:"max_characters"`
 
-	// RecipientCount Distinct valid recipients, so the messages the blast would create.
+	// OptedOutCount Distinct valid recipients on an opt-out list now. They would be skipped.
+	OptedOutCount int `json:"opted_out_count"`
+
+	// RecipientCount Distinct valid recipients not on an opt-out list, so the messages the blast would create.
 	RecipientCount int `json:"recipient_count"`
 
 	// SegmentCount Segments of each message (the one shared segmentation function).
 	SegmentCount     int  `json:"segment_count"`
 	SenderIdApproved bool `json:"sender_id_approved"`
 
-	// TotalSegments `recipient_count` × `segment_count`: the segments the blast would add to the usage counters.
+	// TotalSegments `recipient_count` × `segment_count`: the segments the blast would add to the usage counters (skipped recipients excluded).
 	TotalSegments int `json:"total_segments"`
 }
 
@@ -798,8 +841,11 @@ type BlastSummary struct {
 	// Id Opaque blast identifier assigned at acceptance.
 	Id              BlastId `json:"id"`
 	MessagesCreated int     `json:"messages_created"`
-	RecipientCount  int     `json:"recipient_count"`
-	SegmentCount    int     `json:"segment_count"`
+
+	// OptedOutCount Distinct recipients skipped at acceptance because they were on an opt-out list (no message; not in the counts per status).
+	OptedOutCount  int `json:"opted_out_count"`
+	RecipientCount int `json:"recipient_count"`
+	SegmentCount   int `json:"segment_count"`
 
 	// SenderId An approved sender ID of the organization.
 	//
@@ -964,6 +1010,42 @@ type MessageList struct {
 
 // MessageStatus Customer-visible status; the same values and meanings as the public API `MessageStatus`.
 type MessageStatus string
+
+// OptOut defines model for OptOut.
+type OptOut struct {
+	// AddedBy The portal user's email address, or the API key's `id`.
+	AddedBy   string         `json:"added_by"`
+	AddedVia  OptOutAddedVia `json:"added_via"`
+	CreatedAt time.Time      `json:"created_at"`
+	Id        string         `json:"id"`
+
+	// PhoneNumber E.164 phone number. Only Philippine mobile numbers (`+639…`) are served.
+	//
+	// Examples: +639000000001
+	PhoneNumber PhoneNumber `json:"phone_number"`
+}
+
+// OptOutAddedVia defines model for OptOut.AddedVia.
+type OptOutAddedVia string
+
+// OptOutAddRequest defines model for OptOutAddRequest.
+type OptOutAddRequest struct {
+	// PhoneNumbers 1 to 10,000 entries as entered, normalized as for blasts. Repeated numbers are added once.
+	PhoneNumbers []string `json:"phone_numbers"`
+}
+
+// OptOutAddResult defines model for OptOutAddResult.
+type OptOutAddResult struct {
+	AddedCount         int `json:"added_count"`
+	AlreadyListedCount int `json:"already_listed_count"`
+	DuplicateCount     int `json:"duplicate_count"`
+}
+
+// OptOutList defines model for OptOutList.
+type OptOutList struct {
+	Data       []OptOut `json:"data"`
+	NextCursor *string  `json:"next_cursor"`
+}
 
 // Permission A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
 type Permission string
@@ -1356,6 +1438,41 @@ type GetMessageParams struct {
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
+// ListOptOutsParams defines parameters for ListOptOuts.
+type ListOptOutsParams struct {
+	// PhoneNumber Return only this number (E.164, or `09XXXXXXXXX`/`639XXXXXXXXX`, normalized as for blasts).
+	PhoneNumber *string `form:"phone_number,omitempty" json:"phone_number,omitempty"`
+
+	// Limit Maximum number of items to return.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`, used with the same filters.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// AddOptOutsParams defines parameters for AddOptOuts.
+type AddOptOutsParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// RemoveOptOutParams defines parameters for RemoveOptOut.
+type RemoveOptOutParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // ListSenderIdsParams defines parameters for ListSenderIds.
 type ListSenderIdsParams struct {
 	// XRequestID Optional correlation identifier, handled exactly as in the public API.
@@ -1405,6 +1522,9 @@ type EstimateMessageJSONRequestBody = MessageEstimateRequest
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = MessageCreateRequest
 
+// AddOptOutsJSONRequestBody defines body for AddOptOuts for application/json ContentType.
+type AddOptOutsJSONRequestBody = OptOutAddRequest
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
 
@@ -1452,6 +1572,15 @@ type ServerInterface interface {
 	// GetMessage Read a message and its status history
 	// (GET /portal/v1/messages/{message_id})
 	GetMessage(w http.ResponseWriter, r *http.Request, messageId MessageId, params GetMessageParams)
+	// ListOptOuts List the organization's opt-out list
+	// (GET /portal/v1/opt-outs)
+	ListOptOuts(w http.ResponseWriter, r *http.Request, params ListOptOutsParams)
+	// AddOptOuts Add numbers to the organization's opt-out list
+	// (POST /portal/v1/opt-outs)
+	AddOptOuts(w http.ResponseWriter, r *http.Request, params AddOptOutsParams)
+	// RemoveOptOut Remove a number from the organization's opt-out list
+	// (DELETE /portal/v1/opt-outs/{opt_out_id})
+	RemoveOptOut(w http.ResponseWriter, r *http.Request, optOutId string, params RemoveOptOutParams)
 	// ListSenderIds List approved sender IDs
 	// (GET /portal/v1/sender-ids)
 	ListSenderIds(w http.ResponseWriter, r *http.Request, params ListSenderIdsParams)
@@ -1554,6 +1683,24 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, par
 // GetMessage Read a message and its status history
 // (GET /portal/v1/messages/{message_id})
 func (_ Unimplemented) GetMessage(w http.ResponseWriter, r *http.Request, messageId MessageId, params GetMessageParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListOptOuts List the organization's opt-out list
+// (GET /portal/v1/opt-outs)
+func (_ Unimplemented) ListOptOuts(w http.ResponseWriter, r *http.Request, params ListOptOutsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddOptOuts Add numbers to the organization's opt-out list
+// (POST /portal/v1/opt-outs)
+func (_ Unimplemented) AddOptOuts(w http.ResponseWriter, r *http.Request, params AddOptOutsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemoveOptOut Remove a number from the organization's opt-out list
+// (DELETE /portal/v1/opt-outs/{opt_out_id})
+func (_ Unimplemented) RemoveOptOut(w http.ResponseWriter, r *http.Request, optOutId string, params RemoveOptOutParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2581,6 +2728,223 @@ func (siw *ServerInterfaceWrapper) GetMessage(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListOptOuts operation middleware
+func (siw *ServerInterfaceWrapper) ListOptOuts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListOptOutsParams
+
+	// ------------- Optional query parameter "phone_number" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "phone_number", r.URL.Query(), &params.PhoneNumber, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "phone_number"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "phone_number", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOptOuts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddOptOuts operation middleware
+func (siw *ServerInterfaceWrapper) AddOptOuts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AddOptOutsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddOptOuts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveOptOut operation middleware
+func (siw *ServerInterfaceWrapper) RemoveOptOut(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "opt_out_id" -------------
+	var optOutId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "opt_out_id", chi.URLParam(r, "opt_out_id"), &optOutId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "opt_out_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RemoveOptOutParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveOptOut(w, r, optOutId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListSenderIds operation middleware
 func (siw *ServerInterfaceWrapper) ListSenderIds(w http.ResponseWriter, r *http.Request) {
 
@@ -2978,6 +3342,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/portal/v1/blasts/{blast_id}/reports", wrapper.GetBlastReport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/opt-outs", wrapper.ListOptOuts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/portal/v1/opt-outs", wrapper.AddOptOuts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/portal/v1/opt-outs/{opt_out_id}", wrapper.RemoveOptOut)
 	})
 
 	return r

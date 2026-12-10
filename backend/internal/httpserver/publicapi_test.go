@@ -79,6 +79,14 @@ func (a *recordingAPI) ListBlastRecipients(context.Context, publicapi.ListBlastR
 	return publicapi.ListBlastRecipients200JSONResponse{Body: publicapi.BlastRecipientList{Data: []publicapi.BlastRecipient{}}}, nil
 }
 
+func (a *recordingAPI) ListOptOuts(context.Context, publicapi.ListOptOutsRequestObject) (publicapi.ListOptOutsResponseObject, error) {
+	return publicapi.ListOptOuts200JSONResponse{Body: publicapi.OptOutList{Data: []publicapi.OptOut{}}}, nil
+}
+
+func (a *recordingAPI) AddOptOuts(context.Context, publicapi.AddOptOutsRequestObject) (publicapi.AddOptOutsResponseObject, error) {
+	return publicapi.AddOptOuts200JSONResponse{}, nil
+}
+
 // testMessage is a synthetic message (synthetic number range, AGENTS.md rule 20).
 func testMessage() publicapi.Message {
 	at := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)

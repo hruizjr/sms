@@ -88,6 +88,24 @@ func (e MessageStatus) Valid() bool {
 	}
 }
 
+// Defines values for OptOutAddedVia.
+const (
+	Api    OptOutAddedVia = "api"
+	Portal OptOutAddedVia = "portal"
+)
+
+// Valid indicates whether the value is a known member of the OptOutAddedVia enum.
+func (e OptOutAddedVia) Valid() bool {
+	switch e {
+	case Api:
+		return true
+	case Portal:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StatusCategory.
 const (
 	Final      StatusCategory = "final"
@@ -131,7 +149,11 @@ type Blast struct {
 	// MessagesCreated Messages created so far (from 0 to `recipient_count`).
 	MessagesCreated int `json:"messages_created"`
 
-	// RecipientCount Distinct recipients, so the number of messages of the blast.
+	// OptedOutCount Distinct recipients skipped at acceptance because they were on an opt-out list. They get no message
+	// and are not part of `recipient_count` or the counts per status.
+	OptedOutCount int `json:"opted_out_count"`
+
+	// RecipientCount Distinct recipients not on an opt-out list, so the number of messages of the blast.
 	RecipientCount int `json:"recipient_count"`
 
 	// SegmentCount Number of SMS segments of each message of the blast.
@@ -206,10 +228,11 @@ type BlastList struct {
 
 // BlastRecipient One distinct recipient of a blast and the current status of its message.
 type BlastRecipient struct {
-	// MessageId The recipient's message, or `null` until it is created.
+	// MessageId The recipient's message, or `null` until it is created (always `null` for a recipient skipped because it was on an opt-out list).
 	MessageId *MessageId `json:"message_id"`
 
-	// Position Place among the blast's distinct recipients, in request order, from 1.
+	// Position Place among the blast's distinct recipients, in request order, from 1. Recipients skipped because they
+	// were on an opt-out list come after the others.
 	Position int `json:"position"`
 
 	// Status Customer-visible message status. Owner-approved set (D-099, 2026-11-25), extensible: new values
@@ -249,7 +272,7 @@ type BlastRecipient struct {
 	StatusCategory StatusCategory `json:"status_category"`
 	StatusReason   *StatusReason  `json:"status_reason"`
 
-	// StatusUpdatedAt When the message's `status` last changed (UTC), or `null` until the message is created.
+	// StatusUpdatedAt When the message's `status` last changed (UTC), or `null` while there is no message.
 	StatusUpdatedAt *time.Time `json:"status_updated_at"`
 
 	// To E.164 phone number, `+` followed by the country code and number, no spaces or punctuation.
@@ -328,7 +351,11 @@ type BlastSummary struct {
 	// MessagesCreated Messages created so far (from 0 to `recipient_count`).
 	MessagesCreated int `json:"messages_created"`
 
-	// RecipientCount Distinct recipients, so the number of messages of the blast.
+	// OptedOutCount Distinct recipients skipped at acceptance because they were on an opt-out list. They get no message
+	// and are not part of `recipient_count` or the counts per status.
+	OptedOutCount int `json:"opted_out_count"`
+
+	// RecipientCount Distinct recipients not on an opt-out list, so the number of messages of the blast.
 	RecipientCount int `json:"recipient_count"`
 
 	// SegmentCount Number of SMS segments of each message of the blast.
@@ -533,6 +560,55 @@ type MessageList struct {
 //   - `failed` — not sent because hand-off to the provider failed permanently or could not be
 //     completed in time (see `status_reason`).
 type MessageStatus string
+
+// OptOut One number on the account's opt-out list.
+type OptOut struct {
+	// AddedVia Where the number was added (`portal` or `api`).
+	AddedVia OptOutAddedVia `json:"added_via"`
+
+	// ApiKeyId The API key that added the number (when `added_via` is `api`), or `null`.
+	ApiKeyId *string `json:"api_key_id"`
+
+	// CreatedAt When the number was added (UTC).
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id Opaque identifier of the entry.
+	Id string `json:"id"`
+
+	// PhoneNumber E.164 phone number, `+` followed by the country code and number, no spaces or punctuation.
+	//
+	// Examples: +639000000001
+	PhoneNumber PhoneNumber `json:"phone_number"`
+}
+
+// OptOutAddedVia Where the number was added (`portal` or `api`).
+type OptOutAddedVia string
+
+// OptOutAddRequest defines model for OptOutAddRequest.
+type OptOutAddRequest struct {
+	// PhoneNumbers 1 to 10,000 numbers in E.164 form. Repeated entries are added once.
+	PhoneNumbers []string `json:"phone_numbers"`
+}
+
+// OptOutAddResult defines model for OptOutAddResult.
+type OptOutAddResult struct {
+	// AddedCount Numbers added to the list by this request.
+	AddedCount int `json:"added_count"`
+
+	// AlreadyListedCount Numbers that were on the list already (unchanged).
+	AlreadyListedCount int `json:"already_listed_count"`
+
+	// DuplicateCount Entries that repeated an earlier entry of the request.
+	DuplicateCount int `json:"duplicate_count"`
+}
+
+// OptOutList defines model for OptOutList.
+type OptOutList struct {
+	Data []OptOut `json:"data"`
+
+	// NextCursor Cursor for the next page, or `null` when there are no more items.
+	NextCursor *string `json:"next_cursor"`
+}
 
 // PhoneNumber E.164 phone number, `+` followed by the country code and number, no spaces or punctuation.
 //
@@ -913,11 +989,48 @@ type GetMessageParams struct {
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
+// ListOptOutsParams defines parameters for ListOptOuts.
+type ListOptOutsParams struct {
+	// PhoneNumber Return only this number (E.164).
+	PhoneNumber *PhoneNumber `form:"phone_number,omitempty" json:"phone_number,omitempty"`
+
+	// Limit Maximum number of items to return.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`. Use it with the same filters as the request
+	// that produced it. Cursors may expire; an invalid or expired cursor returns `400`.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// XRequestID Optional identifier you choose to correlate this request with your own logs. If the value is 1-128
+	// characters, all from `[A-Za-z0-9._-]`, the platform uses it as this request's identifier and
+	// returns it unchanged in the `X-Request-ID` response header and in `request_id` of problem
+	// details. Any other value (empty, too long, or with other characters) is **ignored, not
+	// rejected**: the request is processed normally and the platform generates a new identifier. The
+	// identifier is for troubleshooting only; it has no effect on processing and is unrelated to
+	// `Idempotency-Key`. It need not be unique, and it must not contain personal data or secrets.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// AddOptOutsParams defines parameters for AddOptOuts.
+type AddOptOutsParams struct {
+	// XRequestID Optional identifier you choose to correlate this request with your own logs. If the value is 1-128
+	// characters, all from `[A-Za-z0-9._-]`, the platform uses it as this request's identifier and
+	// returns it unchanged in the `X-Request-ID` response header and in `request_id` of problem
+	// details. Any other value (empty, too long, or with other characters) is **ignored, not
+	// rejected**: the request is processed normally and the platform generates a new identifier. The
+	// identifier is for troubleshooting only; it has no effect on processing and is unrelated to
+	// `Idempotency-Key`. It need not be unique, and it must not contain personal data or secrets.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
 // CreateBlastJSONRequestBody defines body for CreateBlast for application/json ContentType.
 type CreateBlastJSONRequestBody = BlastCreateRequest
 
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = MessageCreateRequest
+
+// AddOptOutsJSONRequestBody defines body for AddOptOuts for application/json ContentType.
+type AddOptOutsJSONRequestBody = OptOutAddRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -942,6 +1055,12 @@ type ServerInterface interface {
 	// GetMessage Get a message and its current status
 	// (GET /v1/messages/{message_id})
 	GetMessage(w http.ResponseWriter, r *http.Request, messageId MessageId, params GetMessageParams)
+	// ListOptOuts List the account's opt-out list
+	// (GET /v1/opt-outs)
+	ListOptOuts(w http.ResponseWriter, r *http.Request, params ListOptOutsParams)
+	// AddOptOuts Add numbers to the account's opt-out list
+	// (POST /v1/opt-outs)
+	AddOptOuts(w http.ResponseWriter, r *http.Request, params AddOptOutsParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -987,6 +1106,18 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, par
 // GetMessage Get a message and its current status
 // (GET /v1/messages/{message_id})
 func (_ Unimplemented) GetMessage(w http.ResponseWriter, r *http.Request, messageId MessageId, params GetMessageParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListOptOuts List the account's opt-out list
+// (GET /v1/opt-outs)
+func (_ Unimplemented) ListOptOuts(w http.ResponseWriter, r *http.Request, params ListOptOutsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddOptOuts Add numbers to the account's opt-out list
+// (POST /v1/opt-outs)
+func (_ Unimplemented) AddOptOuts(w http.ResponseWriter, r *http.Request, params AddOptOutsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1502,6 +1633,127 @@ func (siw *ServerInterfaceWrapper) GetMessage(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListOptOuts operation middleware
+func (siw *ServerInterfaceWrapper) ListOptOuts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListOptOutsParams
+
+	// ------------- Optional query parameter "phone_number" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "phone_number", r.URL.Query(), &params.PhoneNumber, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "phone_number"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "phone_number", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOptOuts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddOptOuts operation middleware
+func (siw *ServerInterfaceWrapper) AddOptOuts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AddOptOutsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddOptOuts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1635,6 +1887,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/blasts/{blast_id}/recipients", wrapper.ListBlastRecipients)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/opt-outs", wrapper.ListOptOuts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/opt-outs", wrapper.AddOptOuts)
 	})
 
 	return r
@@ -3121,6 +3379,355 @@ func (response GetMessage503ApplicationProblemPlusJSONResponse) VisitGetMessageR
 	return err
 }
 
+type ListOptOutsRequestObject struct {
+	Params ListOptOutsParams
+}
+
+type ListOptOutsResponseObject interface {
+	VisitListOptOutsResponse(w http.ResponseWriter) error
+}
+
+type ListOptOuts200ResponseHeaders struct {
+	XRequestID *string
+}
+
+type ListOptOuts200JSONResponse struct {
+	Body    OptOutList
+	Headers ListOptOuts200ResponseHeaders
+}
+
+func (response ListOptOuts200JSONResponse) VisitListOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOptOuts400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListOptOuts400ApplicationProblemPlusJSONResponse) VisitListOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOptOuts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListOptOuts401ApplicationProblemPlusJSONResponse) VisitListOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOptOuts403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListOptOuts403ApplicationProblemPlusJSONResponse) VisitListOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOptOuts429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response ListOptOuts429ApplicationProblemPlusJSONResponse) VisitListOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOptOuts500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListOptOuts500ApplicationProblemPlusJSONResponse) VisitListOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOptOuts503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListOptOuts503ApplicationProblemPlusJSONResponse) VisitListOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOutsRequestObject struct {
+	Params AddOptOutsParams
+	Body   *AddOptOutsJSONRequestBody
+}
+
+type AddOptOutsResponseObject interface {
+	VisitAddOptOutsResponse(w http.ResponseWriter) error
+}
+
+type AddOptOuts200ResponseHeaders struct {
+	XRequestID *string
+}
+
+type AddOptOuts200JSONResponse struct {
+	Body    OptOutAddResult
+	Headers AddOptOuts200ResponseHeaders
+}
+
+func (response AddOptOuts200JSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOuts400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AddOptOuts400ApplicationProblemPlusJSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOuts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AddOptOuts401ApplicationProblemPlusJSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOuts403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AddOptOuts403ApplicationProblemPlusJSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOuts413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response AddOptOuts413ApplicationProblemPlusJSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOuts415ApplicationProblemPlusJSONResponse struct {
+	UnsupportedMediaTypeApplicationProblemPlusJSONResponse
+}
+
+func (response AddOptOuts415ApplicationProblemPlusJSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOuts429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response AddOptOuts429ApplicationProblemPlusJSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOuts500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response AddOptOuts500ApplicationProblemPlusJSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddOptOuts503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response AddOptOuts503ApplicationProblemPlusJSONResponse) VisitAddOptOutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.XRequestID != nil {
+		w.Header().Set("X-Request-ID", fmt.Sprint(*response.Headers.XRequestID))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListBlasts List blasts
@@ -3144,6 +3751,12 @@ type StrictServerInterface interface {
 	// GetMessage Get a message and its current status
 	// (GET /v1/messages/{message_id})
 	GetMessage(ctx context.Context, request GetMessageRequestObject) (GetMessageResponseObject, error)
+	// ListOptOuts List the account's opt-out list
+	// (GET /v1/opt-outs)
+	ListOptOuts(ctx context.Context, request ListOptOutsRequestObject) (ListOptOutsResponseObject, error)
+	// AddOptOuts Add numbers to the account's opt-out list
+	// (POST /v1/opt-outs)
+	AddOptOuts(ctx context.Context, request AddOptOutsRequestObject) (AddOptOutsResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -3377,6 +3990,65 @@ func (sh *strictHandler) GetMessage(w http.ResponseWriter, r *http.Request, mess
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMessageResponseObject); ok {
 		if err := validResponse.VisitGetMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOptOuts operation middleware
+func (sh *strictHandler) ListOptOuts(w http.ResponseWriter, r *http.Request, params ListOptOutsParams) {
+	var request ListOptOutsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListOptOuts(ctx, request.(ListOptOutsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOptOuts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOptOutsResponseObject); ok {
+		if err := validResponse.VisitListOptOutsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddOptOuts operation middleware
+func (sh *strictHandler) AddOptOuts(w http.ResponseWriter, r *http.Request, params AddOptOutsParams) {
+	var request AddOptOutsRequestObject
+
+	request.Params = params
+
+	var body AddOptOutsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddOptOuts(ctx, request.(AddOptOutsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddOptOuts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddOptOutsResponseObject); ok {
+		if err := validResponse.VisitAddOptOutsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

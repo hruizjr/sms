@@ -227,6 +227,14 @@ function ComposeForm({ newIdempotencyKey }: { newIdempotencyKey: () => string })
           setFailure({ title: 'Check the highlighted fields', detail });
           return;
         }
+        case 'recipient-opted-out':
+          setReviewing(false);
+          setFailure({
+            title: 'The recipient has opted out',
+            detail:
+              'This number is on an opt-out list, so it cannot receive messages from your organization. Nothing was sent.',
+          });
+          return;
         case 'sender-id-not-approved':
         case 'destination-not-supported':
         case 'message-too-long':

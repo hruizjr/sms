@@ -93,11 +93,11 @@ func (a *portalAPI) PreviewBlast(w http.ResponseWriter, r *http.Request, _ porta
 		return
 	}
 	out := portalapi.BlastPreview{
-		RecipientCount: len(pv.Plan.Recipients), DuplicateCount: pv.Plan.Duplicates,
+		RecipientCount: len(pv.Plan.Recipients) - pv.OptedOut, DuplicateCount: pv.Plan.Duplicates, OptedOutCount: pv.OptedOut,
 		InvalidRecipients: []portalapi.InvalidRecipient{},
 		Encoding:          portalapi.Encoding(pv.Plan.Segmentation.Encoding), Characters: pv.Plan.Characters,
 		MaxCharacters: messaging.MaxBodyCharacters, SegmentCount: pv.Plan.Segmentation.Segments,
-		TotalSegments: len(pv.Plan.Recipients) * pv.Plan.Segmentation.Segments, SenderIdApproved: pv.SenderIDApproved,
+		TotalSegments: (len(pv.Plan.Recipients) - pv.OptedOut) * pv.Plan.Segmentation.Segments, SenderIdApproved: pv.SenderIDApproved,
 	}
 	if pv.Invalid != nil {
 		out.InvalidCount = pv.Invalid.Total
@@ -177,6 +177,9 @@ func (a *portalAPI) CreateBlast(w http.ResponseWriter, r *http.Request, params p
 		w.Header().Set("Retry-After", "1")
 		writePortalProblem(w, r, http.StatusConflict, "idempotency-request-in-progress", "A request with this Idempotency-Key is in progress",
 			"Retry after the indicated delay with the same key and body.", nil)
+	case errors.Is(err, messaging.ErrRecipientOptedOut):
+		writePortalProblem(w, r, http.StatusUnprocessableEntity, "recipient-opted-out", "Recipient opted out",
+			"Every recipient is on an opt-out list, so the blast would send nothing. Nothing was sent.", nil)
 	case errors.Is(err, messaging.ErrSenderIDNotApproved):
 		writePortalProblem(w, r, http.StatusUnprocessableEntity, "sender-id-not-approved", "Sender ID not approved",
 			"The sender ID is not an approved sender ID for this account.", nil)
@@ -393,7 +396,7 @@ func csvCell(v string) string {
 func toPortalBlastSummary(b messaging.Blast) portalapi.BlastSummary {
 	return portalapi.BlastSummary{
 		Id: b.ID.String(), SenderId: b.SenderID, Encoding: portalapi.Encoding(b.Encoding), SegmentCount: b.SegmentCount,
-		RecipientCount: b.RecipientCount, DuplicateCount: b.DuplicateCount, MessagesCreated: b.MessagesCreated,
+		RecipientCount: b.RecipientCount, DuplicateCount: b.DuplicateCount, OptedOutCount: b.OptedOutCount, MessagesCreated: b.MessagesCreated,
 		Status: portalapi.BlastStatus(b.Status), Channel: portalapi.BlastSummaryChannel(b.Channel), AcceptedAt: b.AcceptedAt.UTC(),
 	}
 }
@@ -402,7 +405,7 @@ func toPortalBlast(b messaging.Blast) portalapi.Blast {
 	s := toPortalBlastSummary(b)
 	out := portalapi.Blast{
 		Id: s.Id, SenderId: s.SenderId, Encoding: s.Encoding, SegmentCount: s.SegmentCount, RecipientCount: s.RecipientCount,
-		DuplicateCount: s.DuplicateCount, MessagesCreated: s.MessagesCreated, Status: s.Status,
+		DuplicateCount: s.DuplicateCount, OptedOutCount: s.OptedOutCount, MessagesCreated: s.MessagesCreated, Status: s.Status,
 		Channel: portalapi.BlastChannel(s.Channel), AcceptedAt: s.AcceptedAt,
 		StatusCounts: make([]portalapi.BlastStatusCount, len(statusOrder)),
 	}

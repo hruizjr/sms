@@ -328,6 +328,9 @@ Choosing a capability for the MVP does not make it buildable. These decisions or
 - **Owner decision (2026-11-26, EX-1 review):** **MVP (manual lists).** Platform-wide and tenant-specific suppression lists are maintained
   and every outbound message is checked before dispatch. Changes are audited and tenant isolation is preserved.
   Keyword opt-out waits for inbound messages (MVP-15). Legal obligations stay open (D-122).
+- **Implemented 2026-12-10 (Phase 4 Group 11, [decision log §29](../engineering/decision-log.md#29-phase-4-group-11--opt-out-lists-2026-12-10)):**
+  manual organization and platform lists, checked at acceptance and before each hand-off, skipped in blasts, changes
+  audited.
 - **Implementation status (2026-11-29):** **not implemented.** No suppression list exists and no recipient is checked
   at acceptance or before dispatch. The public API contract reserves the names `422 recipient-opted-out` and
   `recipient_opted_out`; neither is returned today. The exact enforcement point and the resulting API response and

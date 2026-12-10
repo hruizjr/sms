@@ -22,6 +22,8 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'rate_limit.update': 'Rate limit change',
   'rate_limit.reset': 'Rate limit reset',
   'quota.update': 'Quota change',
+  'opt_out.add': 'Opt-out addition',
+  'opt_out.remove': 'Opt-out removal',
 };
 
 export const ACTIONS = Object.keys(ACTION_LABELS) as AuditAction[];
@@ -88,6 +90,10 @@ export function eventTitle(event: AuditEvent): string {
       return 'Rate limit reset to the default';
     case 'quota.update':
       return 'Usage quotas changed';
+    case 'opt_out.add':
+      return 'Added to the opt-out list';
+    case 'opt_out.remove':
+      return 'Removed from the opt-out list';
   }
 }
 
@@ -144,12 +150,21 @@ export function eventSummary(event: AuditEvent): string {
     return `${rateLimitSubject(event)}: ${ratePolicyText(event.details.rate_limit)}`;
   }
   if (event.details.quota !== undefined) return quotaText(event.details.quota);
+  if (event.action === 'opt_out.add' || event.action === 'opt_out.remove') return optOutText(event);
   if (event.action.startsWith('portal_user.') && event.target?.email) return event.target.email;
   if (event.details.sender_id !== undefined) return event.details.sender_id;
   const name = event.details.api_key_name;
   const reason = reasonText(event);
   if (name !== undefined) return reason === '' ? `“${name}”` : `“${name}” · ${reason}`;
   return reason;
+}
+
+/** "+63917****567" for one number, or "25 numbers" (numbers are never shown in full here). */
+export function optOutText(event: AuditEvent): string {
+  const { phone_number_masked: masked, opt_out_count: count } = event.details;
+  if (masked !== undefined) return masked;
+  if (count === undefined) return '';
+  return count === 1 ? '1 number' : `${count.toLocaleString('en-PH')} numbers`;
 }
 
 /** "5 minutes" (or seconds) for a deduplication interval. */
@@ -159,7 +174,7 @@ export function dedupIntervalText(seconds: number): string {
   return minutes === 1 ? '1 minute' : `${String(minutes)} minutes`;
 }
 
-/** Who acted: the user's email address, "Not signed in", or "System". */
+/** Who acted: the user's email address, "Not signed in", "System", or an API key. */
 export function actorText(event: AuditEvent): string {
   const { actor } = event;
   if (actor.email !== null) return actor.email;
@@ -167,6 +182,8 @@ export function actorText(event: AuditEvent): string {
   if (actor.type === 'system') {
     return event.details.via !== undefined ? `System (${event.details.via})` : 'System';
   }
+  if (actor.type === 'api_key')
+    return actor.id !== null ? `API key …${actor.id.slice(-8)}` : 'API key';
   return actor.id ?? 'Unknown user';
 }
 

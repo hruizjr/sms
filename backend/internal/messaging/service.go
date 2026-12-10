@@ -58,6 +58,9 @@ var (
 	ErrInvalidBody             = errors.New("invalid message body")
 	ErrIdempotencyKeyReused    = errors.New("idempotency key reused with a different request")
 	ErrIdempotencyInProgress   = errors.New("a request with this idempotency key is in progress")
+	// ErrRecipientOptedOut: the destination is on the platform-wide or the organization's opt-out list (G11-1),
+	// or, for a blast, every recipient is.
+	ErrRecipientOptedOut = errors.New("recipient opted out")
 )
 
 // AcceptRequest is a validated request to accept one message.
@@ -117,8 +120,8 @@ var errLostRace = errors.New("idempotency key recorded concurrently")
 //  2. a concurrent request with the same key still in progress: ErrIdempotencyInProgress;
 //  3. a live record with the same request: the original acceptance, Replayed = true.
 //
-// Rejections (sender ID, destination, length) record nothing, so the client can fix the request
-// and retry with the same key.
+// Rejections (sender ID, destination, length, an opted-out recipient) record nothing, so the client can fix
+// the request and retry with the same key.
 //
 // A new acceptance is metered in the same transaction (usage.Record, Phase 4 Group 7): its usage record
 // and counters commit with the message. A replay is found before metering and records no usage. When the
@@ -239,12 +242,20 @@ func (s *Service) checkAcceptable(ctx context.Context, q *sqlcgen.Queries, tid p
 	if !approved {
 		return Segmentation{}, ErrSenderIDNotApproved
 	}
+	// The opt-out lists (G11-1): checked at acceptance, and again before every hand-off to the provider.
+	optedOut, err := q.IsOptedOut(ctx, sqlcgen.IsOptedOutParams{TenantID: tid, PhoneNumber: req.Destination})
+	if err != nil {
+		return Segmentation{}, err
+	}
+	if optedOut {
+		return Segmentation{}, ErrRecipientOptedOut
+	}
 	return seg, nil
 }
 
 func isDomainError(err error) bool {
 	for _, e := range []error{ErrSenderIDNotApproved, ErrDestinationNotSupported, ErrMessageTooLong,
-		ErrInvalidBody, ErrIdempotencyKeyReused, ErrIdempotencyInProgress, ErrNotFound, errLostRace,
+		ErrInvalidBody, ErrIdempotencyKeyReused, ErrIdempotencyInProgress, ErrNotFound, errLostRace, ErrRecipientOptedOut,
 		usage.ErrQuotaExceeded, usage.ErrBusy} {
 		if errors.Is(err, e) {
 			return true

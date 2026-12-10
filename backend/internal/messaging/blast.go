@@ -29,8 +29,9 @@ import (
 // usage counters. A blast that would exceed a quota is refused whole and nothing is stored (owner decision
 // G10-4). The dispatcher then creates the blast's messages in chunks (Dispatcher.expandBlasts); every message
 // is an ordinary message, with the same states, dispatch, retries, receipts and customer-visible statuses as a
-// message submitted alone. Opt-out lists are not checked yet: they are a separate group, required before
-// production (owner decision G10-5).
+// message submitted alone. Entries on an opt-out list at acceptance are skipped (Phase 4 Group 11, G11-2): they
+// are stored after the other recipients, never get a message and are not counted against quotas; a number opted
+// out after acceptance is not sent either (the dispatcher checks before every hand-off, G11-1).
 
 // MaxBlastRecipients is the most entries one blast request may contain, duplicates included (owner decision
 // G10-3).
@@ -127,10 +128,30 @@ func (s *Service) PlanBlast(body string, recipients []string) (BlastPlan, error)
 	case len(recipients) > MaxBlastRecipients:
 		return BlastPlan{}, ErrTooManyRecipients
 	}
-	invalid := &InvalidRecipientsError{}
-	seen := make(map[string]struct{}, len(recipients))
-	plan := BlastPlan{Recipients: make([]string, 0, len(recipients)), Characters: n}
-	for i, to := range recipients {
+	plan := BlastPlan{Characters: n}
+	var invalid *InvalidRecipientsError
+	plan.Recipients, plan.Duplicates, invalid = ValidateRecipients(recipients)
+	plan.Segmentation = Segment(body)
+	if s.caps.MaxSegments > 0 && plan.Segmentation.Segments > s.caps.MaxSegments {
+		return BlastPlan{}, ErrMessageTooLong
+	}
+	if invalid != nil {
+		// The plan of the valid entries is returned too, for the review step's counts; a blast with any
+		// invalid entry is never accepted.
+		return plan, invalid
+	}
+	return plan, nil
+}
+
+// ValidateRecipients checks phone number entries with the destination rules of single messages: each must be
+// an E.164 number the platform serves (D-043). It returns the distinct valid numbers in order (keeping each
+// number's first entry), how many valid entries repeated an earlier one, and the invalid entries (nil when there
+// are none). Blasts and opt-out lists use it.
+func ValidateRecipients(entries []string) (distinct []string, duplicates int, invalid *InvalidRecipientsError) {
+	problems := &InvalidRecipientsError{}
+	seen := make(map[string]struct{}, len(entries))
+	distinct = make([]string, 0, len(entries))
+	for i, to := range entries {
 		code := RecipientProblemCode("")
 		switch {
 		case !e164Pattern.MatchString(to):
@@ -139,29 +160,23 @@ func (s *Service) PlanBlast(body string, recipients []string) (BlastPlan, error)
 			code = RecipientDestinationNotSupported
 		}
 		if code != "" {
-			invalid.Total++
-			if len(invalid.Problems) < MaxReportedRecipientProblems {
-				invalid.Problems = append(invalid.Problems, RecipientProblem{Index: i, Code: code})
+			problems.Total++
+			if len(problems.Problems) < MaxReportedRecipientProblems {
+				problems.Problems = append(problems.Problems, RecipientProblem{Index: i, Code: code})
 			}
 			continue
 		}
 		if _, dup := seen[to]; dup {
-			plan.Duplicates++
+			duplicates++
 			continue
 		}
 		seen[to] = struct{}{}
-		plan.Recipients = append(plan.Recipients, to)
+		distinct = append(distinct, to)
 	}
-	plan.Segmentation = Segment(body)
-	if s.caps.MaxSegments > 0 && plan.Segmentation.Segments > s.caps.MaxSegments {
-		return BlastPlan{}, ErrMessageTooLong
+	if problems.Total > 0 {
+		invalid = problems
 	}
-	if invalid.Total > 0 {
-		// The plan of the valid entries is returned too, for the review step's counts; a blast with any
-		// invalid entry is never accepted.
-		return plan, invalid
-	}
-	return plan, nil
+	return distinct, duplicates, invalid
 }
 
 // BlastPreview is a checked blast before it is submitted (the portal's review step).
@@ -171,11 +186,14 @@ type BlastPreview struct {
 	// Invalid lists the invalid entries, or is nil. A blast with invalid entries cannot be submitted.
 	Invalid          *InvalidRecipientsError
 	SenderIDApproved bool
+	// OptedOut is how many of Plan.Recipients are on an opt-out list now: they would be skipped (G11-2).
+	OptedOut int
 }
 
 // PreviewBlast checks a blast for tenantID without storing anything: PlanBlast (invalid entries are reported
-// in the preview, not as an error), and whether the sender ID is approved for the organization. Quotas are
-// not checked: they are checked at submission, against the counters of that moment.
+// in the preview, not as an error), whether the sender ID is approved for the organization, and how many
+// recipients are on an opt-out list now. Quotas are not checked: they are checked at submission, against the
+// counters of that moment; the opt-out lists are checked again then too.
 func (s *Service) PreviewBlast(ctx context.Context, tenantID tenancy.ID, senderID, body string, recipients []string) (BlastPreview, error) {
 	plan, err := s.PlanBlast(body, recipients)
 	var invalid *InvalidRecipientsError
@@ -183,15 +201,21 @@ func (s *Service) PreviewBlast(ctx context.Context, tenantID tenancy.ID, senderI
 		return BlastPreview{}, err
 	}
 	var approved bool
+	var optedOut []string
 	err = s.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		q := sqlcgen.New(tx)
 		var err error
-		approved, err = sqlcgen.New(tx).IsSenderIDApproved(ctx, sqlcgen.IsSenderIDApprovedParams{TenantID: pgUUID(tenantID), SenderID: senderID})
+		approved, err = q.IsSenderIDApproved(ctx, sqlcgen.IsSenderIDApprovedParams{TenantID: pgUUID(tenantID), SenderID: senderID})
+		if err != nil || len(plan.Recipients) == 0 {
+			return err
+		}
+		optedOut, err = q.FilterOptedOut(ctx, sqlcgen.FilterOptedOutParams{TenantID: pgUUID(tenantID), PhoneNumbers: plan.Recipients})
 		return err
 	})
 	if err != nil {
 		return BlastPreview{}, fmt.Errorf("preview blast: %w", err)
 	}
-	return BlastPreview{Plan: plan, Invalid: invalid, SenderIDApproved: approved}, nil
+	return BlastPreview{Plan: plan, Invalid: invalid, SenderIDApproved: approved, OptedOut: len(optedOut)}, nil
 }
 
 // NormalizeRecipient turns a number as people type it into E.164 where the form is unambiguous (the client
@@ -257,8 +281,12 @@ type Blast struct {
 	SenderID        string
 	Encoding        Encoding
 	SegmentCount    int
-	RecipientCount  int
-	DuplicateCount  int
+	// RecipientCount is the number of the blast's messages: its distinct recipients not on an opt-out list.
+	RecipientCount int
+	DuplicateCount int
+	// OptedOutCount is the number of distinct entries skipped at acceptance because they were on an opt-out
+	// list (G11-2). They are listed after the recipients, without a message, and not in StatusCounts.
+	OptedOutCount   int
 	Channel         usage.Channel
 	AcceptedAt      time.Time
 	MessagesCreated int
@@ -276,8 +304,10 @@ type BlastAcceptResult struct {
 
 // AcceptBlast stores a blast for tenantID in one transaction, or replays the earlier acceptance for the same
 // idempotency key and request, with the rules of Accept: ErrIdempotencyKeyReused, ErrIdempotencyInProgress,
-// or the original acceptance with Replayed = true. A refusal (validation, sender ID, quota) stores nothing,
-// not the idempotency key either. The result shows the blast as it was at acceptance.
+// or the original acceptance with Replayed = true. A refusal (validation, sender ID, every recipient opted out,
+// quota) stores nothing, not the idempotency key either. Recipients on an opt-out list are skipped (G11-2): they
+// are stored after the others, get no message and are not reserved in the quotas. The result shows the blast as
+// it was at acceptance.
 func (s *Service) AcceptBlast(ctx context.Context, tenantID tenancy.ID, req BlastRequest) (BlastAcceptResult, error) {
 	if err := req.Origin.Validate(); err != nil {
 		return BlastAcceptResult{}, err
@@ -329,11 +359,18 @@ func (s *Service) tryAcceptBlast(ctx context.Context, tenantID tenancy.ID, req B
 		if !approved {
 			return ErrSenderIDNotApproved
 		}
+		sending, optedOut, err := splitOptedOut(ctx, q, tid, plan.Recipients)
+		if err != nil {
+			return err
+		}
+		if len(sending) == 0 {
+			return ErrRecipientOptedOut
+		}
 		reference := BlastIdempotencyReference(req.IdempotencyKey)
 		params := sqlcgen.InsertBlastParams{
 			TenantID: tid, ClientReference: req.ClientReference, SenderID: req.SenderID,
 			Encoding: string(plan.Segmentation.Encoding), SegmentCount: int32(plan.Segmentation.Segments), //nolint:gosec // G115: at most 1,600 segments
-			RecipientCount: int32(len(plan.Recipients)), DuplicateCount: int32(plan.Duplicates), //nolint:gosec // G115: at most 100,000
+			RecipientCount: int32(len(sending)), DuplicateCount: int32(plan.Duplicates), OptedOutCount: int32(len(optedOut)), //nolint:gosec // G115: at most 100,000
 			Channel: string(req.Origin.Channel), IdempotencyReference: reference[:],
 		}
 		if req.Origin.RequestID != "" {
@@ -352,7 +389,7 @@ func (s *Service) tryAcceptBlast(ctx context.Context, tenantID tenancy.ID, req B
 			return err
 		}
 		if _, err := q.InsertBlastRecipients(ctx, sqlcgen.InsertBlastRecipientsParams{
-			TenantID: tid, BlastID: inserted.ID, Destinations: plan.Recipients,
+			TenantID: tid, BlastID: inserted.ID, Destinations: sending, OptedOutDestinations: optedOut,
 		}); err != nil {
 			return err
 		}
@@ -368,14 +405,14 @@ func (s *Service) tryAcceptBlast(ctx context.Context, tenantID tenancy.ID, req B
 		}
 		// The whole blast in the counters, last: its counter rows stay locked until the commit.
 		if err := usage.ReserveBlast(ctx, tx, tenantID, usage.BlastReservation{
-			AcceptedAt: inserted.AcceptedAt, Messages: len(plan.Recipients), Segments: plan.Segmentation.Segments,
+			AcceptedAt: inserted.AcceptedAt, Messages: len(sending), Segments: plan.Segmentation.Segments,
 		}); err != nil {
 			return err // a quota refusal or contention rolls the whole blast back
 		}
 		res = BlastAcceptResult{Blast: blastAtAcceptance(Blast{
 			ID: BlastID(inserted.ID.Bytes), ClientReference: req.ClientReference, SenderID: req.SenderID,
 			Encoding: plan.Segmentation.Encoding, SegmentCount: plan.Segmentation.Segments,
-			RecipientCount: len(plan.Recipients), DuplicateCount: plan.Duplicates, Channel: req.Origin.Channel,
+			RecipientCount: len(sending), DuplicateCount: plan.Duplicates, OptedOutCount: len(optedOut), Channel: req.Origin.Channel,
 			AcceptedAt: inserted.AcceptedAt,
 		})}
 		return nil
@@ -388,6 +425,32 @@ func (s *Service) tryAcceptBlast(ctx context.Context, tenantID tenancy.ID, req B
 		return BlastAcceptResult{}, fmt.Errorf("accept blast: %w", err)
 	}
 	return res, err
+}
+
+// splitOptedOut separates the recipients on an opt-out list (platform-wide or the organization's) from the
+// others, keeping the order of each.
+func splitOptedOut(ctx context.Context, q *sqlcgen.Queries, tid pgtype.UUID, recipients []string) (sending, optedOut []string, err error) {
+	listed, err := q.FilterOptedOut(ctx, sqlcgen.FilterOptedOutParams{TenantID: tid, PhoneNumbers: recipients})
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(listed) == 0 {
+		return recipients, []string{}, nil
+	}
+	isListed := make(map[string]struct{}, len(listed))
+	for _, n := range listed {
+		isListed[n] = struct{}{}
+	}
+	sending = make([]string, 0, len(recipients)-len(listed))
+	optedOut = make([]string, 0, len(listed))
+	for _, n := range recipients {
+		if _, ok := isListed[n]; ok {
+			optedOut = append(optedOut, n)
+		} else {
+			sending = append(sending, n)
+		}
+	}
+	return sending, optedOut, nil
 }
 
 // BlastFingerprint returns the SHA-256 of the normalized blast request: the field values and the recipient
@@ -419,7 +482,7 @@ func blastFromRow(r sqlcgen.GetBlastRow) Blast {
 	return Blast{
 		ID: BlastID(r.ID.Bytes), ClientReference: r.ClientReference, SenderID: r.SenderID, Encoding: Encoding(r.Encoding),
 		SegmentCount: int(r.SegmentCount), RecipientCount: int(r.RecipientCount), DuplicateCount: int(r.DuplicateCount),
-		Channel: usage.Channel(r.Channel), AcceptedAt: r.AcceptedAt, MessagesCreated: int(r.MessagesCreated),
+		OptedOutCount: int(r.OptedOutCount), Channel: usage.Channel(r.Channel), AcceptedAt: r.AcceptedAt, MessagesCreated: int(r.MessagesCreated),
 	}
 }
 
@@ -557,6 +620,7 @@ func (s *Service) ListBlastRecipients(ctx context.Context, tenantID tenancy.ID, 
 			params.States = append(params.States, string(st))
 		}
 		params.IncludeUncreated = *f.Status == StatusAccepted
+		params.IncludeOptedOut = *f.Status == StatusRejected
 	}
 	if f.Cursor != "" {
 		c, err := decodeRecipientCursor(f.Cursor)
@@ -585,7 +649,12 @@ func (s *Service) ListBlastRecipients(ctx context.Context, tenantID tenancy.ID, 
 		out = make([]BlastRecipient, len(rows))
 		for i, r := range rows {
 			rec := BlastRecipient{Position: int(r.Position), Destination: r.Destination, Status: StatusAccepted}
-			if r.MessageID.Valid && r.Status != nil {
+			switch {
+			case r.OptedOut:
+				// Skipped at acceptance: no message; shown as rejected with recipient_opted_out (G11-2).
+				reason := ReasonRecipientOptedOut
+				rec.Status, rec.Reason = StatusRejected, &reason
+			case r.MessageID.Valid && r.Status != nil:
 				mid := MessageID(r.MessageID.Bytes)
 				rec.MessageID, rec.Status, rec.StatusUpdatedAt = &mid, State(*r.Status).Status(), r.StatusUpdatedAt
 				if r.StatusReason != nil {

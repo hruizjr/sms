@@ -137,6 +137,9 @@ func (a *messagesAPI) blastRefused(w http.ResponseWriter, r *http.Request, err e
 		w.Header().Set("Retry-After", "1")
 		writePublicProblem(w, r, http.StatusConflict, "idempotency-request-in-progress", "A request with this Idempotency-Key is in progress",
 			"Retry after the indicated delay with the same key and body.", nil)
+	case errors.Is(err, messaging.ErrRecipientOptedOut):
+		writePublicProblem(w, r, http.StatusUnprocessableEntity, "recipient-opted-out", "Recipient opted out",
+			"Every recipient is on an opt-out list, so the blast would send nothing. Nothing was accepted.", nil)
 	case errors.Is(err, messaging.ErrSenderIDNotApproved):
 		writePublicProblem(w, r, http.StatusUnprocessableEntity, "sender-id-not-approved", "Sender ID not approved",
 			"The sender_id is not an approved sender ID for this account.", nil)
@@ -424,8 +427,8 @@ func toPublicBlastSummary(b messaging.Blast) publicapi.BlastSummary {
 	return publicapi.BlastSummary{
 		Id: b.ID.String(), ClientReference: b.ClientReference, SenderId: b.SenderID,
 		Encoding: publicapi.Encoding(b.Encoding), SegmentCount: b.SegmentCount,
-		RecipientCount: b.RecipientCount, DuplicateCount: b.DuplicateCount, MessagesCreated: b.MessagesCreated,
-		Status: publicapi.BlastStatus(b.Status), AcceptedAt: b.AcceptedAt.UTC(),
+		RecipientCount: b.RecipientCount, DuplicateCount: b.DuplicateCount, OptedOutCount: b.OptedOutCount,
+		MessagesCreated: b.MessagesCreated, Status: publicapi.BlastStatus(b.Status), AcceptedAt: b.AcceptedAt.UTC(),
 	}
 }
 
@@ -434,7 +437,7 @@ func toPublicBlast(b messaging.Blast) publicapi.Blast {
 	out := publicapi.Blast{
 		Id: s.Id, ClientReference: s.ClientReference, SenderId: s.SenderId, Encoding: s.Encoding,
 		SegmentCount: s.SegmentCount, RecipientCount: s.RecipientCount, DuplicateCount: s.DuplicateCount,
-		MessagesCreated: s.MessagesCreated, Status: s.Status, AcceptedAt: s.AcceptedAt,
+		OptedOutCount: s.OptedOutCount, MessagesCreated: s.MessagesCreated, Status: s.Status, AcceptedAt: s.AcceptedAt,
 		StatusCounts: make([]publicapi.BlastStatusCount, len(statusOrder)),
 	}
 	for i, st := range statusOrder {
