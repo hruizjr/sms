@@ -195,7 +195,9 @@ LIMIT @batch_size
 FOR UPDATE OF r SKIP LOCKED;
 
 -- name: MarkProviderReceiptMatched :exec
-UPDATE provider_receipts SET matched_at = now() WHERE id = @id;
+-- now() is the start of this transaction. A receipt committed after that moment has a later
+-- received_at, so matched_at is never earlier than received_at (ck_provider_receipts__matched_at).
+UPDATE provider_receipts SET matched_at = greatest(now(), received_at) WHERE id = @id;
 
 -- name: LockMessageStatus :one
 SELECT status FROM messages WHERE tenant_id = @tenant_id AND id = @id FOR UPDATE;

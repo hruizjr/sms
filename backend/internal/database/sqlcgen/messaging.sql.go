@@ -859,9 +859,11 @@ func (q *Queries) LockMessageStatus(ctx context.Context, arg LockMessageStatusPa
 }
 
 const markProviderReceiptMatched = `-- name: MarkProviderReceiptMatched :exec
-UPDATE provider_receipts SET matched_at = now() WHERE id = $1
+UPDATE provider_receipts SET matched_at = greatest(now(), received_at) WHERE id = $1
 `
 
+// now() is the start of this transaction. A receipt committed after that moment has a later
+// received_at, so matched_at is never earlier than received_at (ck_provider_receipts__matched_at).
 func (q *Queries) MarkProviderReceiptMatched(ctx context.Context, id pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, markProviderReceiptMatched, id)
 	return err
