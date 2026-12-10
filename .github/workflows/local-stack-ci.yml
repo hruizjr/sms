@@ -78,13 +78,18 @@ jobs:
           password="$(openssl rand -hex 24)"
           migrator_password="$(openssl rand -hex 24)"
           app_password="$(openssl rand -hex 24)"
+          webhook_key="$(openssl rand -base64 32)"
           echo "::add-mask::${password}"
           echo "::add-mask::${migrator_password}"
           echo "::add-mask::${app_password}"
+          echo "::add-mask::${webhook_key}"
+          # Base64 contains '/' and '+', so the status callback key uses '|' as the sed delimiter.
           sed -e "s/^DB_PASSWORD=.*/DB_PASSWORD=${password}/" \
               -e "s/^DB_MIGRATOR_PASSWORD=.*/DB_MIGRATOR_PASSWORD=${migrator_password}/" \
               -e "s/^DB_APP_PASSWORD=.*/DB_APP_PASSWORD=${app_password}/" \
+              -e "s|^WEBHOOK_SECRET_KEY=.*|WEBHOOK_SECRET_KEY=${webhook_key}|" \
               infra/local/.env.example > infra/local/.env
+          grep -q '^WEBHOOK_SECRET_KEY=.\{44\}$' infra/local/.env
           # Compose refuses to start without a password (no default).
           if docker compose -f infra/local/compose.yaml --env-file /dev/null config --quiet 2>/dev/null; then
             echo "Compose accepted a configuration without DB_PASSWORD"; exit 1
@@ -195,6 +200,11 @@ jobs:
           if ($model.services.dispatcher.environment.DB_USER -ne 'sms_app' -or $model.services.dispatcher.environment.DB_PASSWORD -ne $appPassword) { throw "dispatcher does not connect as sms_app" }
           if ($model.services.dispatcher.environment.SMS_PROVIDER -ne 'simulator') { throw "dispatcher is not configured with the simulator" }
           if ($model.services.dispatcher.ports) { throw "dispatcher must not publish ports" }
+          # Status callbacks (Phase 4 Group 12): the api and the dispatcher get the same key from infra/local/.env,
+          # and private destinations stay refused unless the developer allows them.
+          $webhookKey = $model.services.api.environment.WEBHOOK_SECRET_KEY
+          if (-not $webhookKey -or $model.services.dispatcher.environment.WEBHOOK_SECRET_KEY -ne $webhookKey) { throw "api and dispatcher do not get the same WEBHOOK_SECRET_KEY" }
+          if ($model.services.dispatcher.environment.WEBHOOK_ALLOW_PRIVATE_DESTINATIONS -ne 'false') { throw "private callback destinations are allowed by default" }
           foreach ($svc in 'postgres', 'api') {
             foreach ($port in $model.services.$svc.ports) {
               if ($port.host_ip -ne '127.0.0.1') { throw "$svc publishes a port on '$($port.host_ip)', not 127.0.0.1" }

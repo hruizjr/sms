@@ -6,7 +6,8 @@
 #   migrate   one-off: applies database migrations as the migration role sms_migrator, then exits
 #   api       Go API, connected as the application role sms_app; started only after migrate has
 #             completed successfully
-#   dispatcher  messaging engine; provider SMS_PROVIDER (default: the in-process simulator)
+#   dispatcher  messaging engine; provider SMS_PROVIDER (default: the in-process simulator); also delivers
+#             status callbacks when WEBHOOK_SECRET_KEY is set (Phase 4 Group 12, decision log §30)
 #   m360sim   profile "m360" only: the M360-compatible simulator (Phase 4 Group 9, decision log §27).
 #             Set SMS_PROVIDER=m360 and the M360_* values in .env, then
 #             `docker compose -f infra/local/compose.yaml --profile m360 up -d --build --wait`.
@@ -63,6 +64,18 @@ x-provider: &provider
   M360_DLR_TOKEN: ${M360_DLR_TOKEN:-}
   M360_REPORT_WINDOW: ${M360_REPORT_WINDOW:-10m}
 
+# Status callback settings shared by the api (endpoint management) and the dispatcher (delivery); Phase 4
+# Group 12, decision log §30. WEBHOOK_SECRET_KEY encrypts the endpoints' signing secrets; both services need the
+# same value. It comes from the git-ignored .env and has no default here: unset, status callbacks are off (the
+# portal answers 503 to adding an endpoint and the dispatcher sends nothing). WEBHOOK_ALLOW_PRIVATE_DESTINATIONS
+# lets callbacks reach http and private addresses such as a receiver on this machine (host.docker.internal);
+# development only.
+x-webhooks: &webhooks
+  WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
+  WEBHOOK_ALLOW_PRIVATE_DESTINATIONS: ${WEBHOOK_ALLOW_PRIVATE_DESTINATIONS:-false}
+  WEBHOOK_CONCURRENCY: ${WEBHOOK_CONCURRENCY:-8}
+  WEBHOOK_TIMEOUT: ${WEBHOOK_TIMEOUT:-10s}
+
 services:
   postgres:
     # PostgreSQL 18 (ADR-0005). Tag and multi-platform digest pinned; must stay identical to the
@@ -113,7 +126,7 @@ services:
   api:
     <<: *backend
     environment:
-      <<: [*backend-database, *provider]
+      <<: [*backend-database, *provider, *webhooks]
       DB_USER: sms_app
       DB_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set; add it to infra/local/.env}
       # Listen on all interfaces inside the container; the host publishes it on 127.0.0.1 only.
@@ -145,11 +158,15 @@ services:
     <<: *backend
     entrypoint: ["/usr/local/bin/dispatcher"]
     environment:
-      <<: [*backend-database, *provider]
+      <<: [*backend-database, *provider, *webhooks]
       DB_USER: sms_app
       DB_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set; add it to infra/local/.env}
       SIMULATOR_RECEIPT_DELAY: ${SIMULATOR_RECEIPT_DELAY:-2s}
       SIMULATOR_REPORT_WINDOW: ${SIMULATOR_REPORT_WINDOW:-10m}
+    # Lets status callbacks reach a receiver running on this machine (Linux needs this mapping; Docker Desktop
+    # provides the name itself). Reaching it also needs WEBHOOK_ALLOW_PRIVATE_DESTINATIONS=true.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy

@@ -12,6 +12,8 @@ It is for local development only and is never used in production.
 | `migrate` | One-off: runs `migrate up` as the migration role **`sms_migrator`** once PostgreSQL is healthy, then exits | Nothing |
 | `api` | The Go API, connected as the application role **`sms_app`**. Starts only after `migrate` has **completed successfully**. Health check: `/readyz` | `127.0.0.1:${API_PORT}` (default 8080) |
 
+- **Status callbacks** (Phase 4 Group 12): `api` and `dispatcher` share `WEBHOOK_SECRET_KEY` from `.env`; see
+  [Status callbacks](#status-callbacks-phase-4-group-12) at the end of this file.
 - **Client portal:** not containerised. It runs natively with `pnpm dev` and reaches the API through
   its development proxy (see [section 4](#4-use-the-client-portal-in-the-browser-phase-4-group-3)).
 - **Ports:** every published port is bound to **127.0.0.1 only**, so nothing is reachable from your
@@ -76,6 +78,11 @@ ${EDITOR:-nano} infra/local/.env
 - The two role passwords are set when a new volume is initialised. To change them later, or if your
   volume existed before role separation, follow [section 9](#9-database-roles-and-upgrading-an-existing-database-volume)
   (no data is lost).
+- `WEBHOOK_SECRET_KEY` turns status callbacks on (Phase 4 Group 12). Replace the placeholder from `.env.example`
+  with your own value (`openssl rand -base64 32`, or in PowerShell
+  `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`). An `.env` created
+  before Group 12 lacks it: status callbacks are then off until you add the two `WEBHOOK_*` lines from
+  `.env.example`.
 
 ## 2. Start the stack (one command)
 
@@ -419,7 +426,10 @@ What it checks:
 - a failed migration blocking the API;
 - persistence;
 - volume reset;
-- the upgrade of a volume created before role separation (section 9), with its data kept.
+- the upgrade of a volume created before role separation (section 9), with its data kept;
+- status callbacks: an owner adds an endpoint (here the stack's own `api` container, with
+  `WEBHOOK_ALLOW_PRIVATE_DESTINATIONS=true` for the check's project only), and the dispatcher sends it the test
+  event and the status changes of a message.
 
 It uses its own project, `sms-local-check`, and deletes only that project's containers, volume and
 image. It never touches your `sms-local` data.
@@ -512,3 +522,25 @@ the local **M360-compatible simulator** (`m360sim`, a fake of M360's documented 
 `m360sim` publishes no port and never connects to M360; no SMS is sent. Scenarios by destination are listed in
 [`backend/README.md`](../../backend/README.md#m360-adapter-phase-4-group-9). Remove `SMS_PROVIDER` from `.env` to go
 back to the in-process simulator.
+
+## Status callbacks (Phase 4 Group 12)
+
+Status callbacks are signed `POST` requests that the dispatcher sends to an organization's endpoints for every
+customer-visible status change ([decision log §30](../../docs/engineering/decision-log.md#30-phase-4-group-12--status-callbacks-webhooks-2026-12-10);
+details in [`backend/README.md`](../../backend/README.md#status-callbacks-phase-4-group-12)).
+
+- **Key.** `WEBHOOK_SECRET_KEY` in `infra/local/.env` (Base64 of 32 bytes) encrypts the endpoints' signing secrets;
+  `api` and `dispatcher` both receive it. Without it, the portal's *Status callbacks* page answers that callbacks
+  are unavailable when you add an endpoint. If you change the key later, the secrets already stored can no longer
+  be read: rotate each endpoint's secret in the portal (or reset the volume).
+- **A receiver on your machine.** Endpoints normally must be public `https` URLs. To test with a receiver running
+  on this machine, set `WEBHOOK_ALLOW_PRIVATE_DESTINATIONS=true` in `infra/local/.env`, restart the stack
+  (`docker compose -f infra/local/compose.yaml up -d --wait`), start a receiver that answers `2xx` to `POST` on a port
+  of your machine (listening on all interfaces, not only `127.0.0.1`), and add the endpoint
+  `http://host.docker.internal:<port>/<path>` on the portal's *Status callbacks* page as an owner. The `dispatcher`
+  container maps `host.docker.internal` to your machine (Docker Desktop provides it; on Linux the Compose file adds
+  it). The dispatcher logs a warning while private destinations are allowed. Never set it outside local
+  development (it is refused in production).
+- **What you see.** The page's delivery log shows each attempt; *Send test event* sends a `webhook.test` event.
+  Verify signatures in the receiver with the secret shown once when the endpoint was added (the Standard Webhooks
+  convention, [`contracts/openapi/status-callbacks-v1.yaml`](../../contracts/openapi/status-callbacks-v1.yaml)).

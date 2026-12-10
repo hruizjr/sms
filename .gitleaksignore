@@ -26,3 +26,5 @@ bf214a47bc32cf26eac39ddcd7659654f357a1e0:backend/internal/portal/portal_test.go:
 # the Standard Webhooks specification, used so receivers' libraries accept our signatures (Phase 4 Group 12, G12-5).
 # The vector (example secret, message ID, timestamp and body) is public, belongs to no endpoint and grants no access.
 4acccbd9daedfc1751a5f35dbadbbc730aa54b61:backend/internal/webhook/webhook_test.go:generic-api-key:18
+# - Commit cc6cf77 is the squash-merge of PR #30 on main; same line, same reviewed test vector.
+cc6cf77124240a6f7115e077d41f62aa2a637737:backend/internal/webhook/webhook_test.go:generic-api-key:18
