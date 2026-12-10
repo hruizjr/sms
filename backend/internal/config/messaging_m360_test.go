@@ -19,6 +19,8 @@ func m360Vars(extra map[string]string) map[string]string {
 		EnvM360AppKey:    "synthetic-app-key",
 		EnvM360AppSecret: "synthetic-app-secret",
 		EnvM360DLRToken:  testM360Token,
+		// Synthetic: M360's contracted throughput is unknown (G14-2).
+		EnvDispatchMaxRate: "50",
 	}
 	for k, v := range extra {
 		vars[k] = v
@@ -78,6 +80,7 @@ func TestLoadRejectsInvalidM360Settings(t *testing.T) {
 		{"bad listen address", map[string]string{EnvM360DLRListenAddr: "nowhere"}, EnvM360DLRListenAddr},
 		{"bad source", map[string]string{EnvM360DLRAllowedSources: "10.0.0.0/8, not-an-ip"}, EnvM360DLRAllowedSources},
 		{"negative window", map[string]string{EnvM360ReportWindow: "-1m"}, EnvM360ReportWindow},
+		{"missing max rate", map[string]string{EnvDispatchMaxRate: ""}, EnvDispatchMaxRate},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

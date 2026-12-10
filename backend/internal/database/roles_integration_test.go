@@ -81,7 +81,7 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"platform_security_events sms_migrator",
 		"portal_login_directory sms_migrator", "portal_sessions sms_migrator",
 		"portal_sign_in_failure_budgets sms_migrator", "portal_sign_in_request_buckets sms_migrator",
-		"portal_users sms_migrator", "provider_receipts sms_migrator", "security_audit_events sms_migrator",
+		"portal_users sms_migrator", "provider_rate_buckets sms_migrator", "provider_receipts sms_migrator", "security_audit_events sms_migrator",
 		"sender_ids sms_migrator", "submission_attempts sms_migrator", "tenants sms_migrator",
 		"usage_counters sms_migrator", "usage_quotas sms_migrator",
 		"webhook_deliveries sms_migrator", "webhook_endpoints sms_migrator", "webhook_events sms_migrator",
@@ -126,10 +126,13 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"INSERT": {"tenant_id", "operation", "idempotency_key", "request_fingerprint", "message_id", "expires_at"},
 		"UPDATE": {"request_fingerprint", "message_id", "created_at", "expires_at"}})
 	grant("dispatch_jobs", []string{"SELECT"}, map[string][]string{
-		"INSERT": {"tenant_id", "message_id"}, "UPDATE": {"available_at", "lease_expires_at", "completed_at", "updated_at"}})
+		"INSERT": {"tenant_id", "message_id", "is_blast"}, "UPDATE": {"available_at", "lease_expires_at", "completed_at", "updated_at"}})
 	grant("submission_attempts", []string{"SELECT"}, map[string][]string{
 		"INSERT": {"tenant_id", "message_id", "attempt_number", "provider_id"},
 		"UPDATE": {"state", "provider_message_ref", "provider_result_code", "finished_at"}})
+	// Fair sending (Phase 4 Group 14): the provider's throughput bucket, platform-owned.
+	grant("provider_rate_buckets", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"provider", "tokens", "refilled_at"}, "UPDATE": {"tokens", "refilled_at", "updated_at"}})
 	grant("provider_receipts", []string{"SELECT"}, map[string][]string{
 		"INSERT": {"provider_id", "provider_message_ref", "identity_key", "receipt_status", "provider_status_code", "provider_reported_at", "raw"},
 		"UPDATE": {"matched_at"}})
@@ -358,7 +361,7 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"idempotency_keys, message_bodies, message_charges, message_receipts, messages, message_status_history, message_usage, " +
 				"opt_outs, organization_rate_buckets, organization_rate_limits, platform_opt_outs, platform_security_events, " +
 				"portal_login_directory, portal_sessions, portal_sign_in_failure_budgets, portal_sign_in_request_buckets, " +
-				"portal_users, provider_receipts, " +
+				"portal_users, provider_rate_buckets, provider_receipts, " +
 				"security_audit_events, sender_ids, submission_attempts, tenants, usage_counters, usage_quotas, " +
 				"webhook_deliveries, webhook_endpoints, webhook_events",
 			"owns functions: record_message_usage(uuid,uuid,text,uuid,uuid,timestamp with time zone,date,date,text,integer,bytea,text), " +
@@ -370,7 +373,7 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"idempotency_keys, message_bodies, message_charges, message_receipts, " +
 				"messages, message_status_history, message_usage, opt_outs, organization_rate_buckets, organization_rate_limits, " +
 				"platform_opt_outs, platform_security_events, portal_login_directory, portal_sessions, " +
-				"portal_sign_in_failure_budgets, portal_sign_in_request_buckets, portal_users, provider_receipts, " +
+				"portal_sign_in_failure_budgets, portal_sign_in_request_buckets, portal_users, provider_rate_buckets, provider_receipts, " +
 				"security_audit_events, sender_ids, " +
 				"submission_attempts, tenants, usage_counters, usage_quotas, webhook_deliveries, webhook_endpoints, webhook_events"}},
 	}
@@ -522,7 +525,7 @@ func TestIntegrationProvisioningUpgradesAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	runMigrations(t, ctx, migrator, migrations.FS)
-	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261210230000 {
+	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261210235000 {
 		t.Errorf("version after upgrade = %d", v)
 	}
 	if err := database.CheckApplicationRole(ctx, open(t, dbtest.RoleConfig(t, adminCfg, dbroles.App)).Pool()); err != nil {

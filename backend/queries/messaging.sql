@@ -97,15 +97,28 @@ ORDER BY processed_at, id;
 
 -- Dispatcher -----------------------------------------------------------------------------------
 
+-- name: CountDueDispatchJobs :one
+-- How many of the tenant's jobs are due and unclaimed now, counting at most up_to (the demand of one dispatch
+-- cycle, G14-4).
+SELECT count(*)::integer AS due
+FROM (
+    SELECT 1
+    FROM dispatch_jobs j
+    WHERE j.tenant_id = @tenant_id AND j.completed_at IS NULL AND j.available_at <= now()
+      AND (j.lease_expires_at IS NULL OR j.lease_expires_at <= now())
+    LIMIT @up_to
+) AS d;
+
 -- name: ClaimDispatchJobs :many
--- Claims up to batch_size due jobs of the tenant with a lease. SKIP LOCKED lets several
--- dispatchers run at once; an expired lease (a crashed dispatcher) makes a job claimable again.
+-- Claims up to batch_size due jobs of the tenant with a lease: single messages before blast messages, then the oldest
+-- due first (G14-3). SKIP LOCKED lets several dispatchers run at once; an expired lease (a crashed dispatcher) makes
+-- a job claimable again.
 WITH due AS (
     SELECT j.message_id
     FROM dispatch_jobs j
     WHERE j.tenant_id = @tenant_id AND j.completed_at IS NULL AND j.available_at <= now()
       AND (j.lease_expires_at IS NULL OR j.lease_expires_at <= now())
-    ORDER BY j.available_at
+    ORDER BY j.is_blast, j.available_at
     LIMIT @batch_size
     FOR UPDATE SKIP LOCKED
 )
@@ -215,3 +228,33 @@ VALUES (@tenant_id, @message_id, @provider_receipt_id, @identity_key, @receipt_s
 -- name: FlagConflictingReports :exec
 UPDATE messages SET has_conflicting_reports = true, updated_at = now()
 WHERE tenant_id = @tenant_id AND id = @id;
+
+-- Provider throughput limit (Phase 4 Group 14, G14-2, G14-4). One token bucket per provider in
+-- provider_rate_buckets (platform-owned, no tenant data), shared by every dispatcher. The caller locks the row,
+-- computes the refill from the database clock and writes the result, in one short transaction.
+
+-- name: SetProviderBucketTxSettings :exec
+-- Transaction-local: a database crash can lose at most a fraction of a second of token use (under-use only, the
+-- tokens are taken before the hand-off), and a lock wait is bounded.
+SELECT set_config('synchronous_commit', 'off', true), set_config('lock_timeout', @lock_timeout::text, true);
+
+-- name: EnsureProviderBucket :exec
+INSERT INTO provider_rate_buckets (provider, tokens) VALUES (@provider, @capacity::float8)
+ON CONFLICT (provider) DO NOTHING;
+
+-- name: LockProviderBucket :one
+SELECT tokens, refilled_at, clock_timestamp()::timestamptz AS now
+FROM provider_rate_buckets
+WHERE provider = @provider
+FOR UPDATE;
+
+-- name: SetProviderBucket :exec
+UPDATE provider_rate_buckets
+SET tokens = @tokens::float8, refilled_at = @refilled_at, updated_at = now()
+WHERE provider = @provider;
+
+-- name: ReturnProviderTokens :exec
+-- Returns tokens taken for jobs that another dispatcher claimed first (never above the capacity).
+UPDATE provider_rate_buckets
+SET tokens = LEAST(@capacity::float8, tokens + @returned::float8), updated_at = now()
+WHERE provider = @provider;

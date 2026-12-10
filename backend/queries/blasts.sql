@@ -120,8 +120,8 @@ bodies AS (
     SELECT @tenant_id::uuid, created.id, @body::text FROM created
 ),
 jobs AS (
-    INSERT INTO dispatch_jobs (tenant_id, message_id)
-    SELECT @tenant_id::uuid, created.id FROM created
+    INSERT INTO dispatch_jobs (tenant_id, message_id, is_blast)
+    SELECT @tenant_id::uuid, created.id, true FROM created
 ),
 history AS (
     INSERT INTO message_status_history (tenant_id, message_id, to_status, source)

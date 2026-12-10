@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -48,6 +49,10 @@ type DispatcherConfig struct {
 	// final report after it becomes unknown. Zero disables the transition (there is no universal
 	// default; messaging reliability §5.3).
 	ReportWindow time.Duration
+	// MaxRate is the most hand-offs to the provider per second, shared by every dispatcher (decision log §32,
+	// G14-2); 0 means no limit. RateBurst is the bucket's capacity (0 means one second's worth).
+	MaxRate   float64
+	RateBurst int
 }
 
 // Dispatcher hands queued messages to the provider and applies submission results and receipts.
@@ -62,6 +67,10 @@ type Dispatcher struct {
 	// blastChunk and blastChunks bound blast expansion (BlastChunkSize, BlastChunksPerCycle); replaceable in
 	// tests.
 	blastChunk, blastChunks int
+	// rate is the provider's shared throughput limit (G14-2); turn rotates fair-share remainders (G14-3). Both
+	// are used only by the goroutine that runs the cycles.
+	rate *throughput
+	turn int
 }
 
 // NewDispatcher returns a Dispatcher.
@@ -72,9 +81,17 @@ func NewDispatcher(db *database.DB, p provider.Provider, cfg DispatcherConfig, l
 	if cfg.BatchSize < 1 || cfg.Concurrency < 1 || cfg.MaxAttempts < 1 {
 		return nil, errors.New("dispatcher batch size, concurrency and max attempts must be positive")
 	}
+	if cfg.MaxRate < 0 || math.IsNaN(cfg.MaxRate) || math.IsInf(cfg.MaxRate, 0) || cfg.RateBurst < 0 {
+		return nil, errors.New("dispatcher max rate and rate burst must not be negative")
+	}
+	capacity := float64(cfg.RateBurst)
+	if cfg.MaxRate > 0 && cfg.RateBurst == 0 {
+		capacity = max(1, math.Ceil(cfg.MaxRate))
+	}
 	return &Dispatcher{db: db, provider: p, cfg: cfg, logger: logger, jitter: func() float64 {
 		return 0.5 + rand.Float64()/2 //nolint:gosec // G404: backoff jitter, not security
-	}, blastChunk: BlastChunkSize, blastChunks: BlastChunksPerCycle}, nil
+	}, blastChunk: BlastChunkSize, blastChunks: BlastChunksPerCycle,
+		rate: &throughput{db: db, provider: p.ID(), rate: cfg.MaxRate, capacity: capacity}}, nil
 }
 
 // Run receives the provider's receipts and runs dispatch cycles until ctx is done. It owns the
@@ -118,40 +135,82 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 	}
 }
 
-// CycleStats counts what one cycle did.
+// CycleStats counts what one cycle did. Held counts due messages that the throughput limit left waiting.
 type CycleStats struct {
-	Recovered, Expanded, Dispatched, Receipts, Overdue int
+	Recovered, Expanded, Dispatched, Receipts, Overdue, Held int
 }
 
-// RunOnce runs one cycle over every tenant: recover abandoned attempts, create the messages of accepted
-// blasts (a bounded number of chunks), dispatch due jobs (active tenants only), apply correlated receipts, and move overdue submitted messages to unknown. Each
-// tenant is processed in its own transaction-local context; nothing crosses tenants.
+// RunOnce runs one cycle over every tenant (decision log §32, G14-4):
+//
+//  1. per tenant: recover abandoned attempts, create the messages of accepted blasts (a bounded number of
+//     chunks) and, for active tenants, count the due jobs (at most BatchSize);
+//  2. take up to the total demand from the provider's throughput bucket and divide it fairly (fairShares);
+//  3. per tenant: claim its share of due jobs, singles first, and return unused tokens;
+//  4. hand the claimed messages of all tenants to the provider interleaved, through one pool of Concurrency
+//     workers;
+//  5. per tenant: apply correlated receipts and move overdue submitted messages to unknown.
+//
+// Each tenant is processed in its own transaction-local context; nothing crosses tenants.
 func (d *Dispatcher) RunOnce(ctx context.Context) (CycleStats, error) {
 	var stats CycleStats
-	tenants := tenancy.NewRepository(d.db.Pool())
+	tenants, err := d.allTenants(ctx)
+	if err != nil {
+		return stats, err
+	}
+	var waiting []tenantDemand
+	for _, t := range tenants {
+		due, err := d.prepareTenant(ctx, t, &stats)
+		if err != nil {
+			return stats, fmt.Errorf("tenant %s: %w", t.ID, err)
+		}
+		if due > 0 {
+			waiting = append(waiting, tenantDemand{id: t.ID, due: due})
+		}
+	}
+	if len(waiting) > 0 {
+		n, err := d.dispatchFair(ctx, waiting, &stats)
+		stats.Dispatched += n
+		if err != nil {
+			return stats, fmt.Errorf("dispatch: %w", err)
+		}
+	}
+	for _, t := range tenants {
+		if err := d.finishTenant(ctx, t, &stats); err != nil {
+			return stats, fmt.Errorf("tenant %s: %w", t.ID, err)
+		}
+	}
+	return stats, nil
+}
+
+func (d *Dispatcher) allTenants(ctx context.Context) ([]tenancy.Tenant, error) {
+	repo := tenancy.NewRepository(d.db.Pool())
+	var all []tenancy.Tenant
 	var after tenancy.ID
 	for {
-		page, err := tenants.List(ctx, after, tenancy.MaxPageSize)
+		page, err := repo.List(ctx, after, tenancy.MaxPageSize)
 		if err != nil {
-			return stats, err
+			return nil, err
 		}
-		for _, t := range page {
-			if err := d.runTenant(ctx, t, &stats); err != nil {
-				return stats, fmt.Errorf("tenant %s: %w", t.ID, err)
-			}
-		}
+		all = append(all, page...)
 		if len(page) < tenancy.MaxPageSize {
-			return stats, nil
+			return all, nil
 		}
 		after = page[len(page)-1].ID
 	}
 }
 
-func (d *Dispatcher) runTenant(ctx context.Context, t tenancy.Tenant, stats *CycleStats) error {
+// tenantDemand is an active tenant's number of due jobs in this cycle (at most BatchSize).
+type tenantDemand struct {
+	id  tenancy.ID
+	due int
+}
+
+// prepareTenant runs phase 1 for one tenant and returns its demand (0 for a tenant that is not active).
+func (d *Dispatcher) prepareTenant(ctx context.Context, t tenancy.Tenant, stats *CycleStats) (int, error) {
 	n, err := d.recoverAbandoned(ctx, t.ID)
 	stats.Recovered += n
 	if err != nil {
-		return fmt.Errorf("recover abandoned attempts: %w", err)
+		return 0, fmt.Errorf("recover abandoned attempts: %w", err)
 	}
 	// A blast's messages are created whatever the tenant's status: they then wait in the queue like any other.
 	// An expansion failure is logged and does not stop this tenant's dispatch: messages already created keep
@@ -162,14 +221,26 @@ func (d *Dispatcher) runTenant(ctx context.Context, t tenancy.Tenant, stats *Cyc
 		d.logger.ErrorContext(ctx, "blast expansion failed", slog.String("tenant_id", t.ID.String()), slog.String("error", err.Error()))
 	}
 	// Messages of a pending or suspended tenant stay queued; they are not failed.
-	if t.Status == tenancy.StatusActive {
-		n, err = d.dispatchDue(ctx, t.ID)
-		stats.Dispatched += n
-		if err != nil {
-			return fmt.Errorf("dispatch: %w", err)
-		}
+	if t.Status != tenancy.StatusActive {
+		return 0, nil
 	}
-	n, err = d.applyReceipts(ctx, t.ID)
+	var due int32
+	err = d.db.InTenantTx(ctx, t.ID, func(tx pgx.Tx) error {
+		var err error
+		due, err = sqlcgen.New(tx).CountDueDispatchJobs(ctx, sqlcgen.CountDueDispatchJobsParams{
+			TenantID: pgUUID(t.ID), UpTo: int32(d.cfg.BatchSize), //nolint:gosec // G115: small configured value
+		})
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count due jobs: %w", err)
+	}
+	return int(due), nil
+}
+
+// finishTenant runs phase 5 for one tenant.
+func (d *Dispatcher) finishTenant(ctx context.Context, t tenancy.Tenant, stats *CycleStats) error {
+	n, err := d.applyReceipts(ctx, t.ID)
 	stats.Receipts += n
 	if err != nil {
 		return fmt.Errorf("apply receipts: %w", err)
@@ -182,41 +253,114 @@ func (d *Dispatcher) runTenant(ctx context.Context, t tenancy.Tenant, stats *Cyc
 	return nil
 }
 
-// dispatchDue claims the tenant's due jobs and hands them to the provider, with bounded
-// concurrency.
-func (d *Dispatcher) dispatchDue(ctx context.Context, tenantID tenancy.ID) (int, error) {
+// dispatchFair runs phases 2 to 4: it takes tokens for the total demand, divides them fairly, claims each
+// tenant's share and hands the claimed messages off interleaved. It returns the number of jobs claimed.
+func (d *Dispatcher) dispatchFair(ctx context.Context, waiting []tenantDemand, stats *CycleStats) (int, error) {
+	demands := make([]int, len(waiting))
+	total := 0
+	for i, w := range waiting {
+		demands[i] = w.due
+		total += w.due
+	}
+	tokens, err := d.rate.take(ctx, total)
+	if errors.Is(err, errThroughputBusy) {
+		// Another dispatcher holds the bucket; nothing is sent this cycle (the messages wait).
+		d.logger.WarnContext(ctx, "provider throughput bucket busy; skipping dispatch this cycle")
+		stats.Held += total
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	stats.Held += total - tokens
+	shares := fairShares(demands, tokens, d.turn)
+	d.turn++
+
+	claimed := make([][]pgtype.UUID, len(waiting))
+	used := 0
+	var claimErr error
+	for i, w := range waiting {
+		if shares[i] == 0 {
+			continue
+		}
+		ids, err := d.claim(ctx, w.id, shares[i])
+		if err != nil {
+			claimErr = fmt.Errorf("claim jobs of tenant %s: %w", w.id, err)
+			break
+		}
+		claimed[i] = ids
+		used += len(ids)
+	}
+	// Tokens for jobs that another dispatcher claimed first (or that were not claimed after an error) are
+	// returned. A failure to return them only under-uses the rate.
+	if unused := tokens - used; unused > 0 {
+		if err := d.rate.giveBack(ctx, unused); err != nil && ctx.Err() == nil {
+			d.logger.WarnContext(ctx, "could not return unused throughput tokens", slog.Int("tokens", unused), slog.String("error", err.Error()))
+		}
+	}
+	dispatchErr := d.handOff(ctx, interleave(waiting, claimed))
+	return used, errors.Join(claimErr, dispatchErr)
+}
+
+// claim claims up to limit due jobs of the tenant with a lease, single messages first.
+func (d *Dispatcher) claim(ctx context.Context, tenantID tenancy.ID, limit int) ([]pgtype.UUID, error) {
 	var ids []pgtype.UUID
 	err := d.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		ids, err = sqlcgen.New(tx).ClaimDispatchJobs(ctx, sqlcgen.ClaimDispatchJobsParams{
-			TenantID: pgUUID(tenantID), BatchSize: int32(d.cfg.BatchSize), LeaseSeconds: d.cfg.Lease.Seconds(), //nolint:gosec // G115: small configured value
+			TenantID: pgUUID(tenantID), BatchSize: int32(limit), LeaseSeconds: d.cfg.Lease.Seconds(), //nolint:gosec // G115: at most BatchSize
 		})
 		return err
 	})
-	if err != nil {
-		return 0, err
+	return ids, err
+}
+
+// handOffJob is one claimed message to hand to the provider.
+type handOffJob struct {
+	tenantID tenancy.ID
+	id       MessageID
+}
+
+// interleave orders the claimed jobs one from each tenant in turn, so no tenant's batch waits behind another's.
+func interleave(waiting []tenantDemand, claimed [][]pgtype.UUID) []handOffJob {
+	var jobs []handOffJob
+	for k := 0; ; k++ {
+		added := false
+		for i, ids := range claimed {
+			if k < len(ids) {
+				jobs = append(jobs, handOffJob{tenantID: waiting[i].id, id: MessageID(ids[k].Bytes)})
+				added = true
+			}
+		}
+		if !added {
+			return jobs
+		}
 	}
+}
+
+// handOff hands the jobs to the provider in order with at most Concurrency in flight, and waits for all of them.
+func (d *Dispatcher) handOff(ctx context.Context, jobs []handOffJob) error {
 	sem := make(chan struct{}, d.cfg.Concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var firstErr error
-	for _, id := range ids {
+	for _, j := range jobs {
 		sem <- struct{}{}
 		wg.Add(1)
-		go func(id MessageID) {
+		go func(j handOffJob) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if err := d.dispatchOne(ctx, tenantID, id); err != nil {
+			if err := d.dispatchOne(ctx, j.tenantID, j.id); err != nil {
 				mu.Lock()
 				if firstErr == nil {
 					firstErr = err
 				}
 				mu.Unlock()
 			}
-		}(MessageID(id.Bytes))
+		}(j)
 	}
 	wg.Wait()
-	return len(ids), firstErr
+	return firstErr
 }
 
 // attemptStart is what the first transaction of a dispatch hands to the provider call.
