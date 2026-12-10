@@ -88,8 +88,16 @@ func (e *env) dispatcher(p provider.Provider) *Dispatcher {
 	return d
 }
 
-// tenant creates an active tenant with the approved sender ID.
+// tenant creates an active tenant with the approved sender ID, a rate and ample credit (billingtest.Fund).
 func (e *env) tenant(name string) tenancy.ID {
+	e.t.Helper()
+	id := e.unfundedTenant(name)
+	billingtest.Fund(e.ctx, e.t, e.app, id)
+	return id
+}
+
+// unfundedTenant creates an active tenant with the approved sender ID and an API key, but no rate and no credit.
+func (e *env) unfundedTenant(name string) tenancy.ID {
 	e.t.Helper()
 	repo := tenancy.NewRepository(e.app.Pool())
 	t, err := repo.Create(e.ctx, name)
@@ -102,7 +110,6 @@ func (e *env) tenant(name string) tenancy.ID {
 	if err := e.svc.ApproveSenderID(e.ctx, t.ID, senderID, "test"); err != nil {
 		e.t.Fatal(err)
 	}
-	billingtest.Fund(e.ctx, e.t, e.app, t.ID)
 	key, _, err := apikey.NewService(e.app).Create(e.ctx, t.ID, "messaging test", []apikey.Scope{apikey.ScopeMessagesSend}, audit.System, "test")
 	if err != nil {
 		e.t.Fatal(err)
