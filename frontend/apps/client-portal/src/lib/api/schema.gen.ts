@@ -81,6 +81,133 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/portal/v1/blast-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a blast before sending it (the review step)
+         * @description Validates a blast without storing or sending anything (owner decision M360-6: a review and
+         *     confirmation step before a blast is sent). Recipients are normalized first: spaces, dashes, dots and
+         *     parentheses are removed, and the local forms `09XXXXXXXXX` and `639XXXXXXXXX` become `+639XXXXXXXXX`.
+         *     The answer counts the distinct valid recipients and the repeated ones, lists the first 100 invalid
+         *     entries, and gives the segments of the message and whether the sender ID is approved. It does not
+         *     check usage quotas (the submission does) and gives no cost: billing is not enabled. Requires
+         *     `messages:send`. Not rate-limited as a submission.
+         */
+        post: operations["previewBlast"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/blasts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List blasts
+         * @description The organization's blasts, newest first, with their progress. Requires `messages:read`.
+         */
+        get: operations["listBlasts"];
+        put?: never;
+        /**
+         * Send a blast (one message to many recipients)
+         * @description Accepts a blast through the same messaging engine and rules as `POST /v1/blasts` (decision log §28):
+         *     up to 100,000 recipient entries, normalized as in the review step; every entry must be valid or the
+         *     whole request is refused (`400`, the first 100 invalid entries in `errors` as `/recipients/<index>`);
+         *     repeated numbers receive the message once; the whole blast must fit in the organization's usage
+         *     quotas or nothing is stored (`429 quota-exceeded`, reason `quota_exhausted` or
+         *     `blast_exceeds_quota`). The portal generates one `Idempotency-Key` per intended blast and reuses it
+         *     on retries. One request of the organization's submit rate limit. Recipients are **not** checked
+         *     against opt-out lists yet (a separate group, required before production). Requires `messages:send`.
+         */
+        post: operations["createBlast"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/blasts/{blast_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a blast and its counts per status
+         * @description One blast of the organization with the number of its messages in each status (adding up to the
+         *     number of recipients). A blast of another organization is reported as `404`. Requires
+         *     `messages:read`.
+         */
+        get: operations["getBlast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/blasts/{blast_id}/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a blast's recipients and their statuses
+         * @description The blast's distinct recipients in request order, each with its message's current status (a
+         *     recipient whose message is not created yet shows `accepted` and no message). Optional filter by
+         *     status. Requires `messages:read`.
+         */
+        get: operations["listBlastRecipients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/blasts/{blast_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a blast's per-recipient report (CSV)
+         * @description Every distinct recipient of the blast with its message's current status, as a CSV file (UTF-8,
+         *     header row, comma-separated, RFC 4180 quoting) with the columns `position`, `to`, `message_id`,
+         *     `status`, `status_category`, `status_reason`, `status_updated_at`. The rows are read page by page, so
+         *     a status can change while the file is produced. The message text is not included. Cells that a
+         *     spreadsheet could read as a formula (starting with `=`, `+`, `-`, `@`, a tab or a carriage return)
+         *     are prefixed with `'`, except E.164 phone numbers (`+` and digits only), which cannot carry a
+         *     formula. Requires `messages:read`.
+         */
+        get: operations["getBlastReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/portal/v1/message-estimates": {
         parameters: {
             query?: never;
@@ -418,6 +545,86 @@ export interface components {
             default: boolean;
             requests_per_second: number;
         };
+        /** @description A blast with its counts per status (one item per status, adding up to `recipient_count`). */
+        Blast: components["schemas"]["BlastSummary"] & {
+            status_counts: components["schemas"]["BlastStatusCount"][];
+        };
+        BlastCreateRequest: {
+            body: string;
+            /**
+             * @description 1 to 100,000 entries as entered (for example from an uploaded file). Each is normalized (spaces,
+             *     dashes, dots and parentheses removed; `09XXXXXXXXX` and `639XXXXXXXXX` become `+639XXXXXXXXX`)
+             *     and must then be a Philippine mobile number in E.164 form.
+             */
+            recipients: string[];
+            sender_id: components["schemas"]["SenderId"];
+        };
+        /** @description Opaque blast identifier assigned at acceptance. */
+        BlastId: string;
+        BlastList: {
+            data: components["schemas"]["BlastSummary"][];
+            next_cursor: string | null;
+        };
+        BlastPreview: {
+            characters: number;
+            /** @description Valid entries that repeat an earlier recipient (sent once). */
+            duplicate_count: number;
+            encoding: components["schemas"]["Encoding"];
+            /** @description Invalid entries. A blast with any invalid entry is refused whole. */
+            invalid_count: number;
+            /** @description The first 100 invalid entries. */
+            invalid_recipients: components["schemas"]["InvalidRecipient"][];
+            max_characters: number;
+            /** @description Distinct valid recipients, so the messages the blast would create. */
+            recipient_count: number;
+            /** @description Segments of each message (the one shared segmentation function). */
+            segment_count: number;
+            sender_id_approved: boolean;
+            /** @description `recipient_count` × `segment_count`: the segments the blast would add to the usage counters. */
+            total_segments: number;
+        };
+        BlastRecipient: {
+            /** @description The recipient's message, or `null` until it is created. */
+            message_id: string | null;
+            position: number;
+            status: components["schemas"]["MessageStatus"];
+            status_category: components["schemas"]["StatusCategory"];
+            status_reason: components["schemas"]["StatusReason"] | null;
+            /** Format: date-time */
+            status_updated_at: string | null;
+            to: components["schemas"]["PhoneNumber"];
+        };
+        BlastRecipientList: {
+            data: components["schemas"]["BlastRecipient"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description `processing` while some messages wait to be handed to the provider (or are not created yet); `completed` when none does.
+         * @enum {string}
+         */
+        BlastStatus: "processing" | "completed";
+        BlastStatusCount: {
+            count: number;
+            status: components["schemas"]["MessageStatus"];
+        };
+        /** @description A blast without its counts per status. The message text is never returned. */
+        BlastSummary: {
+            /** Format: date-time */
+            accepted_at: string;
+            /**
+             * @description Submitted through the public API or the portal.
+             * @enum {string}
+             */
+            channel: "api" | "portal";
+            duplicate_count: number;
+            encoding: components["schemas"]["Encoding"];
+            id: components["schemas"]["BlastId"];
+            messages_created: number;
+            recipient_count: number;
+            segment_count: number;
+            sender_id: components["schemas"]["SenderId"];
+            status: components["schemas"]["BlastStatus"];
+        };
         /**
          * @description Encoding chosen by the platform from the message text.
          * @enum {string}
@@ -432,6 +639,14 @@ export interface components {
             parameter?: string;
             /** @description JSON Pointer to the invalid body field, for example `/to`. */
             pointer?: string;
+        };
+        InvalidRecipient: {
+            /** @enum {string} */
+            code: "invalid_phone_number" | "destination_not_supported";
+            /** @description Position of the entry in `recipients`, from 0. */
+            index: number;
+            /** @description The entry as sent. */
+            value: string;
         };
         /** @description A message of the organization. The message text is never returned (data minimization). */
         Message: {
@@ -513,6 +728,7 @@ export interface components {
              *     - `message_exceeds_quota` — the message alone is larger than a quota (for example more
              *       segments than a daily segment quota), so it can never be accepted under the current quotas;
              *       there is no `Retry-After`.
+             *     - `blast_exceeds_quota` — the blast alone is larger than a quota; there is no `Retry-After`.
              */
             reason?: string;
             /** @description The request identifier. */
@@ -664,6 +880,26 @@ export interface components {
                  *       ]
                  *     }
                  */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description The blast was not accepted, and nothing was stored. Problem types:
+         *
+         *     - `rate-limited` — the organization's submission rate limit (shared with its API keys) was
+         *       exceeded. `Retry-After` (always present).
+         *     - `quota-exceeded` — the whole blast does not fit in one of the organization's usage quotas:
+         *       `quota_exhausted` (`Retry-After` present) or `blast_exceeds_quota` (the blast alone is larger than
+         *       a quota; `Retry-After` is **absent**, because waiting cannot help). A blast is never accepted in
+         *       part.
+         */
+        BlastCreateTooManyRequests: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
@@ -945,6 +1181,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description The blast `id` returned at acceptance. */
+        BlastIdPath: components["schemas"]["BlastId"];
         /**
          * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
          *     (`csrf-token-invalid`) and nothing is processed.
@@ -1121,6 +1359,236 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    previewBlast: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlastCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The review of the blast. Nothing was stored. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlastPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableMessage"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listBlasts: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`, used with the same filters. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of items to return. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of blasts. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlastList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createBlast: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description A unique value per intended send (the portal uses a random UUID), reused unchanged on retries.
+                 *     Same rules as the public API (ADR-0018): scope is the organization + this operation; a different
+                 *     body with the same key receives `422` (`idempotency-key-reused`); an identical body is replayed
+                 *     with `Idempotent-Replayed: true`; keys are kept for seven days.
+                 * @example 0c9d4bf1-3b52-4f6e-9a57-3f0b6f2f9b1e
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlastCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted (or replayed for the same key and body), as it was at acceptance. Not a delivery report. */
+            202: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Blast"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["IdempotencyRequestInProgress"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["UnprocessableMessage"];
+            429: components["responses"]["BlastCreateTooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getBlast: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The blast `id` returned at acceptance. */
+                blast_id: components["parameters"]["BlastIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The blast. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Blast"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listBlastRecipients: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`, used with the same filters. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of items to return. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Return only recipients whose message is currently in this status. */
+                status?: components["schemas"]["MessageStatus"];
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The blast `id` returned at acceptance. */
+                blast_id: components["parameters"]["BlastIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of recipients. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlastRecipientList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBlastReport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The blast `id` returned at acceptance. */
+                blast_id: components["parameters"]["BlastIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    /** @description `attachment; filename="<blast id>.csv"`. */
+                    "Content-Disposition"?: string;
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
     };
