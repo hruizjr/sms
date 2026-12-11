@@ -15,7 +15,8 @@ import (
 //	tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
 //
 // so a query sees and writes only the rows of the tenant stored in the setting app.tenant_id, and
-// no rows at all when the setting is missing or empty. InTenantTx is the only code that sets it.
+// no rows at all when the setting is missing or empty. InTenantTx and InNewTenantTx are the only code
+// that set it.
 
 // TenantSetting is the PostgreSQL setting read by the row-level security policies.
 const TenantSetting = "app.tenant_id"
@@ -44,14 +45,43 @@ func (db *DB) InTenantTx(ctx context.Context, tenantID [16]byte, fn func(tx pgx.
 		return err
 	}
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		// set_config with a bound parameter (SET LOCAL cannot take one, and building the value into
-		// the SQL text would be injection-prone); ::uuid::text stores the canonical lower-case form.
-		if _, err := tx.Exec(ctx, `SELECT set_config('`+TenantSetting+`', $1::uuid::text, true)`,
-			pgtype.UUID{Bytes: tenantID, Valid: true}); err != nil {
-			return fmt.Errorf("set tenant context: %w", err)
+		if err := setTenant(ctx, tx, tenantID); err != nil {
+			return err
 		}
 		return fn(tx)
 	})
+}
+
+// InNewTenantTx runs create and then fn in one transaction. create runs without tenant context and returns
+// the ID of the tenant it registered (the tenants registry is platform-owned); app.tenant_id is then set to
+// that ID, transaction-locally exactly as in InTenantTx, before fn runs. It lets a tenant's registration and
+// its first tenant-owned records (the creation's audit record, Phase 4 Group 8) commit together or not at
+// all. The ID comes from the database, never from user input.
+func (db *DB) InNewTenantTx(ctx context.Context, create func(tx pgx.Tx) ([16]byte, error), fn func(tx pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		tenantID, err := create(tx)
+		if err != nil {
+			return err
+		}
+		if err := ValidateTenantID(tenantID); err != nil {
+			return err
+		}
+		if err := setTenant(ctx, tx, tenantID); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+// setTenant sets app.tenant_id for the rest of tx only. set_config with a bound parameter (SET LOCAL cannot
+// take one, and building the value into the SQL text would be injection-prone); ::uuid::text stores the
+// canonical lower-case form.
+func setTenant(ctx context.Context, tx pgx.Tx, tenantID [16]byte) error {
+	if _, err := tx.Exec(ctx, `SELECT set_config('`+TenantSetting+`', $1::uuid::text, true)`,
+		pgtype.UUID{Bytes: tenantID, Valid: true}); err != nil {
+		return fmt.Errorf("set tenant context: %w", err)
+	}
+	return nil
 }
 
 // ValidateTenantID returns ErrInvalidTenantID unless id is a non-nil RFC 9562 UUID: variant bits

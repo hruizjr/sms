@@ -39,6 +39,18 @@ const (
 	ActionStepUp                  Action = "admin.step_up"
 	ActionPlatformAuditList       Action = "platform_audit.list"
 	ActionProductionEnabled       Action = "admin.production_enabled"
+
+	// Organizations, rate limits and quotas (pull request 8.3; G8-6, G8-8, DG-4.6).
+	ActionTenantCreate     Action = "tenant.create"
+	ActionTenantActivate   Action = "tenant.activate"
+	ActionTenantSuspend    Action = "tenant.suspend"
+	ActionTenantReactivate Action = "tenant.reactivate"
+	ActionRateLimitUpdate  Action = "rate_limit.update"
+	ActionRateLimitReset   Action = "rate_limit.reset"
+	ActionQuotaUpdate      Action = "quota.update"
+	// ActionTenantDataRead is an audited read of one organization's data, with the data area in the details
+	// (DG-4.6, DG-6.1 rule 4).
+	ActionTenantDataRead Action = "tenant_data.read"
 )
 
 // Actions lists every action of this pull request (the audit page's filter and the tests).
@@ -47,13 +59,24 @@ var Actions = []Action{
 	ActionEnable, ActionRoleChange, ActionMFAReset, ActionSessionsRevoke, ActionSignIn, ActionSignOut, ActionMFAEnrol,
 	ActionMFAFailure, ActionRecoveryCodeUse, ActionRecoveryCodesRegenerate, ActionPasswordChange, ActionThrottled,
 	ActionStepUp, ActionPlatformAuditList, ActionProductionEnabled,
+	ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
+	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionTenantDataRead,
 }
 
-// StepUpActions are the actions of this pull request that need a fresh-MFA window and a reason (G8-37).
-// The table's CHECK constraint holds the same list for successful records.
+// StepUpActions are the actions that need a fresh-MFA window and a reason (G8-37). The table's CHECK
+// constraint holds the same list for successful records.
 var StepUpActions = []Action{
 	ActionInvite, ActionInviteRevoke, ActionCredentialReset, ActionDisable, ActionEnable, ActionRoleChange,
 	ActionMFAReset, ActionSessionsRevoke, ActionRecoveryCodesRegenerate, ActionPasswordChange,
+	ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
+	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate,
+}
+
+// OrganizationActions are the actions that affect one organization: a successful record names it in
+// target_tenant_id (G8-52; the table's CHECK constraint holds the same list).
+var OrganizationActions = []Action{
+	ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
+	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionTenantDataRead,
 }
 
 // Outcome of an action.
@@ -92,8 +115,11 @@ func adminActor(p Principal) Actor {
 
 // Target types.
 const (
-	TargetAdminUser    = "admin_user"
-	TargetAdminSession = "admin_session"
+	TargetAdminUser       = "admin_user"
+	TargetAdminSession    = "admin_session"
+	TargetTenant          = "tenant"
+	TargetRateLimitPolicy = "rate_limit_policy"
+	TargetQuota           = "quota"
 )
 
 // Details are the closed, non-secret details of a record (at most 4 KiB, G8-51). Never a password,
@@ -104,10 +130,23 @@ type Details struct {
 	// RequiredPermission and Role describe a refused request.
 	RequiredPermission string `json:"required_permission,omitempty"`
 	Role               string `json:"role,omitempty"`
-	// PreviousRole and NewRole describe a role change; NewStatus a status change.
-	PreviousRole string `json:"previous_role,omitempty"`
-	NewRole      string `json:"new_role,omitempty"`
-	NewStatus    string `json:"new_status,omitempty"`
+	// PreviousRole and NewRole describe a role change; PreviousStatus and NewStatus a status change.
+	PreviousRole   string `json:"previous_role,omitempty"`
+	NewRole        string `json:"new_role,omitempty"`
+	PreviousStatus string `json:"previous_status,omitempty"`
+	NewStatus      string `json:"new_status,omitempty"`
+	// DisplayName is a created organization's name (registry data, not tenant data).
+	DisplayName string `json:"display_name,omitempty"`
+	// DataArea names the organization data an audited read returned ("rate_limits" or "quotas").
+	DataArea string `json:"data_area,omitempty"`
+	// Rate-limit policy changes: the scope ("organization" or "api_key"), the operation and the effective
+	// policy before and after. Quota changes: the quotas before and after (null: no quota).
+	RateLimitScope     string             `json:"rate_limit_scope,omitempty"`
+	RateLimitOperation string             `json:"rate_limit_operation,omitempty"`
+	RateLimit          *audit.RatePolicy  `json:"rate_limit,omitempty"`
+	PreviousRateLimit  *audit.RatePolicy  `json:"previous_rate_limit,omitempty"`
+	Quota              *audit.QuotaLimits `json:"quota,omitempty"`
+	PreviousQuota      *audit.QuotaLimits `json:"previous_quota,omitempty"`
 	// MFAMethod is how a sign-in completed ("totp" or "recovery_code").
 	MFAMethod string `json:"mfa_method,omitempty"`
 	// RemainingRecoveryCodes after a recovery code was used (DG-2.6).
@@ -161,6 +200,8 @@ func (ev Event) validate() error {
 		return fmt.Errorf("%w: admin actor without a role", errInvalidEvent)
 	case ev.Actor.Type != ActorAdmin && ev.Actor.Type != ActorAnonymous:
 		return fmt.Errorf("%w: actor type %q (the bootstrap writes its own record)", errInvalidEvent, ev.Actor.Type)
+	case ev.Outcome == OutcomeSuccess && slices.Contains(OrganizationActions, ev.Action) && ev.TargetTenantID == nil:
+		return fmt.Errorf("%w: %q without its organization", errInvalidEvent, ev.Action)
 	}
 	return nil
 }

@@ -19,3 +19,11 @@ export async function click(element: HTMLElement): Promise<void> {
     await Promise.resolve();
   });
 }
+
+/** Replaces an input's whole value (type appends to it). */
+export async function replace(element: HTMLElement, value: string): Promise<void> {
+  await act(async () => {
+    fireEvent.change(element, { target: { value } });
+    await Promise.resolve();
+  });
+}

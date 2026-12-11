@@ -378,7 +378,8 @@ func TestIntegrationAdminAuthorizationMatrix(t *testing.T) {
 			continue // public operations are covered by the life cycle test; sign-out would end the session
 		}
 		checked++
-		path := strings.NewReplacer("{admin_user_id}", target, "{session_id}", target).Replace(op.path)
+		path := strings.NewReplacer("{admin_user_id}", target, "{session_id}", target, "{organization_id}", target,
+			"{api_key_id}", target, "{operation}", "submit").Replace(op.path)
 		var body any
 		if op.method != http.MethodGet && op.method != http.MethodDelete {
 			body = map[string]any{}

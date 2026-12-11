@@ -314,3 +314,9 @@ test('billing: owners read the balance and ledger; amounts are 4-decimal strings
     assert.equal(spec.components.schemas.AuditDetails.properties[field].$ref, '#/components/schemas/MoneyAmount', field);
   }
 });
+
+test('platform administrators appear as an unidentified platform_operator; organization lifecycle actions are listed (G8-70)', () => {
+  assert.ok(spec.components.schemas.AuditParty.properties.type.enum.includes('platform_operator'));
+  const actions = spec.components.schemas.AuditAction.enum;
+  for (const action of ['create', 'activate', 'suspend', 'reactivate']) assert.ok(actions.includes(`tenant.${action}`), action);
+});

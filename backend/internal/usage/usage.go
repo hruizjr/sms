@@ -450,41 +450,11 @@ func equal(a, b *int64) bool { return (a == nil && b == nil) || (a != nil && b !
 // same transaction (system actor; via names the administration tool), with the quotas before and after. A
 // change that leaves every quota as it is changes and records nothing. It returns the resulting quotas.
 func (s *Service) UpdateQuota(ctx context.Context, tenantID tenancy.ID, change QuotaChange, via string) (Quota, bool, error) {
-	var next Quota
-	changed := false
+	var c QuotaUpdate
 	err := s.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		q := sqlcgen.New(tx)
-		tid := pgtype.UUID{Bytes: tenantID, Valid: true}
-		var prev Quota
-		row, err := q.LockUsageQuota(ctx, tid)
-		switch {
-		case err == nil:
-			prev = Quota{row.DailyMessages, row.MonthlyMessages, row.DailySegments, row.MonthlySegments}
-		case !errors.Is(err, pgx.ErrNoRows):
-			return err
-		}
-		next = Quota{
-			apply(prev.DailyMessages, change.DailyMessages), apply(prev.MonthlyMessages, change.MonthlyMessages),
-			apply(prev.DailySegments, change.DailySegments), apply(prev.MonthlySegments, change.MonthlySegments),
-		}
-		if err := next.Validate(); err != nil {
-			return err
-		}
-		if equal(prev.DailyMessages, next.DailyMessages) && equal(prev.MonthlyMessages, next.MonthlyMessages) &&
-			equal(prev.DailySegments, next.DailySegments) && equal(prev.MonthlySegments, next.MonthlySegments) {
-			return nil
-		}
-		if err := q.UpsertUsageQuota(ctx, sqlcgen.UpsertUsageQuotaParams{
-			TenantID: tid, DailyMessages: next.DailyMessages, MonthlyMessages: next.MonthlyMessages,
-			DailySegments: next.DailySegments, MonthlySegments: next.MonthlySegments,
-		}); err != nil {
-			return err
-		}
-		changed = true
-		return audit.Insert(ctx, tx, tenantID, audit.Event{
-			Action: audit.ActionQuotaUpdate, Outcome: audit.OutcomeSuccess, Actor: audit.System,
-			Details: audit.Details{Via: via, Quota: auditLimits(next), PreviousQuota: auditLimits(prev)},
-		})
+		var err error
+		c, err = UpdateQuotaTx(ctx, tx, tenantID, change, audit.System, via)
+		return err
 	})
 	if err != nil {
 		if errors.Is(err, ErrInvalidQuota) {
@@ -492,7 +462,82 @@ func (s *Service) UpdateQuota(ctx context.Context, tenantID tenancy.ID, change Q
 		}
 		return Quota{}, false, fmt.Errorf("update usage quota: %w", err)
 	}
-	return next, changed, nil
+	return c.Current, c.Changed, nil
+}
+
+// QuotaUpdate is the result of UpdateQuotaTx: the quotas before and after. Changed is false when the change
+// left every quota as it was (nothing was written or recorded).
+type QuotaUpdate struct {
+	Previous, Current Quota
+	Changed           bool
+}
+
+// UpdateQuotaTx is UpdateQuota inside the caller's transaction, which must run in the organization's
+// transaction-local context (database.InTenantTx), with actor as the recorded actor: audit.System for the
+// local administration tool (via "smsctl", G7-5) or audit.PlatformOperator for an administrator (G8-70).
+func UpdateQuotaTx(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, change QuotaChange, actor audit.Actor, via string) (QuotaUpdate, error) {
+	q := sqlcgen.New(tx)
+	tid := pgtype.UUID{Bytes: tenantID, Valid: true}
+	var prev Quota
+	row, err := q.LockUsageQuota(ctx, tid)
+	switch {
+	case err == nil:
+		prev = Quota{row.DailyMessages, row.MonthlyMessages, row.DailySegments, row.MonthlySegments}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return QuotaUpdate{}, err
+	}
+	next := Quota{
+		apply(prev.DailyMessages, change.DailyMessages), apply(prev.MonthlyMessages, change.MonthlyMessages),
+		apply(prev.DailySegments, change.DailySegments), apply(prev.MonthlySegments, change.MonthlySegments),
+	}
+	if err := next.Validate(); err != nil {
+		return QuotaUpdate{}, err
+	}
+	if equal(prev.DailyMessages, next.DailyMessages) && equal(prev.MonthlyMessages, next.MonthlyMessages) &&
+		equal(prev.DailySegments, next.DailySegments) && equal(prev.MonthlySegments, next.MonthlySegments) {
+		return QuotaUpdate{Previous: prev, Current: prev}, nil
+	}
+	if err := q.UpsertUsageQuota(ctx, sqlcgen.UpsertUsageQuotaParams{
+		TenantID: tid, DailyMessages: next.DailyMessages, MonthlyMessages: next.MonthlyMessages,
+		DailySegments: next.DailySegments, MonthlySegments: next.MonthlySegments,
+	}); err != nil {
+		return QuotaUpdate{}, err
+	}
+	if err := audit.Insert(ctx, tx, tenantID, audit.Event{
+		Action: audit.ActionQuotaUpdate, Outcome: audit.OutcomeSuccess, Actor: actor,
+		Details: audit.Details{Via: via, Quota: auditLimits(next), PreviousQuota: auditLimits(prev)},
+	}); err != nil {
+		return QuotaUpdate{}, err
+	}
+	return QuotaUpdate{Previous: prev, Current: next, Changed: true}, nil
+}
+
+// QuotaTx returns the organization's quotas inside the caller's transaction (in the organization's context).
+func QuotaTx(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID) (Quota, error) {
+	return getQuota(ctx, sqlcgen.New(tx), pgtype.UUID{Bytes: tenantID, Valid: true})
+}
+
+// CurrentTx returns the organization's accepted messages and segments of the current Asia/Manila day and
+// month at now, from its day and month counters (never from individual usage records), inside the caller's
+// transaction (in the organization's context).
+func CurrentTx(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, now time.Time) (today, thisMonth Totals, err error) {
+	day, month := Day(now), Month(now)
+	rows, err := sqlcgen.New(tx).ListUsageCounters(ctx, sqlcgen.ListUsageCountersParams{
+		TenantID: pgtype.UUID{Bytes: tenantID, Valid: true}, DayFrom: pgDate(day), MonthFrom: pgDate(month)})
+	if err != nil {
+		return Totals{}, Totals{}, err
+	}
+	today, thisMonth = Totals{Start: day}, Totals{Start: month}
+	for _, r := range rows {
+		start := r.PeriodStart.Time.UTC()
+		switch {
+		case r.Period == string(PeriodDay) && start.Equal(day):
+			today.Messages, today.Segments = r.MessageCount, r.SegmentCount
+		case r.Period == string(PeriodMonth) && start.Equal(month):
+			thisMonth.Messages, thisMonth.Segments = r.MessageCount, r.SegmentCount
+		}
+	}
+	return today, thisMonth, nil
 }
 
 func auditLimits(q Quota) *audit.QuotaLimits {

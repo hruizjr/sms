@@ -70,6 +70,14 @@ func actionForDenial(perm Permission) Action {
 	switch perm {
 	case PermPlatformAuditRead, PermPlatformAuditRevealSourceIP:
 		return ActionPlatformAuditList
+	case PermTenantsCreate:
+		return ActionTenantCreate
+	case PermRateLimitsRead, PermQuotasRead:
+		return ActionTenantDataRead
+	case PermRateLimitsManage:
+		return ActionRateLimitUpdate
+	case PermQuotasManage:
+		return ActionQuotaUpdate
 	default:
 		return ActionStepUp // recorded as a refused privileged request; the permission is in the details
 	}
@@ -77,20 +85,28 @@ func actionForDenial(perm Permission) Action {
 
 func sanitizeKey(s string) string { return strings.NewReplacer(":", "_").Replace(s) }
 
-// requireStepUp checks the fresh-MFA window and the reason of a G8-37 action and returns the cleaned
-// reason. Refusals are recorded once per administrator, action and five minutes.
+// requireStepUp checks the fresh-MFA window and the reason of a G8-37 action on an administrator (target,
+// empty for one's own account) and returns the cleaned reason.
 func (s *Service) requireStepUp(ctx context.Context, p Principal, action Action, target string, reason string) (string, error) {
+	return s.requireStepUpOn(ctx, p, action, targetTypeOf(target), target, reason)
+}
+
+// requireStepUpOn checks the fresh-MFA window and the reason of a G8-37 action and returns the cleaned
+// reason. Refusals are recorded once per administrator, action and five minutes, with the target. They do
+// not set target_tenant_id: the organization named in the request may not exist (its foreign key would then
+// fail the record); the target ID names it.
+func (s *Service) requireStepUpOn(ctx context.Context, p Principal, action Action, targetType, target string, reason string) (string, error) {
 	now := s.clock()
 	if !p.FreshMFA(now) {
 		s.recordRefusal(ctx, Event{Action: action, Outcome: OutcomeDenied, Actor: adminActor(p),
-			TargetType: targetTypeOf(target), TargetID: target, Details: Details{FailureReason: refusedFreshMFA},
+			TargetType: targetType, TargetID: target, Details: Details{FailureReason: refusedFreshMFA},
 			DedupKey: refusalKey("stepup", p.AdminID, action, now)})
 		return "", ErrStepUpRequired
 	}
 	cleaned, err := ValidateReason(reason)
 	if err != nil {
 		s.recordRefusal(ctx, Event{Action: action, Outcome: OutcomeDenied, Actor: adminActor(p), FreshMFA: true,
-			TargetType: targetTypeOf(target), TargetID: target, Details: Details{FailureReason: refusedReason},
+			TargetType: targetType, TargetID: target, Details: Details{FailureReason: refusedReason},
 			DedupKey: refusalKey("reason", p.AdminID, action, now)})
 		return "", err
 	}

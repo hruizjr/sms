@@ -17,6 +17,18 @@ INSERT INTO security_audit_events (
 )
 ON CONFLICT (tenant_id, dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING;
 
+-- name: InsertSecurityAuditEventWithoutDedup :exec
+-- An event without a dedup_key is always written, so it needs no ON CONFLICT clause. ON CONFLICT needs
+-- SELECT on the conflict columns, which the administration role (sms_admin, Phase 4 Group 8) does not
+-- have: it can insert into an organization's audit log but never read it (DG-6.2).
+INSERT INTO security_audit_events (
+    tenant_id, action, outcome, actor_type, actor_id, target_type, target_id,
+    request_id, source_ip, user_agent, details
+) VALUES (
+    @tenant_id, @action, @outcome, @actor_type, sqlc.narg(actor_id), sqlc.narg(target_type),
+    sqlc.narg(target_id), sqlc.narg(request_id), sqlc.narg(source_ip), sqlc.narg(user_agent), @details
+);
+
 -- name: InsertPlatformSecurityEvent :exec
 -- The database assigns id and occurred_at.
 INSERT INTO platform_security_events (action, outcome, request_id, source_ip, user_agent, details)

@@ -101,7 +101,10 @@ func TestAdminOperationsMatchContract(t *testing.T) {
 	}
 	stepUp := []string{"changeOwnPassword", "regenerateRecoveryCodes", "inviteAdminUser", "changeAdminUserRole",
 		"disableAdminUser", "enableAdminUser", "resetAdminUserMfa", "resetAdminUserCredentials",
-		"revokeAdminUserInvitation", "revokeAdminUserSessions"}
+		"revokeAdminUserInvitation", "revokeAdminUserSessions",
+		// Pull request 8.3: organization status changes, rate-limit and quota changes (G8-37).
+		"activateOrganization", "suspendOrganization", "reactivateOrganization", "setOrganizationRateLimit",
+		"resetOrganizationRateLimit", "setApiKeyRateLimit", "resetApiKeyRateLimit", "setOrganizationQuotas"}
 	for id, op := range adminOperations {
 		if op.stepUp != slices.Contains(stepUp, id) {
 			t.Errorf("%s: x-step-up-required = %v", id, op.stepUp)

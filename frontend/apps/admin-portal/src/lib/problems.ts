@@ -17,8 +17,8 @@ const MESSAGES: Record<string, string> = {
   'last-super-admin': 'This would leave no active Super Admin, so it is not allowed.',
   'email-in-use':
     'An administrator with this email address already exists or existed. Email addresses are never reused.',
-  'invalid-state': 'The administrator’s status does not allow this action. Reload the list.',
-  'not-found': 'The administrator was not found. Reload the list.',
+  'invalid-state': 'The current status does not allow this action. Reload the page and try again.',
+  'not-found': 'It was not found: it may have been removed. Reload the page.',
   'invalid-code': 'The code is wrong or was already used. Wait for the next code and try again.',
   'invalid-credentials': 'The password or code is not correct.',
   'setup-link-invalid':

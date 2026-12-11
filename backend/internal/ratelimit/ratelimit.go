@@ -304,99 +304,142 @@ func policies(ctx context.Context, q *sqlcgen.Queries, tenantID tenancy.ID, keyI
 	return out, nil
 }
 
+// Change is a policy change made by SetPolicyTx or ResetPolicyTx: the effective policy before and after.
+// Changed is false when the request left the policy as it was (nothing was written or recorded).
+type Change struct {
+	Previous, Current EffectivePolicy
+	Changed           bool
+}
+
+// Changer is who changes a policy, as recorded in the organization's audit log: the local administration
+// tool (audit.System with Via "smsctl", G7-5) or a platform administrator (audit.PlatformOperator, G8-70).
+type Changer struct {
+	Actor audit.Actor
+	Via   string
+}
+
 // SetPolicy sets the organization's (keyID nil) or an active API key's policy for op, and records
 // rate_limit.update in the organization's audit log in the same transaction (system actor; via names the
 // administration tool). Setting the policy that already applies changes and records nothing.
 func (l *Limiter) SetPolicy(ctx context.Context, tenantID tenancy.ID, keyID *[16]byte, op Operation, p Policy, via string) (changed bool, err error) {
-	if !op.Valid() {
-		return false, fmt.Errorf("%w: unknown operation %q", ErrInvalidPolicy, op)
-	}
-	if err := p.Validate(); err != nil {
-		return false, err
-	}
+	var c Change
 	err = l.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		q := sqlcgen.New(tx)
-		current, err := policies(ctx, q, tenantID, keyID)
-		if err != nil {
-			return err
-		}
-		prev := current[op]
-		if prev.Override && prev.Policy == p {
-			return nil
-		}
-		tid := pgtype.UUID{Bytes: tenantID, Valid: true}
-		rate, capacity := int32(p.RequestsPerSecond), int32(p.Capacity) //nolint:gosec // G115: validated bounds
-		if keyID != nil {
-			err = q.UpsertAPIKeyRateLimit(ctx, sqlcgen.UpsertAPIKeyRateLimitParams{
-				TenantID: tid, ApiKeyID: pgtype.UUID{Bytes: *keyID, Valid: true}, Operation: string(op), RequestsPerSecond: rate, Capacity: capacity,
-			})
-		} else {
-			err = q.UpsertOrganizationRateLimit(ctx, sqlcgen.UpsertOrganizationRateLimitParams{
-				TenantID: tid, Operation: string(op), RequestsPerSecond: rate, Capacity: capacity,
-			})
-		}
-		if err != nil {
-			return err
-		}
-		changed = true
-		return audit.Insert(ctx, tx, tenantID, policyEvent(audit.ActionRateLimitUpdate, keyID, op, prev, EffectivePolicy{p, true}, via))
+		var err error
+		c, err = SetPolicyTx(ctx, tx, tenantID, keyID, op, p, Changer{Actor: audit.System, Via: via})
+		return err
 	})
 	if err != nil {
-		if errors.Is(err, ErrKeyNotFound) {
+		if errors.Is(err, ErrKeyNotFound) || errors.Is(err, ErrInvalidPolicy) {
 			return false, err
 		}
 		return false, fmt.Errorf("set rate-limit policy: %w", err)
 	}
-	return changed, nil
+	return c.Changed, nil
+}
+
+// SetPolicyTx is SetPolicy inside the caller's transaction, which must run in the organization's
+// transaction-local context (database.InTenantTx), so that the caller can record its own records in the same
+// transaction (the platform audit, G8-54).
+func SetPolicyTx(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, keyID *[16]byte, op Operation, p Policy, by Changer) (Change, error) {
+	if !op.Valid() {
+		return Change{}, fmt.Errorf("%w: unknown operation %q", ErrInvalidPolicy, op)
+	}
+	if err := p.Validate(); err != nil {
+		return Change{}, err
+	}
+	q := sqlcgen.New(tx)
+	current, err := policies(ctx, q, tenantID, keyID)
+	if err != nil {
+		return Change{}, err
+	}
+	prev, next := current[op], EffectivePolicy{p, true}
+	if prev.Override && prev.Policy == p {
+		return Change{Previous: prev, Current: prev}, nil
+	}
+	tid := pgtype.UUID{Bytes: tenantID, Valid: true}
+	rate, capacity := int32(p.RequestsPerSecond), int32(p.Capacity) //nolint:gosec // G115: validated bounds
+	if keyID != nil {
+		err = q.UpsertAPIKeyRateLimit(ctx, sqlcgen.UpsertAPIKeyRateLimitParams{
+			TenantID: tid, ApiKeyID: pgtype.UUID{Bytes: *keyID, Valid: true}, Operation: string(op), RequestsPerSecond: rate, Capacity: capacity,
+		})
+	} else {
+		err = q.UpsertOrganizationRateLimit(ctx, sqlcgen.UpsertOrganizationRateLimitParams{
+			TenantID: tid, Operation: string(op), RequestsPerSecond: rate, Capacity: capacity,
+		})
+	}
+	if err != nil {
+		return Change{}, err
+	}
+	if err := audit.Insert(ctx, tx, tenantID, policyEvent(audit.ActionRateLimitUpdate, keyID, op, prev, next, by)); err != nil {
+		return Change{}, err
+	}
+	return Change{Previous: prev, Current: next, Changed: true}, nil
 }
 
 // ResetPolicy removes the organization's (keyID nil) or an active API key's override for op, so the
 // approved default applies again, and records rate_limit.reset in the same transaction. Without an override
 // it changes and records nothing.
 func (l *Limiter) ResetPolicy(ctx context.Context, tenantID tenancy.ID, keyID *[16]byte, op Operation, via string) (changed bool, err error) {
-	if !op.Valid() {
-		return false, fmt.Errorf("%w: unknown operation %q", ErrInvalidPolicy, op)
-	}
+	var c Change
 	err = l.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		q := sqlcgen.New(tx)
-		current, err := policies(ctx, q, tenantID, keyID)
-		if err != nil {
-			return err
-		}
-		prev := current[op]
-		if !prev.Override {
-			return nil
-		}
-		tid := pgtype.UUID{Bytes: tenantID, Valid: true}
-		def := DefaultOrganization
-		if keyID != nil {
-			def = DefaultAPIKey
-			_, err = q.DeleteAPIKeyRateLimit(ctx, sqlcgen.DeleteAPIKeyRateLimitParams{
-				TenantID: tid, ApiKeyID: pgtype.UUID{Bytes: *keyID, Valid: true}, Operation: string(op),
-			})
-		} else {
-			_, err = q.DeleteOrganizationRateLimit(ctx, sqlcgen.DeleteOrganizationRateLimitParams{TenantID: tid, Operation: string(op)})
-		}
-		if err != nil {
-			return err
-		}
-		changed = true
-		return audit.Insert(ctx, tx, tenantID, policyEvent(audit.ActionRateLimitReset, keyID, op, prev, EffectivePolicy{Policy: def}, via))
+		var err error
+		c, err = ResetPolicyTx(ctx, tx, tenantID, keyID, op, Changer{Actor: audit.System, Via: via})
+		return err
 	})
 	if err != nil {
-		if errors.Is(err, ErrKeyNotFound) {
+		if errors.Is(err, ErrKeyNotFound) || errors.Is(err, ErrInvalidPolicy) {
 			return false, err
 		}
 		return false, fmt.Errorf("reset rate-limit policy: %w", err)
 	}
-	return changed, nil
+	return c.Changed, nil
 }
 
-func policyEvent(action audit.Action, keyID *[16]byte, op Operation, prev, next EffectivePolicy, via string) audit.Event {
+// ResetPolicyTx is ResetPolicy inside the caller's transaction (see SetPolicyTx).
+func ResetPolicyTx(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, keyID *[16]byte, op Operation, by Changer) (Change, error) {
+	if !op.Valid() {
+		return Change{}, fmt.Errorf("%w: unknown operation %q", ErrInvalidPolicy, op)
+	}
+	q := sqlcgen.New(tx)
+	current, err := policies(ctx, q, tenantID, keyID)
+	if err != nil {
+		return Change{}, err
+	}
+	prev := current[op]
+	if !prev.Override {
+		return Change{Previous: prev, Current: prev}, nil
+	}
+	tid := pgtype.UUID{Bytes: tenantID, Valid: true}
+	def := DefaultOrganization
+	if keyID != nil {
+		def = DefaultAPIKey
+		_, err = q.DeleteAPIKeyRateLimit(ctx, sqlcgen.DeleteAPIKeyRateLimitParams{
+			TenantID: tid, ApiKeyID: pgtype.UUID{Bytes: *keyID, Valid: true}, Operation: string(op),
+		})
+	} else {
+		_, err = q.DeleteOrganizationRateLimit(ctx, sqlcgen.DeleteOrganizationRateLimitParams{TenantID: tid, Operation: string(op)})
+	}
+	if err != nil {
+		return Change{}, err
+	}
+	next := EffectivePolicy{Policy: def}
+	if err := audit.Insert(ctx, tx, tenantID, policyEvent(audit.ActionRateLimitReset, keyID, op, prev, next, by)); err != nil {
+		return Change{}, err
+	}
+	return Change{Previous: prev, Current: next, Changed: true}, nil
+}
+
+// PoliciesTx returns the effective policies (see Policies) inside the caller's transaction, which must run in
+// the organization's context.
+func PoliciesTx(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, keyID *[16]byte) (map[Operation]EffectivePolicy, error) {
+	return policies(ctx, sqlcgen.New(tx), tenantID, keyID)
+}
+
+func policyEvent(action audit.Action, keyID *[16]byte, op Operation, prev, next EffectivePolicy, by Changer) audit.Event {
 	ev := audit.Event{
-		Action: action, Outcome: audit.OutcomeSuccess, Actor: audit.System,
+		Action: action, Outcome: audit.OutcomeSuccess, Actor: by.Actor,
 		Details: audit.Details{
-			RateLimitScope: "organization", RateLimitOperation: string(op), Via: via,
+			RateLimitScope: "organization", RateLimitOperation: string(op), Via: by.Via,
 			RateLimit:         &audit.RatePolicy{RequestsPerSecond: next.RequestsPerSecond, Capacity: next.Capacity, Default: !next.Override},
 			PreviousRateLimit: &audit.RatePolicy{RequestsPerSecond: prev.RequestsPerSecond, Capacity: prev.Capacity, Default: !prev.Override},
 		},

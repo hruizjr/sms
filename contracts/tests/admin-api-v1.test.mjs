@@ -75,7 +75,7 @@ test('every state-changing operation of a session requires the CSRF token', () =
 
 test('every step-up operation needs a reason of 10 to 500 characters and documents step-up-required', () => {
   const stepUp = operations.filter(({ op }) => op['x-step-up-required'] === true);
-  assert.equal(stepUp.length, 10);
+  assert.equal(stepUp.length, 18);
   for (const { path, method, op } of stepUp) {
     const schema = resolve(op.requestBody.content['application/json'].schema);
     assert.ok(schema.required.includes('reason'), `${method} ${path}`);

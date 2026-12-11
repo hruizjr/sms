@@ -252,6 +252,248 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List organizations
+         * @description The organization registry, newest first (ID, name, status, timestamps; G8-6). The registry is platform
+         *     data, not an organization's data, so this read is not an audited organization read.
+         */
+        get: operations["listOrganizations"];
+        put?: never;
+        /**
+         * Create an organization
+         * @description Registers an organization in the `pending` status. It has no users or API keys yet (client user
+         *     management is not part of the admin application, G8-10). Recorded in the new organization's audit log
+         *     (actor `platform_operator`) and in the platform audit, in one transaction.
+         */
+        post: operations["createOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an organization
+         * @description One organization of the registry (ID, name, status, timestamps).
+         */
+        get: operations["getOrganization"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate an organization
+         * @description From `pending` to `active`; any other status receives `409 invalid-state`.
+         */
+        post: operations["activateOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set one active API key's rate-limit policy for one operation
+         * @description Sets an override of the approved default. Setting the policy that already applies changes and records
+         *     nothing (`changed: false`). Recorded in the organization's audit log (actor `platform_operator`) and in
+         *     the platform audit, in one transaction. An unknown or revoked key receives `404`.
+         */
+        put: operations["setApiKeyRateLimit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset one active API key's rate-limit policy for one operation to the default
+         * @description Removes the override. Without an override it changes and records nothing (`changed` is false).
+         */
+        post: operations["resetApiKeyRateLimit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/quotas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an organization's quotas and current usage
+         * @description The organization's quotas (an absent field: none) and its accepted messages and segments of the current
+         *     Asia/Manila day and month, from its usage counters (never individual usage records). The read is
+         *     recorded as for the rate limits.
+         */
+        get: operations["getOrganizationQuotas"];
+        /**
+         * Set an organization's quotas
+         * @description Replaces the four quotas (an absent field: no quota). Setting the quotas that already apply changes and records
+         *     nothing (`changed: false`). Recorded in the organization's audit log (actor `platform_operator`) and in
+         *     the platform audit, in one transaction.
+         */
+        put: operations["setOrganizationQuotas"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/rate-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an organization's rate-limit policies
+         * @description The organization's effective request-rate policies and its active API keys' metadata (ID, label, scopes,
+         *     creation and last use; never the key or its hash) and policies (G8-8, DG-6.2). The read is recorded
+         *     first, once per administrator, organization and data area per five minutes; if it cannot be recorded
+         *     the request fails (`500`).
+         */
+        get: operations["getOrganizationRateLimits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/rate-limits/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the organization's rate-limit policy for one operation
+         * @description Sets an override of the approved default. Setting the policy that already applies changes and records
+         *     nothing (`changed: false`). Recorded in the organization's audit log (actor `platform_operator`) and in
+         *     the platform audit, in one transaction.
+         */
+        put: operations["setOrganizationRateLimit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/rate-limits/{operation}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset the organization's rate-limit policy for one operation to the default
+         * @description Removes the override. Without an override it changes and records nothing (`changed` is false).
+         */
+        post: operations["resetOrganizationRateLimit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reactivate an organization
+         * @description From `suspended` to `active`; any other status receives `409 invalid-state`.
+         */
+        post: operations["reactivateOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend an organization
+         * @description From `active` to `suspended`. Its portal users and API keys are then refused by the client portal and the public API until it is reactivated. Any other status receives `409 invalid-state`.
+         */
+        post: operations["suspendOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/platform-audit-events": {
         parameters: {
             query?: never;
@@ -464,8 +706,21 @@ export interface components {
         AdminUserList: {
             data: components["schemas"]["AdminUser"][];
         };
+        ApiKeyRateLimits: {
+            /** Format: date-time */
+            created_at: string;
+            id: components["schemas"]["Id"];
+            label: string;
+            /**
+             * Format: date-time
+             * @description Absent when the key was never used.
+             */
+            last_used_at?: string;
+            policies: components["schemas"]["RateLimitPolicy"][];
+            scopes: string[];
+        };
         /** @enum {string} */
-        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "platform_audit.list" | "admin.production_enabled";
+        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "platform_audit.list" | "tenant_data.read" | "admin.production_enabled";
         AuditEvent: {
             /** @description An `AuditAction`; later pull requests add values, so clients must accept unknown ones. */
             action: string;
@@ -509,6 +764,10 @@ export interface components {
             token: string;
             totp_code: string;
         };
+        CreateOrganizationRequest: {
+            /** @description 1–200 characters after trimming, no control characters. Names need not be unique. */
+            display_name: string;
+        };
         EnrolmentResult: {
             recovery_codes: string[];
             session: components["schemas"]["Session"];
@@ -533,6 +792,33 @@ export interface components {
             reason: components["schemas"]["Reason"];
             role: components["schemas"]["AdminRole"];
         };
+        Organization: {
+            /** Format: date-time */
+            created_at: string;
+            display_name: string;
+            id: components["schemas"]["Id"];
+            status: components["schemas"]["OrganizationStatus"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OrganizationList: {
+            data: components["schemas"]["Organization"][];
+            /** @description Pass as `cursor` for the next page; absent on the last page. */
+            next_cursor?: string;
+        };
+        OrganizationQuotas: {
+            quotas: components["schemas"]["Quotas"];
+            this_month: components["schemas"]["UsageTotals"];
+            today: components["schemas"]["UsageTotals"];
+        };
+        OrganizationRateLimits: {
+            /** @description The organization's active API keys, oldest first. */
+            api_keys: components["schemas"]["ApiKeyRateLimits"][];
+            /** @description One policy per operation. */
+            organization: components["schemas"]["RateLimitPolicy"][];
+        };
+        /** @enum {string} */
+        OrganizationStatus: "pending" | "active" | "suspended";
         OwnSession: {
             /** Format: date-time */
             created_at: string;
@@ -559,6 +845,59 @@ export interface components {
             title: string;
             /** Format: uri */
             type: string;
+        };
+        QuotaChange: {
+            changed: boolean;
+            current: components["schemas"]["Quotas"];
+            previous: components["schemas"]["Quotas"];
+        };
+        /**
+         * @description Quotas on accepted messages and segments per Asia/Manila day and month (G7-8). An absent field is no
+         *     quota.
+         */
+        Quotas: {
+            /** Format: int64 */
+            daily_messages?: number;
+            /** Format: int64 */
+            daily_segments?: number;
+            /** Format: int64 */
+            monthly_messages?: number;
+            /** Format: int64 */
+            monthly_segments?: number;
+        };
+        /** @description The four quotas replace the current ones; an absent field removes that quota. */
+        QuotasRequest: {
+            /** Format: int64 */
+            daily_messages?: number;
+            /** Format: int64 */
+            daily_segments?: number;
+            /** Format: int64 */
+            monthly_messages?: number;
+            /** Format: int64 */
+            monthly_segments?: number;
+            reason: components["schemas"]["Reason"];
+        };
+        RateLimitChange: {
+            changed: boolean;
+            current: components["schemas"]["RateLimitPolicy"];
+            previous: components["schemas"]["RateLimitPolicy"];
+        };
+        /**
+         * @description The class of request a token bucket limits (message submissions, or reads of messages).
+         * @enum {string}
+         */
+        RateLimitOperation: "submit" | "read";
+        RateLimitPolicy: {
+            capacity: number;
+            /** @description True for the approved default (G7-1), false for an override. */
+            is_default: boolean;
+            operation: components["schemas"]["RateLimitOperation"];
+            requests_per_second: number;
+        };
+        RateLimitRequest: {
+            capacity: number;
+            reason: components["schemas"]["Reason"];
+            requests_per_second: number;
         };
         /** @description The internal reason, 10–500 characters, no control characters (G8-15). */
         Reason: string;
@@ -655,6 +994,17 @@ export interface components {
             /** @description Base32 secret for manual entry. Shown once; never stored by the browser. */
             secret: string;
         };
+        UsageTotals: {
+            /** Format: int64 */
+            messages: number;
+            /**
+             * Format: date
+             * @description The period's first Asia/Manila date.
+             */
+            period_start: string;
+            /** Format: int64 */
+            segments: number;
+        };
     };
     responses: {
         /**
@@ -669,7 +1019,10 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin` or `invalid-state`. */
+        /**
+         * @description Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin` or `invalid-state`
+         *     (an administrator's or an organization's status does not allow the action).
+         */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -793,8 +1146,11 @@ export interface components {
     };
     parameters: {
         AdminUserIdPath: components["schemas"]["Id"];
+        ApiKeyIdPath: components["schemas"]["Id"];
         /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
         CsrfToken: string;
+        OrganizationIdPath: components["schemas"]["Id"];
+        RateLimitOperationPath: components["schemas"]["RateLimitOperation"];
         /** @description Optional correlation identifier, handled as in the public API. */
         RequestId: string;
     };
@@ -1242,6 +1598,472 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listOrganizations: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                /** @description A case-insensitive part of the organization's name. */
+                q?: string;
+                status?: components["schemas"]["OrganizationStatus"];
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of organizations. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOrganizationRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getOrganization: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    activateOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The organization after the change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setApiKeyRateLimit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                api_key_id: components["parameters"]["ApiKeyIdPath"];
+                operation: components["parameters"]["RateLimitOperationPath"];
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RateLimitRequest"];
+            };
+        };
+        responses: {
+            /** @description The policy before and after. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    resetApiKeyRateLimit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                api_key_id: components["parameters"]["ApiKeyIdPath"];
+                operation: components["parameters"]["RateLimitOperationPath"];
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The policy before and after. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getOrganizationQuotas: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quotas and current usage. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationQuotas"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setOrganizationQuotas: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotasRequest"];
+            };
+        };
+        responses: {
+            /** @description The quotas before and after. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getOrganizationRateLimits: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policies. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRateLimits"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setOrganizationRateLimit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                operation: components["parameters"]["RateLimitOperationPath"];
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RateLimitRequest"];
+            };
+        };
+        responses: {
+            /** @description The policy before and after. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    resetOrganizationRateLimit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                operation: components["parameters"]["RateLimitOperationPath"];
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The policy before and after. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    reactivateOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The organization after the change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    suspendOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The organization after the change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };

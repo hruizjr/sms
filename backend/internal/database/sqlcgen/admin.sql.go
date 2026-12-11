@@ -867,6 +867,57 @@ func (q *Queries) ListPlatformAdminAuditEvents(ctx context.Context, arg ListPlat
 	return items, nil
 }
 
+const listTenantsForAdmin = `-- name: ListTenantsForAdmin :many
+SELECT id, display_name, status, created_at, updated_at
+FROM tenants
+WHERE ($1::text IS NULL OR status = $1::text)
+  AND ($2::text IS NULL OR strpos(lower(display_name), lower($2::text)) > 0)
+  AND ($3::uuid IS NULL OR id < $3::uuid)
+ORDER BY id DESC
+LIMIT $4
+`
+
+type ListTenantsForAdminParams struct {
+	Status    *string
+	NameQuery *string
+	BeforeID  pgtype.UUID
+	PageLimit int32
+}
+
+// The organization registry for the admin application (tenants:read, Phase 4 Group 8 pull request 8.3):
+// newest first (UUIDv7 IDs), optionally one status and a case-insensitive substring of the display name,
+// keyset-paginated by ID. The registry is platform-owned, not tenant data (DG-6.2).
+func (q *Queries) ListTenantsForAdmin(ctx context.Context, arg ListTenantsForAdminParams) ([]Tenant, error) {
+	rows, err := q.db.Query(ctx, listTenantsForAdmin,
+		arg.Status,
+		arg.NameQuery,
+		arg.BeforeID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Tenant{}
+	for rows.Next() {
+		var i Tenant
+		if err := rows.Scan(
+			&i.ID,
+			&i.DisplayName,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsableSetupLinks = `-- name: ListUsableSetupLinks :many
 SELECT admin_user_id, max(expires_at)::timestamptz AS expires_at
 FROM admin_setup_tokens
