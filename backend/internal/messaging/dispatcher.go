@@ -70,6 +70,10 @@ type Dispatcher struct {
 	// sweepBatch and sweepBatches bound the sender ID steps (SenderIDSweepBatch, SenderIDSweepBatches); replaceable
 	// in tests.
 	sweepBatch, sweepBatches int
+	// beforeSenderIDLock and afterSenderIDLock run inside the attempt-start transaction just before and just after
+	// the sender ID is locked. They are nil except in tests that interleave a sender ID change with the boundary
+	// deterministically (messaging reliability PS-9, PS-14).
+	beforeSenderIDLock, afterSenderIDLock func()
 	// rate is the provider's shared throughput limit (G14-2); turn rotates fair-share remainders (G14-3). Both
 	// are used only by the goroutine that runs the cycles.
 	rate *throughput
@@ -452,10 +456,16 @@ func (d *Dispatcher) startAttempt(ctx context.Context, tenantID tenancy.ID, id M
 		}
 		// The sender ID boundary (closure specification §1, G8-73, R2): the projection is locked after the message,
 		// then one database-clock instant T decides, in a later statement.
+		if d.beforeSenderIDLock != nil {
+			d.beforeSenderIDLock()
+		}
 		sender, err := q.LockSenderIDForDispatch(ctx, sqlcgen.LockSenderIDForDispatchParams{TenantID: tid, SenderID: m.SenderID})
 		missing := errors.Is(err, pgx.ErrNoRows)
 		if err != nil && !missing {
 			return err
+		}
+		if d.afterSenderIDLock != nil {
+			d.afterSenderIDLock()
 		}
 		instant, err := q.SenderIDBoundaryInstant(ctx, sqlcgen.SenderIDBoundaryInstantParams{TenantID: tid, SenderID: m.SenderID})
 		if err != nil {

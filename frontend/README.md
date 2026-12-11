@@ -107,7 +107,24 @@ Pull request 8.4 adds, under "Platform":
   shows the full address in a dialog only; closing it forgets the address, which is never put in the list, the URL or
   browser storage. User agents and details are rendered as text, never as markup (TD-13).
 
-Sender IDs follow in pull request 8.5. Not here yet, each needing separate owner approval: billing administration; router, data-fetching, form or
+Pull request 8.5a (G8-88) adds sender IDs:
+
+- **Sender ID requests** (under "Customers", `sender_ids:read`, Super Admins and Operations): pending requests of
+  every organization, oldest first, with the purpose and reference (customer text, shown as text), the organization's
+  current status of the same sender ID and the **conflict indicator** (other organizations holding or requesting the
+  same sender ID under the comparison rule); reading it is recorded in the platform audit. **Approve** asks for M360's
+  provisioning reference, **Reject** for a reason for the customer; both need `sender_ids:approve`, a reason and fresh
+  MFA;
+- each organization's page gains **Sender IDs**, loaded on request (an audited read): held sender IDs with
+  **Suspend**, **Reinstate** and **Revoke**, the latest requests with **Approve** and **Reject**, and the history,
+  which names no administrator. Suspending and revoking need a reason for the customer.
+
+The client portal gains **Sender IDs** (under Account, every role, `/sender-ids`): the organization's sender IDs with
+their status and the platform's reason, and its requests, newest first; owners request a sender ID (1 to 11
+characters, a purpose, an optional reference) and withdraw pending requests. Only approved sender IDs are offered when
+sending; the audit log shows requests, withdrawals and the platform's decisions.
+
+Not here yet, each needing separate owner approval: billing administration; router, data-fetching, form or
 headless UI libraries.
 
 ## Structure

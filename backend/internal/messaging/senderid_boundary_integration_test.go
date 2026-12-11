@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hruizjr/sms/backend/internal/messaging/provider"
+	"github.com/hruizjr/sms/backend/internal/messaging/provider/simulator"
 	"github.com/hruizjr/sms/backend/internal/senderid"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 )
@@ -50,6 +53,7 @@ func (e *env) heldMarker(tenantID tenancy.ID, id MessageID) string {
 		WHERE j.tenant_id = $1 AND j.message_id = $2`, tenantID, id[:])
 }
 
+// PS-10: suspended, then reinstated within the maximum age.
 func TestIntegrationSuspendedSenderIDHoldsMessages(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -95,6 +99,7 @@ func TestIntegrationSuspendedSenderIDHoldsMessages(t *testing.T) {
 	}
 }
 
+// PS-11: suspended beyond the maximum message age.
 func TestIntegrationHeldMessageExpires(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -121,6 +126,7 @@ func TestIntegrationHeldMessageExpires(t *testing.T) {
 	}
 }
 
+// PS-8 and TD-5: revoked before the queued messages' attempts start; finalized in bounded batches.
 func TestIntegrationRevokedGenerationIsFinalizedInBatches(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -253,5 +259,151 @@ func TestIntegrationHeldMessagesGiveTheirTokensBack(t *testing.T) {
 	}
 	if held := adminValue[int](e, `SELECT count(*) FROM dispatch_jobs WHERE held_at IS NOT NULL`); held != 3 {
 		t.Errorf("%d held jobs, want 3", held)
+	}
+}
+
+// PS-9 and PS-14, first order: the revocation commits after the attempt-start transaction locked the message but
+// before it locked the sender ID. A status change never waits for a message lock (G8-73 lock order), and a revocation
+// batch skips the message the dispatcher holds; the boundary then rejects it, once.
+func TestIntegrationRevocationBeforeTheBoundaryLock(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	tid := e.tenant("Order A Co")
+	m := e.accept(tid, "+639000000151", "a1")
+	before := e.historyRows(tid, m.ID)
+	var skipped int
+	e.d.beforeSenderIDLock = func() {
+		e.d.beforeSenderIDLock = nil
+		e.changeSenderID(tid, senderid.Revoke)
+		n, err := e.d.finalizeRevoked(e.ctx, tid)
+		if err != nil {
+			t.Errorf("finalization during the attempt: %v", err)
+		}
+		skipped = n
+	}
+	if _, err := e.d.RunOnce(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if skipped != 0 {
+		t.Errorf("the batch finalized %d messages, want 0 (the dispatcher holds the only one)", skipped)
+	}
+	cur, _ := e.svc.Get(e.ctx, tid, m.ID)
+	if cur.State != StateRejected || cur.Reason == nil || *cur.Reason != ReasonPolicyViolation {
+		t.Errorf("state %s %v, want rejected / policy_violation", cur.State, cur.Reason)
+	}
+	if n := e.historyRows(tid, m.ID); n != before+1 {
+		t.Errorf("%d history rows, want %d (one transition)", n, before+1)
+	}
+	if n := adminValue[int](e, `SELECT count(*) FROM submission_attempts`); n != 0 || len(e.sim.Submissions()) != 0 {
+		t.Errorf("%d attempts, %d submissions; want none", n, len(e.sim.Submissions()))
+	}
+	// Later cycles change nothing more.
+	e.cycle()
+	if n := e.historyRows(tid, m.ID); n != before+1 {
+		t.Errorf("%d history rows after more cycles, want %d", n, before+1)
+	}
+}
+
+// PS-9, second order: the attempt-start transaction holds the sender ID's lock when the revocation starts. The
+// revocation waits for it, so the attempt that committed first is handed off and finishes normally, and no later
+// attempt is made.
+func TestIntegrationRevocationWaitsForTheBoundaryLock(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	tid := e.tenant("Order B Co")
+	m := e.accept(tid, "+639000000152", "b1")
+	revoked := make(chan error, 1)
+	e.d.afterSenderIDLock = func() {
+		e.d.afterSenderIDLock = nil
+		go func() {
+			revoked <- e.platform.InTenantTx(e.ctx, tid, func(tx pgx.Tx) error {
+				_, err := senderid.Revoke(e.ctx, tx, tid, e.senderOf(tid), senderid.Operator,
+					senderid.Decision{CustomerReason: "Brand owner raised a complaint."})
+				return err
+			})
+		}()
+		// Return only once the revocation is waiting for this transaction's lock.
+		deadline := time.Now().Add(senderid.LockTimeout / 2)
+		for adminValue[int](e, `SELECT count(*) FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'`) == 0 {
+			if time.Now().After(deadline) {
+				t.Error("the revocation never waited for the boundary lock")
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if _, err := e.d.RunOnce(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-revoked; err != nil {
+		t.Fatalf("revocation: %v", err)
+	}
+	if len(e.sim.Submissions()) != 1 {
+		t.Fatalf("%d submissions, want 1 (the attempt that committed first)", len(e.sim.Submissions()))
+	}
+	e.cycle()
+	if cur, _ := e.svc.Get(e.ctx, tid, m.ID); cur.State != StateDelivered {
+		t.Errorf("state %s, want delivered", cur.State)
+	}
+	if n := adminValue[int](e, `SELECT count(*) FROM submission_attempts`); n != 1 || len(e.sim.Submissions()) != 1 {
+		t.Errorf("%d attempts, %d submissions; want 1 each", n, len(e.sim.Submissions()))
+	}
+}
+
+// PS-12: a retryable not-sent outcome, then a revocation before the retry. The retry is not attempted.
+func TestIntegrationRevocationBeforeARetry(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	tid := e.tenant("Retry Co")
+	m := e.accept(tid, "+639000000020", "p1") // the simulator's "not sent, retryable" scenario
+	if _, err := e.d.RunOnce(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cur, _ := e.svc.Get(e.ctx, tid, m.ID); cur.State != StateQueued {
+		t.Fatalf("after a retryable outcome: %s, want queued", cur.State)
+	}
+	e.changeSenderID(tid, senderid.Revoke)
+	e.adminExec(`UPDATE dispatch_jobs SET available_at = now() WHERE completed_at IS NULL`)
+	e.cycle()
+	cur, _ := e.svc.Get(e.ctx, tid, m.ID)
+	if cur.State != StateRejected || cur.Reason == nil || *cur.Reason != ReasonPolicyViolation {
+		t.Errorf("state %s %v, want rejected / policy_violation", cur.State, cur.Reason)
+	}
+	if n := adminValue[int](e, `SELECT count(*) FROM submission_attempts`); n != 1 || len(e.sim.Submissions()) != 1 {
+		t.Errorf("%d attempts, %d submissions; want only the first", n, len(e.sim.Submissions()))
+	}
+}
+
+// revokingProvider runs a sender ID change while the provider call is in flight, then answers as the simulator.
+type revokingProvider struct {
+	*simulator.Simulator
+	during func()
+}
+
+func (p *revokingProvider) Submit(ctx context.Context, sub provider.Submission) provider.SubmitResult {
+	if p.during != nil {
+		p.during()
+		p.during = nil
+	}
+	return p.Simulator.Submit(ctx, sub)
+}
+
+// PS-13: a revocation while an authorized attempt's provider call is in flight. The attempt finishes and its outcome
+// is recorded normally; no later attempt is made.
+func TestIntegrationRevocationDuringTheProviderCall(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	tid := e.tenant("In flight Co")
+	m := e.accept(tid, "+639000000153", "f1")
+	p := &revokingProvider{Simulator: e.sim, during: func() { e.changeSenderID(tid, senderid.Revoke) }}
+	e.d = e.dispatcher(p)
+	e.cycle()
+	e.cycle()
+	if cur, _ := e.svc.Get(e.ctx, tid, m.ID); cur.State != StateDelivered {
+		t.Errorf("state %s, want delivered", cur.State)
+	}
+	if n := adminValue[int](e, `SELECT count(*) FROM submission_attempts`); n != 1 || len(e.sim.Submissions()) != 1 {
+		t.Errorf("%d attempts, %d submissions; want 1 each", n, len(e.sim.Submissions()))
 	}
 }

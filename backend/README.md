@@ -503,8 +503,8 @@ ledger, reservation and settlement), `cmd/smsctl/billing.go`, `internal/httpserv
 - **Portal.** `GET /portal/v1/billing` and `GET /portal/v1/billing/entries` (owners, `billing:read`); the message
   estimate and blast preview include `cost` (rate, estimated cost, available balance, whether it suffices).
 
-**Local administration.** `smsctl` (development and test only; connects as `sms_app`) creates and activates
-tenants, approves sender IDs, issues API keys (printed once), revokes them, prints a message's internal
+**Local administration.** `smsctl` (development and test only; connects as `sms_app`, and as `sms_admin` for the
+sender ID fixture) creates and activates tenants, approves sender IDs (a fixture, G8-67), issues API keys (printed once), revokes them, prints a message's internal
 trace (history, attempts, receipts), sets request-rate limits and quotas (Phase 4 Group 7, below) and manages
 prepaid credits (Group 13): `smsctl billing set-rate --tenant ID --rate 0.35`, `billing top-up --tenant ID --amount 500
 --reference REF` (a reference is used once per organization), `billing adjust --tenant ID --amount -5 --reason TEXT` and
@@ -741,7 +741,50 @@ TD-11 to TD-14; the platform audit's reveal by owner decision G8-86) and one mig
   address answers `404`. Responses are `no-store`. There is no export (DG-5).
 - **Access:** `sms_admin` gains only `SELECT` on `platform_security_events` (append-only; it still cannot change it).
 
-**Not in pull requests 8.1 to 8.4:** sender IDs and the reviewer role (8.5); the audit
+### Sender IDs (Phase 4 Group 8, pull request 8.5a)
+
+Decisions G8-25, G8-59 to G8-74, G8-78 and G8-82 to G8-88 ([decision log §25](../docs/engineering/decision-log.md#25-phase-4-group-8--platform-administration-foundation-2026-11-29));
+specification: [closure specification](../docs/architecture/platform-administration-batch3-closure.md). Code:
+`internal/senderid` (requests, decisions, comparison rule), `internal/admin/senderids.go` (review and decisions),
+`internal/messaging/dispatcher_senderid.go` and `dispatcher.go` (the boundary); migrations
+`20261214090000_sender_id_lifecycle.sql` (expand), `…090100_sender_id_backfill.sql`, `…090200_sender_id_indexes.sql`
+(`CONCURRENTLY`) and `…090300_sender_id_validate.sql`.
+
+- **Lifecycle.** An owner requests a sender ID in the client portal (1 to 11 characters, M360's documented limit, R7;
+  a purpose of 10 to 500 characters; at most 10 pending requests per organization) and may withdraw a pending one.
+  An administrator with `sender_ids:approve` approves (with M360's provisioning reference, R7), rejects, suspends,
+  reinstates or revokes, each with fresh MFA and an internal reason; rejecting, suspending and revoking also need a
+  reason for the customer (G8-70), shown in the client portal and the organization's audit log with the actor
+  "platform operator", never the administrator. Every change is in the platform audit and the sender ID's history.
+- **One organization per sender ID** (G8-69). Two sender IDs are the same when their comparison keys are equal:
+  **rule v1** trims spaces (U+0020) and folds A to Z to lower case. It is provisional until the carrier rules are
+  confirmed (G8-78, `TODO(telco-confirm)` in the [telco checklist §9](../docs/integrations/telco-discovery-checklist.md#9-sender-id-registration)).
+  An approval while another organization holds the same key is refused (`409 sender-id-conflict`). Sharing
+  authorizations are pull request 8.5b (G8-88).
+- **Approval generations.** Each approval starts a new generation. A message records the generation it was accepted
+  under; a revocation ends the generation, so its queued messages are rejected even if the sender ID is approved
+  again later.
+- **Acceptance.** Only an approved sender ID within its authorization is accepted; any other is refused exactly as
+  an unknown one. The compose list (`GET /portal/v1/sender-ids`) offers only those.
+- **Dispatcher boundary** ([messaging reliability §4.1](../docs/architecture/messaging-reliability.md#41-sender-id-authorization-at-submission-phase-4-group-8-implemented-in-pull-request-85a)):
+  the attempt-start transaction locks the message, then the sender ID (`FOR SHARE`). A revoked or replaced generation
+  makes the message `rejected` / `policy_violation`; a suspended one marks its dispatch job **held** (no status
+  change, no callback, the reservation kept) until reinstatement or the message's maximum age; the tokens of claimed
+  messages that were not handed off go back to the shared bucket. After a revocation, queued messages are finalized
+  in bounded batches (`FOR UPDATE SKIP LOCKED`), recorded as `sender_id.finalize` in the organization's audit log.
+- **Reviewer role.** The review queue is read with `sms_admin_review` (G8-59): read-only, column grants, two
+  permissive `SELECT` policies allowlisted in the RLS guard (`rlsguard.ReviewerPolicies`, G8-60, G8-74). `cmd/admin`
+  opens it as a second pool (`ADMIN_REVIEW_DB_PASSWORD`, optional `ADMIN_REVIEW_DB_USER`; 2 connections). A test
+  (`internal/admin/reviewpool_test.go`) keeps every other admin query off that pool.
+- **Development fixture** (G8-67). `smsctl sender-id approve` and `bootstrap` record a request with source `fixture`
+  and approve it, outside the reviewed lifecycle. They connect as `sms_admin` with `DB_ADMIN_PASSWORD` (and
+  `DB_ADMIN_USER` if it is not `sms_admin`).
+- **Upgrading a local stack.** The roles are created only when the PostgreSQL volume is first initialized. An existing
+  `sms-local` volume lacks `sms_admin_review`; create it as described in
+  [`infra/local/README.md`](../infra/local/README.md), or recreate the volume.
+
+**Not in pull requests 8.1 to 8.5a:** sender ID sharing authorizations, their expiry and the G8-H1 gate run (8.5b,
+G8-88); the audit
 exporter, its store and the continuous head check (S-8, outside Group 8); the production warning while `sms_admin_bootstrap` can still log in (recommended in
 DG-8.3; production cannot start yet).
 
@@ -788,7 +831,10 @@ logs remain operational logging only.
 | `api_key.revoke` | success, denied | `apikey.Service.Revoke`, the portal handler |
 | `api_key.list`, `audit_log.list` | denied only | the portal handler |
 | `portal_user.create`, `portal_user.unlock`, `portal_user.sessions_revoke` | success (actor `system`, details `via: smsctl`; creation also `role`) | `portal.Service.CreateUser`, `Unlock`, `RevokeUserSessions` (used by `smsctl`), in the same transaction as the change |
-| `sender_id.approve` | success (actor `system`, details `sender_id` and `via: smsctl`; no target) — a new approval only; approving an already approved sender ID changes and records nothing | `messaging.Service.ApproveSenderID` (`smsctl sender-id approve` and `bootstrap`), in the same transaction as the approval |
+| `sender_id.approve` | success (actor `system`, details `sender_id` and `via: smsctl`; no target) — a new approval only; approving an already approved sender ID changes and records nothing | the `smsctl sender-id approve` and `bootstrap` fixture (G8-67), in the same transaction as the approval |
+| `sender_id.request`, `sender_id.request_withdraw` | success (actor the owner; target the request; details `sender_id`), denied (role; no sender ID) | `senderid.Service`, the portal handler (Phase 4 Group 8, 8.5a) |
+| `sender_id.approve`, `sender_id.reject`, `sender_id.suspend`, `sender_id.reinstate`, `sender_id.revoke` | success (actor `platform_operator`, never named; details `sender_id` and, where given, `customer_reason`) | the admin application's decisions, in the same transaction (8.5a) |
+| `sender_id.finalize` | success (actor `system`; details `sender_id` and `finalized_messages`) | the dispatcher's revocation batches (8.5a) |
 | `opt_out.add`, `opt_out.remove` | success (actor the portal user or the API key (`api_key`); details `opt_out_count` and, for one number, `phone_number_masked`); removal also denied (role) | `optout.Service.Add`, `Remove`, the portal handler (Phase 4 Group 11) |
 
 **System actor.** Administration through `smsctl` is recorded with the actor `system` and `via: smsctl`: the tool

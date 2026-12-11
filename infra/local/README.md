@@ -541,12 +541,13 @@ a separate process that connects as `sms_admin` and listens on `127.0.0.1:${ADMI
 development only; with `APP_ENV=production` it refuses to start (G8-24). The admin portal
 (`frontend/apps/admin-portal`, pull request 8.2) runs on the Vite development server and uses it through a proxy.
 
-1. In `infra/local/.env`, set your own random values for `DB_ADMIN_PASSWORD` and `DB_ADMIN_BOOTSTRAP_PASSWORD`, and
-   `ADMIN_MFA_ENCRYPTION_KEY` to the output of `openssl rand -hex 32` (the placeholder in `.env.example` is not
-   valid on purpose).
-2. **A volume created before Group 8** has the two admin roles without passwords (or not at all). Recreate the
-   postgres container so that it sees the new passwords, then run the provisioning command of section 9 (it is
-   idempotent and keeps your data):
+1. In `infra/local/.env`, set your own random values for `DB_ADMIN_PASSWORD`, `DB_ADMIN_BOOTSTRAP_PASSWORD` and
+   `DB_ADMIN_REVIEW_PASSWORD` (the read-only role that reads the sender ID review queue, pull request 8.5a; `admin`
+   refuses to start without it), and `ADMIN_MFA_ENCRYPTION_KEY` to the output of `openssl rand -hex 32` (the
+   placeholder in `.env.example` is not valid on purpose).
+2. **A volume created before Group 8, or before pull request 8.5a,** lacks some admin roles or their passwords
+   (`sms_admin_review` is new in 8.5a). Recreate the postgres container so that it sees the new passwords, then run
+   the provisioning command of section 9 (it is idempotent and keeps your data):
    `docker compose -f infra/local/compose.yaml up -d --wait postgres`, then
    `docker compose -f infra/local/compose.yaml exec postgres bash /docker-entrypoint-initdb.d/10-sms-roles.sh`
 3. Start it: `docker compose -f infra/local/compose.yaml --profile admin up -d --build --wait admin`
@@ -560,6 +561,11 @@ development only; with `APP_ENV=production` it refuses to start (G8-24). The adm
    (QR code or typed key), store the ten recovery codes, and sign in at http://127.0.0.1:5174 with the password and a
    code. Use the address `http://127.0.0.1:5174` exactly: it is the default `ADMIN_ORIGIN`, the only origin `admin`
    accepts state-changing requests from ([frontend README](../../frontend/README.md#running-the-admin-portal-with-the-local-admin-api)).
+
+**Sender IDs (pull request 8.5a).** Customers' requests appear on the admin portal's *Sender ID requests* page; an
+organization's page shows its sender IDs, requests and history. `smsctl bootstrap` and `smsctl sender-id approve`
+approve a sender ID directly as a development fixture (G8-67); they connect as `sms_admin`, so `DB_ADMIN_PASSWORD` must
+be set in `infra/local/.env` (the Compose `smsctl` service passes it).
 
 State-changing requests must carry `Origin: ${ADMIN_ORIGIN:-http://127.0.0.1:5174}` (the admin portal's
 development origin) and, inside a session, the `X-CSRF-Token` of the session. `admin` stops with the stack

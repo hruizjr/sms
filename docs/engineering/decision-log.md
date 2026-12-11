@@ -2124,6 +2124,18 @@ recommended option. It is an **owner decision** within the approved scope; **no 
 | - | -------- |
 | G8-86 | **The platform audit page joins pull request 8.4 (owner).** Pull request 8.4 also adds the admin portal's Platform audit page (`platform_audit:read`, Super Admins) and the reveal of an audit record's full source address (`platform_audit:reveal_source_ip`, Super Admins; fresh MFA and a justification; recorded as `platform_audit.reveal_source_ip`, never deduplicated), with the same masking and reveal implementation as the security events (G8-76, TD-14). |
 
+### 25.12 Pull request 8.2 carry-overs and the split of pull request 8.5 (2026-12-11)
+
+On 2026-12-11, before pull request 8.5 started, the owner was asked about two behaviours implemented in pull request
+8.2 that the design described only in outline, and about the size of pull request 8.5. The owner accepted both
+behaviours as implemented and chose the recommended option for the split. They are **owner decisions** within the
+approved scope; **no ADR status changed**, and no partner approval is involved.
+
+| # | Decision |
+| - | -------- |
+| G8-87 | **Pull request 8.2 behaviours accepted as implemented (owner).** (1) The admin session's `environment` field (`development`, `test` or `production`, shown in the admin shell, DG-9.3) is the value of `APP_ENV` of the `cmd/admin` process; the browser never chooses it. (2) A setup link is `ADMIN_ORIGIN/setup#<token>`, printed by the bootstrap command and built by the admin portal from an invitation or credential reset: the token is in the URL fragment, so it is never sent to a server or written to an access log, and the setup page reads it from the fragment. Neither changes a contract or the approved design; this records the owner's acceptance of the details. |
+| G8-88 | **Pull request 8.5 is split in two (owner amendment of G8-85).** **8.5a:** the full sender ID schema (including the sharing tables, unused until 8.5b); the exclusive lifecycle (request, withdrawal, approval, rejection, suspension, reinstatement, revocation); the dispatcher boundary (held marker, token give-back, revocation finalization, expiry of held jobs); the `sms_admin_review` role, its RLS guard allowlist and the review queue; the admin and client portal pages; the `smsctl` fixtures (G8-67). **8.5b:** sharing authorizations (share, renew terms, end an authorization, the expiry sweep with actor `system`, abandonment) and the G8-H1 gate run against the simulator. Each is reviewed and merged before the next starts, as for the other Group 8 pull requests. |
+
 ## 26. Owner decisions — M360 upstream provider, SMS blasts and the M360-compatible simulator (2026-12-09)
 
 On 2026-12-09 the owner changed the operating model and set the platform's main use case. Context: the business is
