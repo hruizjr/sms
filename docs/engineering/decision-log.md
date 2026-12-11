@@ -2113,6 +2113,17 @@ ratification* (§17.2).
 | G8-84 | **Batch 4 approved (owner).** DG-9.1 to DG-9.7 of the design §8 are approved: (1) `frontend/apps/admin-portal` on the client portal's stack; (2) the client portal's generic components, router and HTTP helpers move into `@sms/ui`, one package with subpath exports; (3) a visibly different admin shell, with admin tokens under `data-app="admin"` and the environment from the server always shown; (4) the pages of the approved scope, with shared reason and fresh-MFA dialogs; (5) no new library other than `uqr@0.1.3` (G8-50), whose QR code is drawn as SVG elements with no CSP change; D-140 stays deferred; (6) a client portal Sender IDs page; (7) the build, CI and test rules, with no browser end-to-end tool. This resolves TD-10 |
 | G8-85 | **Implementation plan approved (owner).** Group 8 is implemented as five pull requests, each reviewed and merged before the next starts (design §11): **8.1** identity, MFA, sessions, admin RBAC and the platform audit; **8.2** the admin portal shell; **8.3** organizations, limits and quotas; **8.4** platform security events; **8.5** the sender ID lifecycle. **Every Batch 1 to 4 decision is now approved**, so implementation starts with PR 8.1 once this documentation is merged. Production admin functionality stays disabled until G8-24, G8-75 and G8-77 are met. The production prerequisites of design §10.3 are unchanged |
 
+### 25.11 Platform audit page in pull request 8.4 (2026-12-11)
+
+The implementation plan (G8-85) gives pull request 8.4 the platform security events and their admin pages; it does not
+say which pull request adds the admin page of the platform administration audit and its source-address reveal (TD-14,
+`platform_audit:reveal_source_ip`), whose endpoint list exists since 8.1. Asked on 2026-12-11, the owner chose the
+recommended option. It is an **owner decision** within the approved scope; **no ADR status changed**.
+
+| # | Decision |
+| - | -------- |
+| G8-86 | **The platform audit page joins pull request 8.4 (owner).** Pull request 8.4 also adds the admin portal's Platform audit page (`platform_audit:read`, Super Admins) and the reveal of an audit record's full source address (`platform_audit:reveal_source_ip`, Super Admins; fresh MFA and a justification; recorded as `platform_audit.reveal_source_ip`, never deduplicated), with the same masking and reveal implementation as the security events (G8-76, TD-14). |
+
 ## 26. Owner decisions — M360 upstream provider, SMS blasts and the M360-compatible simulator (2026-12-09)
 
 On 2026-12-09 the owner changed the operating model and set the platform's main use case. Context: the business is

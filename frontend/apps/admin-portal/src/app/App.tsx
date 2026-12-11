@@ -4,6 +4,8 @@ import { useEffect, type ReactNode } from 'react';
 import { AdminShell } from '../components/layout/AdminShell';
 import { AccountPage } from '../features/account/AccountPage';
 import { AdministratorsPage } from '../features/administrators/AdministratorsPage';
+import { PlatformAuditPage } from '../features/audit-trails/PlatformAuditPage';
+import { SecurityEventsPage } from '../features/audit-trails/SecurityEventsPage';
 import { EnrolmentPage } from '../features/auth/EnrolmentPage';
 import { SecondFactorPage } from '../features/auth/SecondFactorPage';
 import { SignInPage } from '../features/auth/SignInPage';
@@ -22,12 +24,14 @@ export type AppProps = {
 };
 
 /**
- * The admin portal (Phase 4 Group 8, pull requests 8.2 and 8.3; DG-9): internal administrators sign in
+ * The admin portal (Phase 4 Group 8, pull requests 8.2 to 8.4; DG-9): internal administrators sign in
  * with a password and an authenticator against cmd/admin's /admin/v1. Routes:
  *
  *   /setup            account setup through a setup link (no session; the token is in the fragment)
  *   /organizations    the organization registry (tenants:read; created with tenants:create)
  *   /organizations/ID one organization: status changes, rate limits and quotas
+ *   /security-events  platform security events (security_events:read), masked addresses and reveals
+ *   /platform-audit   the platform administration audit (platform_audit:read), masked addresses and reveals
  *   /administrators   internal administrators (admin_users:read; managed with admin_users:manage)
  *   /account          the administrator's own account: password, recovery codes, sessions
  *   /                 the first page the administrator may use
@@ -125,6 +129,12 @@ function AdminPortal() {
     const id = decodeURIComponent(ORGANIZATION_PATH.exec(path)?.[1] ?? '');
     page = <OrganizationPage key={id} id={id} />;
     routeKey = `organization-${id}`;
+  } else if (path === '/security-events') {
+    page = <SecurityEventsPage />;
+    routeKey = 'security-events';
+  } else if (path === '/platform-audit') {
+    page = <PlatformAuditPage />;
+    routeKey = 'platform-audit';
   } else if (path === '/administrators') {
     page = <AdministratorsPage />;
     routeKey = 'administrators';

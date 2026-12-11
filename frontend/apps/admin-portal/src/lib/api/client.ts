@@ -42,6 +42,34 @@ export type RateLimitChange = Schemas['RateLimitChange'];
 export type Quotas = Schemas['Quotas'];
 export type OrganizationQuotas = Schemas['OrganizationQuotas'];
 export type QuotaChange = Schemas['QuotaChange'];
+export type AuditEvent = Schemas['AuditEvent'];
+export type AuditEventList = Schemas['AuditEventList'];
+export type AuditAction = Schemas['AuditAction'];
+export type AuditOutcome = Schemas['AuditOutcome'];
+export type SecurityEvent = Schemas['SecurityEvent'];
+export type SecurityEventList = Schemas['SecurityEventList'];
+export type SecurityEventAction = Schemas['SecurityEventAction'];
+export type SecurityEventOutcome = Schemas['SecurityEventOutcome'];
+
+/** Filters of the platform security events: the time range (at most 31 days) is required. */
+export type SecurityEventFilter = {
+  from: string;
+  before: string;
+  action?: SecurityEventAction;
+  outcome?: SecurityEventOutcome;
+  /** A masked prefix, for example 203.0.113.0/24 (no exact-address search, TD-12). */
+  sourcePrefix?: string;
+  cursor?: string;
+};
+
+/** Filters of the platform administration audit; every field is optional. */
+export type AuditFilter = {
+  action?: AuditAction;
+  outcome?: AuditOutcome;
+  from?: string;
+  before?: string;
+  cursor?: string;
+};
 
 /** The organization status changes (tenants:change_status; fresh MFA and a reason). */
 export type OrganizationAction = 'activate' | 'suspend' | 'reactivate';
@@ -118,6 +146,17 @@ export type AdminApiClient = {
   getQuotas(id: string): Promise<OrganizationQuotas>;
   /** Replaces the four quotas; an absent quota is removed. */
   setQuotas(id: string, quotas: Quotas, reason: string): Promise<QuotaChange>;
+  /** Platform security events, newest first, masked addresses; recorded in the platform audit. */
+  listSecurityEvents(filter: SecurityEventFilter): Promise<SecurityEventList>;
+  /**
+   * One security event's full source address (fresh MFA and a justification; audited every time). The
+   * caller keeps it only while it is shown (G8-76).
+   */
+  revealSecurityEventSourceIp(id: string, justification: string): Promise<string>;
+  /** The platform administration audit, newest first, masked addresses; the read is audited. */
+  listAuditEvents(filter: AuditFilter): Promise<AuditEventList>;
+  /** One audit record's full source address (Super Admin; fresh MFA and a justification; audited). */
+  revealAuditSourceIp(id: string, justification: string): Promise<string>;
 };
 
 export type AdminApiClientOptions = {
@@ -277,6 +316,46 @@ export function createAdminApiClient({
         body: { ...quotas, reason },
       });
       return data as QuotaChange;
+    },
+    async listSecurityEvents(filter) {
+      const params = new URLSearchParams({ from: filter.from, before: filter.before });
+      if (filter.action !== undefined) params.set('action', filter.action);
+      if (filter.outcome !== undefined) params.set('outcome', filter.outcome);
+      if (filter.sourcePrefix !== undefined) params.set('source_prefix', filter.sourcePrefix);
+      if (filter.cursor !== undefined) params.set('cursor', filter.cursor);
+      return (await request('GET', `/security-events?${params.toString()}`))
+        .data as SecurityEventList;
+    },
+    async revealSecurityEventSourceIp(id, justification) {
+      const { data } = await request(
+        'POST',
+        `/security-events/${encodeURIComponent(id)}/source-ip`,
+        { body: { justification } },
+      );
+      return (data as { source_ip: string }).source_ip;
+    },
+    async listAuditEvents(filter) {
+      const params = new URLSearchParams();
+      if (filter.action !== undefined) params.set('action', filter.action);
+      if (filter.outcome !== undefined) params.set('outcome', filter.outcome);
+      if (filter.from !== undefined) params.set('from', filter.from);
+      if (filter.before !== undefined) params.set('before', filter.before);
+      if (filter.cursor !== undefined) params.set('cursor', filter.cursor);
+      const query = params.toString();
+      return (
+        await request(
+          'GET',
+          query === '' ? '/platform-audit-events' : `/platform-audit-events?${query}`,
+        )
+      ).data as AuditEventList;
+    },
+    async revealAuditSourceIp(id, justification) {
+      const { data } = await request(
+        'POST',
+        `/platform-audit-events/${encodeURIComponent(id)}/source-ip`,
+        { body: { justification } },
+      );
+      return (data as { source_ip: string }).source_ip;
     },
   };
 }

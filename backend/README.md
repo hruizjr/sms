@@ -36,7 +36,8 @@ G8-85) adds the identity and audit foundation of platform administration: the se
 setup links and the one-time bootstrap, admin sessions with fresh-MFA step-up, admin sign-in throttling, the admin
 permission matrix and the platform administration audit (see
 [Platform administration](#platform-administration-phase-4-group-8-pull-request-81)). Pull request 8.2 adds the admin
-portal, and pull request 8.3 the administration of organizations, rate limits and quotas. **Production admin
+portal, pull request 8.3 the administration of organizations, rate limits and quotas, and pull request 8.4 the
+platform security events and the reveal of masked source addresses. **Production admin
 functionality stays disabled** (G8-24): `admin` refuses to start with `APP_ENV=production`.
 
 ## Layout
@@ -674,7 +675,7 @@ or the bootstrap with the runtime `sms_admin` credentials).
   exist, only sign-in, enrolment, one's own account and administrator management are allowed.
 - **Platform audit** (DG-4, G8-51 to G8-56): every change and its audit record commit in one transaction; refusals and
   reads are audited; records are append-only (triggers), source addresses are masked in the API (IPv4 /24, IPv6 /48;
-  revealing them is pull request 8.4).
+  pull request 8.4 adds their reveal).
 
 **Metrics** (admin process only; no email, address or account labels): `sms_admin_signin_throttled_total{layer}`,
 `sms_admin_signin_failures_total{factor}`, `sms_admin_recovery_code_uses_total`, `sms_admin_signin_account_delay_active`,
@@ -713,7 +714,34 @@ DG-6.2) and one migration, `20261212090000_admin_organizations_and_limits.sql`:
   API keys and portal users of a pending or suspended organization are refused, and its queued messages wait in the
   queue (they are not failed) until it is active again.
 
-**Not in pull requests 8.1 to 8.3:** security events (8.4), sender IDs and the reviewer role (8.5); the audit
+**Pull request 8.4** adds the platform security events and the reveal of full source addresses (G8-57, G8-76, DG-5,
+TD-11 to TD-14; the platform audit's reveal by owner decision G8-86) and one migration,
+`20261213090000_admin_security_events.sql` (the three new audit actions and two target types in the platform audit's
+`CHECK` constraints, the two reveals among the actions that need fresh MFA and a reason, and `SELECT` on
+`platform_security_events` for `sms_admin`):
+
+| Endpoint | Permission | Fresh MFA and justification |
+| -------- | ---------- | --------------------------- |
+| `GET /admin/v1/security-events` (required `from` and `before`, at most 31 days; `action`, `outcome`, masked `source_prefix`; cursor pages of at most 100) | `security_events:read` (Super Admin, Operations) | No |
+| `POST /admin/v1/security-events/{id}/source-ip` | `security_events:reveal_source_ip` (Super Admin, Operations) | Yes |
+| `POST /admin/v1/platform-audit-events/{id}/source-ip` | `platform_audit:reveal_source_ip` (Super Admin) | Yes |
+
+- **Masking** (G8-76): source addresses are returned as IPv4 /24 or IPv6 /48 prefixes (an IPv4-mapped IPv6 address
+  as IPv4). The full address is never in a list, a log or a metric.
+- **Filters** (TD-12): only a masked network can be searched: an IPv4 prefix of at most /24 or an IPv6 prefix of at
+  most /48, with no host bits and no IPv4-mapped prefix; an exact address is refused with `400`.
+- **User agents** (TD-13): shown as a display string in which the Unicode categories Cc, Cf, Zl, Zp and Co and
+  invalid UTF-8 bytes are escaped visibly (`\uXXXX`, `\UXXXXXXXX`, `\xXX`; a backslash as `\\`), cut at 512
+  characters with `user_agent_truncated`. The platform audit's list uses the same display string.
+- **Audit.** Every list is recorded as `security_events.list` (one record per administrator and filter set every
+  5 minutes) before the events are returned; if the record cannot be written, the list is refused (fail closed).
+  Every reveal is recorded with the record's ID, the justification (the reason, 10 to 500 characters) and the
+  fresh-MFA flag, is **never deduplicated**, and the address is returned only after that record commits; a refusal is
+  recorded as `denied`. A recovery-code session never opens the fresh-MFA window (G8-31). A record without a source
+  address answers `404`. Responses are `no-store`. There is no export (DG-5).
+- **Access:** `sms_admin` gains only `SELECT` on `platform_security_events` (append-only; it still cannot change it).
+
+**Not in pull requests 8.1 to 8.4:** sender IDs and the reviewer role (8.5); the audit
 exporter, its store and the continuous head check (S-8, outside Group 8); the production warning while `sms_admin_bootstrap` can still log in (recommended in
 DG-8.3; production cannot start yet).
 

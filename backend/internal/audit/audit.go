@@ -155,6 +155,9 @@ var TenantActions = []Action{
 var platformActions = []Action{ActionSignIn, ActionSignInRateLimited, ActionPlatformOptOutAdd, ActionPlatformOptOutRemove,
 	ActionAdminSignIn, ActionAdminSignInThrottled}
 
+// PlatformActions returns the actions of platform security events (the admin application's filter).
+func PlatformActions() []Action { return slices.Clone(platformActions) }
+
 // Outcome is the result of the action.
 type Outcome string
 

@@ -51,6 +51,12 @@ export function fieldError(error: unknown, pointer: string): string | undefined 
   return error.problem?.errors?.find((e) => e.pointer === pointer)?.detail;
 }
 
+/** The server's message for one query parameter (validation-error), by name, e.g. "source_prefix". */
+export function parameterError(error: unknown, name: string): string | undefined {
+  if (!(error instanceof ApiError) || error.problemType !== 'validation-error') return undefined;
+  return error.problem?.errors?.find((e) => e.parameter === name)?.detail;
+}
+
 export function isProblem(error: unknown, type: string): boolean {
   return error instanceof ApiError && error.problemType === type;
 }

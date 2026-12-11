@@ -1,7 +1,7 @@
 {
   "name": "@sms/admin-portal",
   "private": true,
-  "description": "Platform administration web application (Phase 4 Group 8, pull request 8.2: sign-in, MFA enrolment, account, administrators).",
+  "description": "Platform administration web application (Phase 4 Group 8, pull requests 8.2 to 8.4: sign-in, MFA enrolment, account, administrators, organizations, security events, platform audit).",
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {

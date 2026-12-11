@@ -15,12 +15,13 @@ apis:
     root: openapi/admin-api-v1.yaml
     rules:
       # /admin/v1/session and /admin/v1/setup are the caller's own singleton resources; /me is the caller. The
-      # other exceptions are actions on one resource (an administrator, an organization, a rate-limit policy).
+      # other exceptions are actions on one resource (an administrator, an organization, a rate-limit policy), and
+      # source-ip is one security event's or audit record's address (the reveal, G8-76).
       path-segment-plural:
         severity: error
         exceptions: [v1, admin, session, second-factor, mfa-enrolment, confirmation, step-up, setup, start, completion,
                      me, password, role-change, disable, enable, mfa-reset, credential-reset, invitation-revocation,
-                     session-revocation, activate, suspend, reactivate, reset]
+                     session-revocation, activate, suspend, reactivate, reset, source-ip]
   status-callbacks-v1:
     root: openapi/status-callbacks-v1.yaml
     rules:

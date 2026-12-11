@@ -16,58 +16,58 @@ import (
 
 // Defines values for AdminPermission.
 const (
-	AdminUsersManage             AdminPermission = "admin_users:manage"
-	AdminUsersRead               AdminPermission = "admin_users:read"
-	PlatformAuditRead            AdminPermission = "platform_audit:read"
-	PlatformAuditRevealSourceIp  AdminPermission = "platform_audit:reveal_source_ip"
-	QuotasManage                 AdminPermission = "quotas:manage"
-	QuotasRead                   AdminPermission = "quotas:read"
-	RateLimitsManage             AdminPermission = "rate_limits:manage"
-	RateLimitsRead               AdminPermission = "rate_limits:read"
-	SecurityEventsRead           AdminPermission = "security_events:read"
-	SecurityEventsRevealSourceIp AdminPermission = "security_events:reveal_source_ip"
-	SenderIdsApprove             AdminPermission = "sender_ids:approve"
-	SenderIdsAuthorizeSharing    AdminPermission = "sender_ids:authorize_sharing"
-	SenderIdsRead                AdminPermission = "sender_ids:read"
-	TenantsChangeStatus          AdminPermission = "tenants:change_status"
-	TenantsCreate                AdminPermission = "tenants:create"
-	TenantsRead                  AdminPermission = "tenants:read"
+	AdminPermissionAdminUsersManage             AdminPermission = "admin_users:manage"
+	AdminPermissionAdminUsersRead               AdminPermission = "admin_users:read"
+	AdminPermissionPlatformAuditRead            AdminPermission = "platform_audit:read"
+	AdminPermissionPlatformAuditRevealSourceIp  AdminPermission = "platform_audit:reveal_source_ip"
+	AdminPermissionQuotasManage                 AdminPermission = "quotas:manage"
+	AdminPermissionQuotasRead                   AdminPermission = "quotas:read"
+	AdminPermissionRateLimitsManage             AdminPermission = "rate_limits:manage"
+	AdminPermissionRateLimitsRead               AdminPermission = "rate_limits:read"
+	AdminPermissionSecurityEventsRead           AdminPermission = "security_events:read"
+	AdminPermissionSecurityEventsRevealSourceIp AdminPermission = "security_events:reveal_source_ip"
+	AdminPermissionSenderIdsApprove             AdminPermission = "sender_ids:approve"
+	AdminPermissionSenderIdsAuthorizeSharing    AdminPermission = "sender_ids:authorize_sharing"
+	AdminPermissionSenderIdsRead                AdminPermission = "sender_ids:read"
+	AdminPermissionTenantsChangeStatus          AdminPermission = "tenants:change_status"
+	AdminPermissionTenantsCreate                AdminPermission = "tenants:create"
+	AdminPermissionTenantsRead                  AdminPermission = "tenants:read"
 )
 
 // Valid indicates whether the value is a known member of the AdminPermission enum.
 func (e AdminPermission) Valid() bool {
 	switch e {
-	case AdminUsersManage:
+	case AdminPermissionAdminUsersManage:
 		return true
-	case AdminUsersRead:
+	case AdminPermissionAdminUsersRead:
 		return true
-	case PlatformAuditRead:
+	case AdminPermissionPlatformAuditRead:
 		return true
-	case PlatformAuditRevealSourceIp:
+	case AdminPermissionPlatformAuditRevealSourceIp:
 		return true
-	case QuotasManage:
+	case AdminPermissionQuotasManage:
 		return true
-	case QuotasRead:
+	case AdminPermissionQuotasRead:
 		return true
-	case RateLimitsManage:
+	case AdminPermissionRateLimitsManage:
 		return true
-	case RateLimitsRead:
+	case AdminPermissionRateLimitsRead:
 		return true
-	case SecurityEventsRead:
+	case AdminPermissionSecurityEventsRead:
 		return true
-	case SecurityEventsRevealSourceIp:
+	case AdminPermissionSecurityEventsRevealSourceIp:
 		return true
-	case SenderIdsApprove:
+	case AdminPermissionSenderIdsApprove:
 		return true
-	case SenderIdsAuthorizeSharing:
+	case AdminPermissionSenderIdsAuthorizeSharing:
 		return true
-	case SenderIdsRead:
+	case AdminPermissionSenderIdsRead:
 		return true
-	case TenantsChangeStatus:
+	case AdminPermissionTenantsChangeStatus:
 		return true
-	case TenantsCreate:
+	case AdminPermissionTenantsCreate:
 		return true
-	case TenantsRead:
+	case AdminPermissionTenantsRead:
 		return true
 	default:
 		return false
@@ -118,97 +118,106 @@ func (e AdminStatus) Valid() bool {
 
 // Defines values for AuditAction.
 const (
-	AdminBootstrap               AuditAction = "admin.bootstrap"
-	AdminCredentialReset         AuditAction = "admin.credential_reset"
-	AdminDisable                 AuditAction = "admin.disable"
-	AdminEnable                  AuditAction = "admin.enable"
-	AdminInvite                  AuditAction = "admin.invite"
-	AdminInviteRevoke            AuditAction = "admin.invite_revoke"
-	AdminMfaEnrol                AuditAction = "admin.mfa_enrol"
-	AdminMfaFailure              AuditAction = "admin.mfa_failure"
-	AdminMfaReset                AuditAction = "admin.mfa_reset"
-	AdminPasswordChange          AuditAction = "admin.password_change"
-	AdminProductionEnabled       AuditAction = "admin.production_enabled"
-	AdminRecoveryCodeUse         AuditAction = "admin.recovery_code_use"
-	AdminRecoveryCodesRegenerate AuditAction = "admin.recovery_codes_regenerate"
-	AdminRoleChange              AuditAction = "admin.role_change"
-	AdminSessionsRevoke          AuditAction = "admin.sessions_revoke"
-	AdminSetupComplete           AuditAction = "admin.setup_complete"
-	AdminSignIn                  AuditAction = "admin.sign_in"
-	AdminSignOut                 AuditAction = "admin.sign_out"
-	AdminStepUp                  AuditAction = "admin.step_up"
-	AdminThrottled               AuditAction = "admin.throttled"
-	PlatformAuditList            AuditAction = "platform_audit.list"
-	QuotaUpdate                  AuditAction = "quota.update"
-	RateLimitReset               AuditAction = "rate_limit.reset"
-	RateLimitUpdate              AuditAction = "rate_limit.update"
-	TenantActivate               AuditAction = "tenant.activate"
-	TenantCreate                 AuditAction = "tenant.create"
-	TenantDataRead               AuditAction = "tenant_data.read"
-	TenantReactivate             AuditAction = "tenant.reactivate"
-	TenantSuspend                AuditAction = "tenant.suspend"
+	AuditActionAdminBootstrap               AuditAction = "admin.bootstrap"
+	AuditActionAdminCredentialReset         AuditAction = "admin.credential_reset"
+	AuditActionAdminDisable                 AuditAction = "admin.disable"
+	AuditActionAdminEnable                  AuditAction = "admin.enable"
+	AuditActionAdminInvite                  AuditAction = "admin.invite"
+	AuditActionAdminInviteRevoke            AuditAction = "admin.invite_revoke"
+	AuditActionAdminMfaEnrol                AuditAction = "admin.mfa_enrol"
+	AuditActionAdminMfaFailure              AuditAction = "admin.mfa_failure"
+	AuditActionAdminMfaReset                AuditAction = "admin.mfa_reset"
+	AuditActionAdminPasswordChange          AuditAction = "admin.password_change"
+	AuditActionAdminProductionEnabled       AuditAction = "admin.production_enabled"
+	AuditActionAdminRecoveryCodeUse         AuditAction = "admin.recovery_code_use"
+	AuditActionAdminRecoveryCodesRegenerate AuditAction = "admin.recovery_codes_regenerate"
+	AuditActionAdminRoleChange              AuditAction = "admin.role_change"
+	AuditActionAdminSessionsRevoke          AuditAction = "admin.sessions_revoke"
+	AuditActionAdminSetupComplete           AuditAction = "admin.setup_complete"
+	AuditActionAdminSignIn                  AuditAction = "admin.sign_in"
+	AuditActionAdminSignOut                 AuditAction = "admin.sign_out"
+	AuditActionAdminStepUp                  AuditAction = "admin.step_up"
+	AuditActionAdminThrottled               AuditAction = "admin.throttled"
+	AuditActionPlatformAuditList            AuditAction = "platform_audit.list"
+	AuditActionPlatformAuditRevealSourceIp  AuditAction = "platform_audit.reveal_source_ip"
+	AuditActionQuotaUpdate                  AuditAction = "quota.update"
+	AuditActionRateLimitReset               AuditAction = "rate_limit.reset"
+	AuditActionRateLimitUpdate              AuditAction = "rate_limit.update"
+	AuditActionSecurityEventsList           AuditAction = "security_events.list"
+	AuditActionSecurityEventsRevealSourceIp AuditAction = "security_events.reveal_source_ip"
+	AuditActionTenantActivate               AuditAction = "tenant.activate"
+	AuditActionTenantCreate                 AuditAction = "tenant.create"
+	AuditActionTenantDataRead               AuditAction = "tenant_data.read"
+	AuditActionTenantReactivate             AuditAction = "tenant.reactivate"
+	AuditActionTenantSuspend                AuditAction = "tenant.suspend"
 )
 
 // Valid indicates whether the value is a known member of the AuditAction enum.
 func (e AuditAction) Valid() bool {
 	switch e {
-	case AdminBootstrap:
+	case AuditActionAdminBootstrap:
 		return true
-	case AdminCredentialReset:
+	case AuditActionAdminCredentialReset:
 		return true
-	case AdminDisable:
+	case AuditActionAdminDisable:
 		return true
-	case AdminEnable:
+	case AuditActionAdminEnable:
 		return true
-	case AdminInvite:
+	case AuditActionAdminInvite:
 		return true
-	case AdminInviteRevoke:
+	case AuditActionAdminInviteRevoke:
 		return true
-	case AdminMfaEnrol:
+	case AuditActionAdminMfaEnrol:
 		return true
-	case AdminMfaFailure:
+	case AuditActionAdminMfaFailure:
 		return true
-	case AdminMfaReset:
+	case AuditActionAdminMfaReset:
 		return true
-	case AdminPasswordChange:
+	case AuditActionAdminPasswordChange:
 		return true
-	case AdminProductionEnabled:
+	case AuditActionAdminProductionEnabled:
 		return true
-	case AdminRecoveryCodeUse:
+	case AuditActionAdminRecoveryCodeUse:
 		return true
-	case AdminRecoveryCodesRegenerate:
+	case AuditActionAdminRecoveryCodesRegenerate:
 		return true
-	case AdminRoleChange:
+	case AuditActionAdminRoleChange:
 		return true
-	case AdminSessionsRevoke:
+	case AuditActionAdminSessionsRevoke:
 		return true
-	case AdminSetupComplete:
+	case AuditActionAdminSetupComplete:
 		return true
-	case AdminSignIn:
+	case AuditActionAdminSignIn:
 		return true
-	case AdminSignOut:
+	case AuditActionAdminSignOut:
 		return true
-	case AdminStepUp:
+	case AuditActionAdminStepUp:
 		return true
-	case AdminThrottled:
+	case AuditActionAdminThrottled:
 		return true
-	case PlatformAuditList:
+	case AuditActionPlatformAuditList:
 		return true
-	case QuotaUpdate:
+	case AuditActionPlatformAuditRevealSourceIp:
 		return true
-	case RateLimitReset:
+	case AuditActionQuotaUpdate:
 		return true
-	case RateLimitUpdate:
+	case AuditActionRateLimitReset:
 		return true
-	case TenantActivate:
+	case AuditActionRateLimitUpdate:
 		return true
-	case TenantCreate:
+	case AuditActionSecurityEventsList:
 		return true
-	case TenantDataRead:
+	case AuditActionSecurityEventsRevealSourceIp:
 		return true
-	case TenantReactivate:
+	case AuditActionTenantActivate:
 		return true
-	case TenantSuspend:
+	case AuditActionTenantCreate:
+		return true
+	case AuditActionTenantDataRead:
+		return true
+	case AuditActionTenantReactivate:
+		return true
+	case AuditActionTenantSuspend:
 		return true
 	default:
 		return false
@@ -241,22 +250,22 @@ func (e AuditEventActorType) Valid() bool {
 
 // Defines values for AuditOutcome.
 const (
-	Denied   AuditOutcome = "denied"
-	Enforced AuditOutcome = "enforced"
-	Failure  AuditOutcome = "failure"
-	Success  AuditOutcome = "success"
+	AuditOutcomeDenied   AuditOutcome = "denied"
+	AuditOutcomeEnforced AuditOutcome = "enforced"
+	AuditOutcomeFailure  AuditOutcome = "failure"
+	AuditOutcomeSuccess  AuditOutcome = "success"
 )
 
 // Valid indicates whether the value is a known member of the AuditOutcome enum.
 func (e AuditOutcome) Valid() bool {
 	switch e {
-	case Denied:
+	case AuditOutcomeDenied:
 		return true
-	case Enforced:
+	case AuditOutcomeEnforced:
 		return true
-	case Failure:
+	case AuditOutcomeFailure:
 		return true
-	case Success:
+	case AuditOutcomeSuccess:
 		return true
 	default:
 		return false
@@ -296,6 +305,57 @@ func (e RateLimitOperation) Valid() bool {
 	case Read:
 		return true
 	case Submit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecurityEventAction.
+const (
+	SecurityEventActionAdminSignIn             SecurityEventAction = "admin.sign_in"
+	SecurityEventActionAdminSignInThrottled    SecurityEventAction = "admin.sign_in_throttled"
+	SecurityEventActionOptOutPlatformAdd       SecurityEventAction = "opt_out.platform_add"
+	SecurityEventActionOptOutPlatformRemove    SecurityEventAction = "opt_out.platform_remove"
+	SecurityEventActionPortalSignIn            SecurityEventAction = "portal.sign_in"
+	SecurityEventActionPortalSignInRateLimited SecurityEventAction = "portal.sign_in_rate_limited"
+)
+
+// Valid indicates whether the value is a known member of the SecurityEventAction enum.
+func (e SecurityEventAction) Valid() bool {
+	switch e {
+	case SecurityEventActionAdminSignIn:
+		return true
+	case SecurityEventActionAdminSignInThrottled:
+		return true
+	case SecurityEventActionOptOutPlatformAdd:
+		return true
+	case SecurityEventActionOptOutPlatformRemove:
+		return true
+	case SecurityEventActionPortalSignIn:
+		return true
+	case SecurityEventActionPortalSignInRateLimited:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecurityEventOutcome.
+const (
+	SecurityEventOutcomeDenied  SecurityEventOutcome = "denied"
+	SecurityEventOutcomeFailure SecurityEventOutcome = "failure"
+	SecurityEventOutcomeSuccess SecurityEventOutcome = "success"
+)
+
+// Valid indicates whether the value is a known member of the SecurityEventOutcome enum.
+func (e SecurityEventOutcome) Valid() bool {
+	switch e {
+	case SecurityEventOutcomeDenied:
+		return true
+	case SecurityEventOutcomeFailure:
+		return true
+	case SecurityEventOutcomeSuccess:
 		return true
 	default:
 		return false
@@ -437,7 +497,12 @@ type AuditEvent struct {
 	// TargetTenantId Opaque identifier.
 	TargetTenantId *Id     `json:"target_tenant_id,omitempty"`
 	TargetType     *string `json:"target_type,omitempty"`
-	UserAgent      *string `json:"user_agent,omitempty"`
+
+	// UserAgent A display string (TD-13); see `SecurityEvent.user_agent`.
+	UserAgent *string `json:"user_agent,omitempty"`
+
+	// UserAgentTruncated The user agent was cut at 512 characters.
+	UserAgentTruncated *bool `json:"user_agent_truncated,omitempty"`
 }
 
 // AuditEventActorType defines model for AuditEvent.ActorType.
@@ -662,6 +727,18 @@ type RecoveryCodes struct {
 	RecoveryCodes []string `json:"recovery_codes"`
 }
 
+// RevealRequest defines model for RevealRequest.
+type RevealRequest struct {
+	// Justification Why the full address is needed (the investigation), 10–500 characters, no control characters.
+	Justification string `json:"justification"`
+}
+
+// RevealedSourceAddress defines model for RevealedSourceAddress.
+type RevealedSourceAddress struct {
+	// SourceIp The full address of that one record (IPv4-mapped addresses as IPv4).
+	SourceIp string `json:"source_ip"`
+}
+
 // RoleChangeRequest defines model for RoleChangeRequest.
 type RoleChangeRequest struct {
 	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
@@ -674,6 +751,42 @@ type SecondFactorRequest struct {
 	RecoveryCode *string `json:"recovery_code,omitempty"`
 	TotpCode     *string `json:"totp_code,omitempty"`
 }
+
+// SecurityEvent defines model for SecurityEvent.
+type SecurityEvent struct {
+	// Action A `SecurityEventAction`; later groups may add values, so clients must accept unknown ones.
+	Action string `json:"action"`
+
+	// Details Closed, non-secret details (at most 2 KiB), for example a masked phone number.
+	Details map[string]interface{} `json:"details"`
+
+	// Id Opaque identifier.
+	Id         Id                   `json:"id"`
+	OccurredAt time.Time            `json:"occurred_at"`
+	Outcome    SecurityEventOutcome `json:"outcome"`
+	RequestId  *string              `json:"request_id,omitempty"`
+
+	// SourceIpMasked Masked (IPv4 /24, IPv6 /48). Absent when the event has no source address.
+	SourceIpMasked *string `json:"source_ip_masked,omitempty"`
+
+	// UserAgent A display string (TD-13): characters of the Unicode categories Cc, Cf, Zl, Zp and Co and invalid
+	// UTF-8 bytes are escaped visibly (`\uXXXX`, `\UXXXXXXXX`, `\xXX`; a backslash as `\\`), at most 512
+	// characters. Render it as text only.
+	UserAgent          *string `json:"user_agent,omitempty"`
+	UserAgentTruncated bool    `json:"user_agent_truncated"`
+}
+
+// SecurityEventAction The actions of platform security events (G6-1, DG-5.1).
+type SecurityEventAction string
+
+// SecurityEventList defines model for SecurityEventList.
+type SecurityEventList struct {
+	Data       []SecurityEvent `json:"data"`
+	NextCursor *string         `json:"next_cursor,omitempty"`
+}
+
+// SecurityEventOutcome defines model for SecurityEventOutcome.
+type SecurityEventOutcome string
 
 // Session defines model for Session.
 type Session struct {
@@ -785,6 +898,9 @@ type AdminUserIdPath = Id
 // ApiKeyIdPath Opaque identifier.
 type ApiKeyIdPath = Id
 
+// AuditEventIdPath Opaque identifier.
+type AuditEventIdPath = Id
+
 // CsrfToken defines model for CsrfToken.
 type CsrfToken = string
 
@@ -796,6 +912,9 @@ type RateLimitOperationPath = RateLimitOperation
 
 // RequestId defines model for RequestId.
 type RequestId = string
+
+// SecurityEventIdPath Opaque identifier.
+type SecurityEventIdPath = Id
 
 // BadRequest RFC 9457 problem details; `detail` never contains internal error text.
 type BadRequest = Problem
@@ -1084,6 +1203,43 @@ type ListPlatformAuditEventsParams struct {
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
+// RevealPlatformAuditSourceIpParams defines parameters for RevealPlatformAuditSourceIp.
+type RevealPlatformAuditSourceIpParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ListSecurityEventsParams defines parameters for ListSecurityEvents.
+type ListSecurityEventsParams struct {
+	// From Events at or after this time.
+	From time.Time `form:"from" json:"from"`
+
+	// Before Events before this time; at most 31 days after `from`.
+	Before  time.Time             `form:"before" json:"before"`
+	Action  *SecurityEventAction  `form:"action,omitempty" json:"action,omitempty"`
+	Outcome *SecurityEventOutcome `form:"outcome,omitempty" json:"outcome,omitempty"`
+
+	// SourcePrefix A masked prefix in CIDR notation, for example `203.0.113.0/24` or `2001:db8:1234::/48`.
+	SourcePrefix *string `form:"source_prefix,omitempty" json:"source_prefix,omitempty"`
+	Cursor       *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit        *int    `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// RevealSecurityEventSourceIpParams defines parameters for RevealSecurityEventSourceIp.
+type RevealSecurityEventSourceIpParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // SignOutParams defines parameters for SignOut.
 type SignOutParams struct {
 	// XRequestID Optional correlation identifier, handled as in the public API.
@@ -1210,6 +1366,12 @@ type ReactivateOrganizationJSONRequestBody = ReasonRequest
 // SuspendOrganizationJSONRequestBody defines body for SuspendOrganization for application/json ContentType.
 type SuspendOrganizationJSONRequestBody = ReasonRequest
 
+// RevealPlatformAuditSourceIpJSONRequestBody defines body for RevealPlatformAuditSourceIp for application/json ContentType.
+type RevealPlatformAuditSourceIpJSONRequestBody = RevealRequest
+
+// RevealSecurityEventSourceIpJSONRequestBody defines body for RevealSecurityEventSourceIp for application/json ContentType.
+type RevealSecurityEventSourceIpJSONRequestBody = RevealRequest
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
 
@@ -1314,6 +1476,15 @@ type ServerInterface interface {
 	// ListPlatformAuditEvents List platform administration audit records
 	// (GET /admin/v1/platform-audit-events)
 	ListPlatformAuditEvents(w http.ResponseWriter, r *http.Request, params ListPlatformAuditEventsParams)
+	// RevealPlatformAuditSourceIp Reveal one platform audit record's full source address
+	// (POST /admin/v1/platform-audit-events/{audit_event_id}/source-ip)
+	RevealPlatformAuditSourceIp(w http.ResponseWriter, r *http.Request, auditEventId AuditEventIdPath, params RevealPlatformAuditSourceIpParams)
+	// ListSecurityEvents List platform security events
+	// (GET /admin/v1/security-events)
+	ListSecurityEvents(w http.ResponseWriter, r *http.Request, params ListSecurityEventsParams)
+	// RevealSecurityEventSourceIp Reveal one security event's full source address
+	// (POST /admin/v1/security-events/{security_event_id}/source-ip)
+	RevealSecurityEventSourceIp(w http.ResponseWriter, r *http.Request, securityEventId SecurityEventIdPath, params RevealSecurityEventSourceIpParams)
 	// SignOut Sign out
 	// (DELETE /admin/v1/session)
 	SignOut(w http.ResponseWriter, r *http.Request, params SignOutParams)
@@ -1512,6 +1683,24 @@ func (_ Unimplemented) SuspendOrganization(w http.ResponseWriter, r *http.Reques
 // ListPlatformAuditEvents List platform administration audit records
 // (GET /admin/v1/platform-audit-events)
 func (_ Unimplemented) ListPlatformAuditEvents(w http.ResponseWriter, r *http.Request, params ListPlatformAuditEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RevealPlatformAuditSourceIp Reveal one platform audit record's full source address
+// (POST /admin/v1/platform-audit-events/{audit_event_id}/source-ip)
+func (_ Unimplemented) RevealPlatformAuditSourceIp(w http.ResponseWriter, r *http.Request, auditEventId AuditEventIdPath, params RevealPlatformAuditSourceIpParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSecurityEvents List platform security events
+// (GET /admin/v1/security-events)
+func (_ Unimplemented) ListSecurityEvents(w http.ResponseWriter, r *http.Request, params ListSecurityEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RevealSecurityEventSourceIp Reveal one security event's full source address
+// (POST /admin/v1/security-events/{security_event_id}/source-ip)
+func (_ Unimplemented) RevealSecurityEventSourceIp(w http.ResponseWriter, r *http.Request, securityEventId SecurityEventIdPath, params RevealSecurityEventSourceIpParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3567,6 +3756,284 @@ func (siw *ServerInterfaceWrapper) ListPlatformAuditEvents(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// RevealPlatformAuditSourceIp operation middleware
+func (siw *ServerInterfaceWrapper) RevealPlatformAuditSourceIp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "audit_event_id" -------------
+	var auditEventId AuditEventIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "audit_event_id", chi.URLParam(r, "audit_event_id"), &auditEventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "audit_event_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevealPlatformAuditSourceIpParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevealPlatformAuditSourceIp(w, r, auditEventId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSecurityEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListSecurityEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSecurityEventsParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", r.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "action"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "outcome" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "outcome", r.URL.Query(), &params.Outcome, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "outcome"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "outcome", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "source_prefix" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source_prefix", r.URL.Query(), &params.SourcePrefix, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source_prefix"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_prefix", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSecurityEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevealSecurityEventSourceIp operation middleware
+func (siw *ServerInterfaceWrapper) RevealSecurityEventSourceIp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "security_event_id" -------------
+	var securityEventId SecurityEventIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "security_event_id", chi.URLParam(r, "security_event_id"), &securityEventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "security_event_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevealSecurityEventSourceIpParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevealSecurityEventSourceIp(w, r, securityEventId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SignOut operation middleware
 func (siw *ServerInterfaceWrapper) SignOut(w http.ResponseWriter, r *http.Request) {
 
@@ -4235,6 +4702,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/v1/platform-audit-events", wrapper.ListPlatformAuditEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/platform-audit-events/{audit_event_id}/source-ip", wrapper.RevealPlatformAuditSourceIp)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/v1/security-events", wrapper.ListSecurityEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/security-events/{security_event_id}/source-ip", wrapper.RevealSecurityEventSourceIp)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/v1/organizations", wrapper.ListOrganizations)

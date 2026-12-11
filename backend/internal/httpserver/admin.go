@@ -69,6 +69,9 @@ type AdminService interface {
 	ResetRateLimit(ctx context.Context, p admin.Principal, id [16]byte, keyID *[16]byte, op ratelimit.Operation, reason string) (ratelimit.Change, error)
 	OrganizationQuotas(ctx context.Context, p admin.Principal, id [16]byte) (admin.Quotas, error)
 	SetQuotas(ctx context.Context, p admin.Principal, id [16]byte, quota usage.Quota, reason string) (usage.QuotaUpdate, error)
+	ListSecurityEvents(ctx context.Context, p admin.Principal, f admin.SecurityEventFilter) ([]admin.SecurityEvent, string, error)
+	RevealSecurityEventSourceIP(ctx context.Context, p admin.Principal, id [16]byte, justification string) (netip.Addr, error)
+	RevealAuditSourceIP(ctx context.Context, p admin.Principal, id [16]byte, justification string) (netip.Addr, error)
 }
 
 var _ AdminService = (*admin.Service)(nil)
@@ -110,43 +113,46 @@ type adminOperation struct {
 }
 
 var adminOperations = map[string]adminOperation{
-	"signIn":                     {admin.PermPublic, stageNone, false},
-	"getSession":                 {admin.PermSelf, stageAny, false},
-	"signOut":                    {admin.PermSelf, stageAny, false},
-	"completeSignIn":             {admin.PermSelf, stagePreMFA, false},
-	"startMfaEnrolment":          {admin.PermSelf, stagePreMFA, false},
-	"confirmMfaEnrolment":        {admin.PermSelf, stagePreMFA, false},
-	"stepUp":                     {admin.PermSelf, stageFull, false},
-	"startSetup":                 {admin.PermPublic, stageNone, false},
-	"completeSetup":              {admin.PermPublic, stageNone, false},
-	"listOwnSessions":            {admin.PermSelf, stageFull, false},
-	"revokeOwnSession":           {admin.PermSelf, stageFull, false},
-	"changeOwnPassword":          {admin.PermSelf, stageFull, true},
-	"getRecoveryCodeStatus":      {admin.PermSelf, stageFull, false},
-	"regenerateRecoveryCodes":    {admin.PermSelf, stageFull, true},
-	"listAdminUsers":             {admin.PermAdminUsersRead, stageFull, false},
-	"inviteAdminUser":            {admin.PermAdminUsersManage, stageFull, true},
-	"changeAdminUserRole":        {admin.PermAdminUsersManage, stageFull, true},
-	"disableAdminUser":           {admin.PermAdminUsersManage, stageFull, true},
-	"enableAdminUser":            {admin.PermAdminUsersManage, stageFull, true},
-	"resetAdminUserMfa":          {admin.PermAdminUsersManage, stageFull, true},
-	"resetAdminUserCredentials":  {admin.PermAdminUsersManage, stageFull, true},
-	"revokeAdminUserInvitation":  {admin.PermAdminUsersManage, stageFull, true},
-	"revokeAdminUserSessions":    {admin.PermAdminUsersManage, stageFull, true},
-	"listPlatformAuditEvents":    {admin.PermPlatformAuditRead, stageFull, false},
-	"listOrganizations":          {admin.PermTenantsRead, stageFull, false},
-	"createOrganization":         {admin.PermTenantsCreate, stageFull, false},
-	"getOrganization":            {admin.PermTenantsRead, stageFull, false},
-	"activateOrganization":       {admin.PermTenantsChangeStatus, stageFull, true},
-	"suspendOrganization":        {admin.PermTenantsChangeStatus, stageFull, true},
-	"reactivateOrganization":     {admin.PermTenantsChangeStatus, stageFull, true},
-	"getOrganizationRateLimits":  {admin.PermRateLimitsRead, stageFull, false},
-	"setOrganizationRateLimit":   {admin.PermRateLimitsManage, stageFull, true},
-	"resetOrganizationRateLimit": {admin.PermRateLimitsManage, stageFull, true},
-	"setApiKeyRateLimit":         {admin.PermRateLimitsManage, stageFull, true},
-	"resetApiKeyRateLimit":       {admin.PermRateLimitsManage, stageFull, true},
-	"getOrganizationQuotas":      {admin.PermQuotasRead, stageFull, false},
-	"setOrganizationQuotas":      {admin.PermQuotasManage, stageFull, true},
+	"signIn":                      {admin.PermPublic, stageNone, false},
+	"getSession":                  {admin.PermSelf, stageAny, false},
+	"signOut":                     {admin.PermSelf, stageAny, false},
+	"completeSignIn":              {admin.PermSelf, stagePreMFA, false},
+	"startMfaEnrolment":           {admin.PermSelf, stagePreMFA, false},
+	"confirmMfaEnrolment":         {admin.PermSelf, stagePreMFA, false},
+	"stepUp":                      {admin.PermSelf, stageFull, false},
+	"startSetup":                  {admin.PermPublic, stageNone, false},
+	"completeSetup":               {admin.PermPublic, stageNone, false},
+	"listOwnSessions":             {admin.PermSelf, stageFull, false},
+	"revokeOwnSession":            {admin.PermSelf, stageFull, false},
+	"changeOwnPassword":           {admin.PermSelf, stageFull, true},
+	"getRecoveryCodeStatus":       {admin.PermSelf, stageFull, false},
+	"regenerateRecoveryCodes":     {admin.PermSelf, stageFull, true},
+	"listAdminUsers":              {admin.PermAdminUsersRead, stageFull, false},
+	"inviteAdminUser":             {admin.PermAdminUsersManage, stageFull, true},
+	"changeAdminUserRole":         {admin.PermAdminUsersManage, stageFull, true},
+	"disableAdminUser":            {admin.PermAdminUsersManage, stageFull, true},
+	"enableAdminUser":             {admin.PermAdminUsersManage, stageFull, true},
+	"resetAdminUserMfa":           {admin.PermAdminUsersManage, stageFull, true},
+	"resetAdminUserCredentials":   {admin.PermAdminUsersManage, stageFull, true},
+	"revokeAdminUserInvitation":   {admin.PermAdminUsersManage, stageFull, true},
+	"revokeAdminUserSessions":     {admin.PermAdminUsersManage, stageFull, true},
+	"listPlatformAuditEvents":     {admin.PermPlatformAuditRead, stageFull, false},
+	"listOrganizations":           {admin.PermTenantsRead, stageFull, false},
+	"createOrganization":          {admin.PermTenantsCreate, stageFull, false},
+	"getOrganization":             {admin.PermTenantsRead, stageFull, false},
+	"activateOrganization":        {admin.PermTenantsChangeStatus, stageFull, true},
+	"suspendOrganization":         {admin.PermTenantsChangeStatus, stageFull, true},
+	"reactivateOrganization":      {admin.PermTenantsChangeStatus, stageFull, true},
+	"getOrganizationRateLimits":   {admin.PermRateLimitsRead, stageFull, false},
+	"setOrganizationRateLimit":    {admin.PermRateLimitsManage, stageFull, true},
+	"resetOrganizationRateLimit":  {admin.PermRateLimitsManage, stageFull, true},
+	"setApiKeyRateLimit":          {admin.PermRateLimitsManage, stageFull, true},
+	"resetApiKeyRateLimit":        {admin.PermRateLimitsManage, stageFull, true},
+	"getOrganizationQuotas":       {admin.PermQuotasRead, stageFull, false},
+	"setOrganizationQuotas":       {admin.PermQuotasManage, stageFull, true},
+	"listSecurityEvents":          {admin.PermSecurityEventsRead, stageFull, false},
+	"revealSecurityEventSourceIp": {admin.PermSecurityEventsRevealSourceIP, stageFull, true},
+	"revealPlatformAuditSourceIp": {admin.PermPlatformAuditRevealSourceIP, stageFull, true},
 }
 
 // adminPublicRoutes need no session (stage "none").
@@ -335,6 +341,15 @@ func (a *adminAPI) fail(w http.ResponseWriter, r *http.Request, op string, err e
 	case errors.Is(err, admin.ErrSetupLinkInvalid):
 		writeAdminProblem(w, r, http.StatusNotFound, "setup-link-invalid", "Setup link not valid",
 			"This setup link is unknown, already used, revoked or expired. Ask a Super Admin for a new one.", nil)
+	case errors.Is(err, admin.ErrInvalidTimeRange):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid parameters.", []adminapi.FieldError{timeRangeError()})
+	case errors.Is(err, admin.ErrInvalidSourcePrefix):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid parameters.", []adminapi.FieldError{sourcePrefixError()})
+	case errors.Is(err, admin.ErrNoSourceAddress):
+		writeAdminProblem(w, r, http.StatusNotFound, "not-found", "No source address",
+			"This record has no source address.", nil)
 	case errors.Is(err, admin.ErrNotFound):
 		writeAdminProblem(w, r, http.StatusNotFound, "not-found", "Not found", "The requested resource does not exist.", nil)
 	case errors.Is(err, admin.ErrEmailInUse):

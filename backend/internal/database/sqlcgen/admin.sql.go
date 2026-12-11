@@ -441,6 +441,30 @@ func (q *Queries) GetAdminSession(ctx context.Context, id pgtype.UUID) (GetAdmin
 	return i, err
 }
 
+const getPlatformAdminAuditEventSourceIP = `-- name: GetPlatformAdminAuditEventSourceIP :one
+SELECT source_ip FROM platform_admin_audit_events WHERE id = $1
+`
+
+// One platform audit record's full source address, for an audited reveal (TD-14). No row: no such record.
+func (q *Queries) GetPlatformAdminAuditEventSourceIP(ctx context.Context, id pgtype.UUID) (*netip.Addr, error) {
+	row := q.db.QueryRow(ctx, getPlatformAdminAuditEventSourceIP, id)
+	var source_ip *netip.Addr
+	err := row.Scan(&source_ip)
+	return source_ip, err
+}
+
+const getPlatformSecurityEventSourceIP = `-- name: GetPlatformSecurityEventSourceIP :one
+SELECT source_ip FROM platform_security_events WHERE id = $1
+`
+
+// One security event's full source address, for an audited reveal (G8-76). No row: no such event.
+func (q *Queries) GetPlatformSecurityEventSourceIP(ctx context.Context, id pgtype.UUID) (*netip.Addr, error) {
+	row := q.db.QueryRow(ctx, getPlatformSecurityEventSourceIP, id)
+	var source_ip *netip.Addr
+	err := row.Scan(&source_ip)
+	return source_ip, err
+}
+
 const getSetupTokenForUpdate = `-- name: GetSetupTokenForUpdate :one
 SELECT id, admin_user_id, purpose, token_hash, created_by_admin_id, created_at, expires_at, used_at, revoked_at FROM admin_setup_tokens WHERE token_hash = $1 FOR UPDATE
 `
@@ -856,6 +880,73 @@ func (q *Queries) ListPlatformAdminAuditEvents(ctx context.Context, arg ListPlat
 			&i.UserAgent,
 			&i.Details,
 			&i.ActorEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlatformSecurityEventsForAdmin = `-- name: ListPlatformSecurityEventsForAdmin :many
+SELECT id, occurred_at, action, outcome, request_id, source_ip, user_agent, details
+FROM platform_security_events
+WHERE occurred_at >= $1::timestamptz
+  AND occurred_at < $2::timestamptz
+  AND ($3::text IS NULL OR action = $3::text)
+  AND ($4::text IS NULL OR outcome = $4::text)
+  AND ($5::cidr IS NULL OR source_ip <<= $5::cidr)
+  AND ($6::timestamptz IS NULL
+       OR (occurred_at, id) < ($6::timestamptz, $7::uuid))
+ORDER BY occurred_at DESC, id DESC
+LIMIT $8
+`
+
+type ListPlatformSecurityEventsForAdminParams struct {
+	OccurredFrom     time.Time
+	OccurredBefore   time.Time
+	Action           *string
+	Outcome          *string
+	SourcePrefix     *netip.Prefix
+	CursorOccurredAt *time.Time
+	CursorID         pgtype.UUID
+	PageLimit        int32
+}
+
+// Platform security events for the admin application (security_events:read, Phase 4 Group 8 pull request 8.4;
+// DG-5.3): a required time range, optional action, outcome and masked source prefix (TD-12: a prefix no
+// narrower than IPv4 /24 or IPv6 /48, checked by the application), newest first, keyset-paginated on
+// (occurred_at, id). The occurred_at index serves the range.
+func (q *Queries) ListPlatformSecurityEventsForAdmin(ctx context.Context, arg ListPlatformSecurityEventsForAdminParams) ([]PlatformSecurityEvent, error) {
+	rows, err := q.db.Query(ctx, listPlatformSecurityEventsForAdmin,
+		arg.OccurredFrom,
+		arg.OccurredBefore,
+		arg.Action,
+		arg.Outcome,
+		arg.SourcePrefix,
+		arg.CursorOccurredAt,
+		arg.CursorID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlatformSecurityEvent{}
+	for rows.Next() {
+		var i PlatformSecurityEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Action,
+			&i.Outcome,
+			&i.RequestID,
+			&i.SourceIp,
+			&i.UserAgent,
+			&i.Details,
 		); err != nil {
 			return nil, err
 		}

@@ -336,3 +336,28 @@ WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
   AND (sqlc.narg(before_id)::uuid IS NULL OR id < sqlc.narg(before_id)::uuid)
 ORDER BY id DESC
 LIMIT @page_limit;
+
+-- name: ListPlatformSecurityEventsForAdmin :many
+-- Platform security events for the admin application (security_events:read, Phase 4 Group 8 pull request 8.4;
+-- DG-5.3): a required time range, optional action, outcome and masked source prefix (TD-12: a prefix no
+-- narrower than IPv4 /24 or IPv6 /48, checked by the application), newest first, keyset-paginated on
+-- (occurred_at, id). The occurred_at index serves the range.
+SELECT id, occurred_at, action, outcome, request_id, source_ip, user_agent, details
+FROM platform_security_events
+WHERE occurred_at >= @occurred_from::timestamptz
+  AND occurred_at < @occurred_before::timestamptz
+  AND (sqlc.narg(action)::text IS NULL OR action = sqlc.narg(action)::text)
+  AND (sqlc.narg(outcome)::text IS NULL OR outcome = sqlc.narg(outcome)::text)
+  AND (sqlc.narg(source_prefix)::cidr IS NULL OR source_ip <<= sqlc.narg(source_prefix)::cidr)
+  AND (sqlc.narg(cursor_occurred_at)::timestamptz IS NULL
+       OR (occurred_at, id) < (sqlc.narg(cursor_occurred_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
+ORDER BY occurred_at DESC, id DESC
+LIMIT @page_limit;
+
+-- name: GetPlatformSecurityEventSourceIP :one
+-- One security event's full source address, for an audited reveal (G8-76). No row: no such event.
+SELECT source_ip FROM platform_security_events WHERE id = @id;
+
+-- name: GetPlatformAdminAuditEventSourceIP :one
+-- One platform audit record's full source address, for an audited reveal (TD-14). No row: no such record.
+SELECT source_ip FROM platform_admin_audit_events WHERE id = @id;

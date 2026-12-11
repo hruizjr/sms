@@ -379,7 +379,10 @@ func TestIntegrationAdminAuthorizationMatrix(t *testing.T) {
 		}
 		checked++
 		path := strings.NewReplacer("{admin_user_id}", target, "{session_id}", target, "{organization_id}", target,
-			"{api_key_id}", target, "{operation}", "submit").Replace(op.path)
+			"{api_key_id}", target, "{operation}", "submit", "{audit_event_id}", target, "{security_event_id}", target).Replace(op.path)
+		if id == "listSecurityEvents" {
+			path += "?from=2026-12-10T00:00:00Z&before=2026-12-11T00:00:00Z" // a required time range
+		}
 		var body any
 		if op.method != http.MethodGet && op.method != http.MethodDelete {
 			body = map[string]any{}
