@@ -81,6 +81,13 @@ const NAV: NavSection[] = [
     label: 'Account',
     items: [
       {
+        to: '/sender-ids',
+        label: 'Sender IDs',
+        icon: 'user',
+        permission: 'sender_ids:read',
+        isCurrent: (p) => p.startsWith('/sender-ids'),
+      },
+      {
         to: '/billing',
         label: 'Billing',
         icon: 'building',

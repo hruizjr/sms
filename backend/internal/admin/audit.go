@@ -58,6 +58,15 @@ const (
 	ActionSecurityEventsList           Action = "security_events.list"
 	ActionSecurityEventsRevealSourceIP Action = "security_events.reveal_source_ip"
 	ActionPlatformAuditRevealSourceIP  Action = "platform_audit.reveal_source_ip"
+
+	// Sender ID review and decisions (pull request 8.5a; G8-62, DG-10.9). ActionSenderIDRequestsList is an
+	// audited read of the cross-organization review queue (G8-59); the decisions need fresh MFA and a reason.
+	ActionSenderIDRequestsList Action = "sender_id_requests.list"
+	ActionSenderIDApprove      Action = "sender_id.approve"
+	ActionSenderIDReject       Action = "sender_id.reject"
+	ActionSenderIDSuspend      Action = "sender_id.suspend"
+	ActionSenderIDReinstate    Action = "sender_id.reinstate"
+	ActionSenderIDRevoke       Action = "sender_id.revoke"
 )
 
 // Actions lists every action of this pull request (the audit page's filter and the tests).
@@ -69,6 +78,8 @@ var Actions = []Action{
 	ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionTenantDataRead,
 	ActionSecurityEventsList, ActionSecurityEventsRevealSourceIP, ActionPlatformAuditRevealSourceIP,
+	ActionSenderIDRequestsList, ActionSenderIDApprove, ActionSenderIDReject, ActionSenderIDSuspend,
+	ActionSenderIDReinstate, ActionSenderIDRevoke,
 }
 
 // StepUpActions are the actions that need a fresh-MFA window and a reason (G8-37). The table's CHECK
@@ -79,6 +90,7 @@ var StepUpActions = []Action{
 	ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate,
 	ActionSecurityEventsRevealSourceIP, ActionPlatformAuditRevealSourceIP,
+	ActionSenderIDApprove, ActionSenderIDReject, ActionSenderIDSuspend, ActionSenderIDReinstate, ActionSenderIDRevoke,
 }
 
 // OrganizationActions are the actions that affect one organization: a successful record names it in
@@ -86,6 +98,7 @@ var StepUpActions = []Action{
 var OrganizationActions = []Action{
 	ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionTenantDataRead,
+	ActionSenderIDApprove, ActionSenderIDReject, ActionSenderIDSuspend, ActionSenderIDReinstate, ActionSenderIDRevoke,
 }
 
 // Outcome of an action.
@@ -132,6 +145,10 @@ const (
 	// TargetSecurityEvent and TargetAuditEvent: the record whose full source address was revealed.
 	TargetSecurityEvent = "platform_security_event"
 	TargetAuditEvent    = "platform_audit_event"
+	// TargetSenderID is a sender ID by its original value (unique within the target organization);
+	// TargetSenderIDRequest a request by its identifier (pull request 8.5a).
+	TargetSenderID        = "sender_id"
+	TargetSenderIDRequest = "sender_id_request"
 )
 
 // Details are the closed, non-secret details of a record (at most 4 KiB, G8-51). Never a password,
@@ -179,6 +196,13 @@ type Details struct {
 	DeclaredOperator  string `json:"declared_operator,omitempty"`
 	DeclaredReference string `json:"declared_reference,omitempty"`
 	Unverified        bool   `json:"declared_values_unverified,omitempty"`
+	// Sender ID decisions (DG-10.9): the sender ID's original value, the request decided, the approval
+	// generation concerned, the reason shown to the customer and M360's provisioning reference (R7).
+	SenderID              string `json:"sender_id,omitempty"`
+	RequestID             string `json:"request_id,omitempty"`
+	ApprovalGeneration    int    `json:"approval_generation,omitempty"`
+	CustomerReason        string `json:"customer_reason,omitempty"`
+	ProvisioningReference string `json:"provisioning_reference,omitempty"`
 }
 
 // MaxDetailsBytes is the size limit of details (the database checks the same).

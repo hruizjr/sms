@@ -16,16 +16,16 @@ import (
 
 // Defines values for ApiKeyStatus.
 const (
-	Active  ApiKeyStatus = "active"
-	Revoked ApiKeyStatus = "revoked"
+	ApiKeyStatusActive  ApiKeyStatus = "active"
+	ApiKeyStatusRevoked ApiKeyStatus = "revoked"
 )
 
 // Valid indicates whether the value is a known member of the ApiKeyStatus enum.
 func (e ApiKeyStatus) Valid() bool {
 	switch e {
-	case Active:
+	case ApiKeyStatusActive:
 		return true
-	case Revoked:
+	case ApiKeyStatusRevoked:
 		return true
 	default:
 		return false
@@ -71,6 +71,13 @@ const (
 	AuditActionRateLimitReset              AuditAction = "rate_limit.reset"
 	AuditActionRateLimitUpdate             AuditAction = "rate_limit.update"
 	AuditActionSenderIdApprove             AuditAction = "sender_id.approve"
+	AuditActionSenderIdFinalize            AuditAction = "sender_id.finalize"
+	AuditActionSenderIdReinstate           AuditAction = "sender_id.reinstate"
+	AuditActionSenderIdReject              AuditAction = "sender_id.reject"
+	AuditActionSenderIdRequest             AuditAction = "sender_id.request"
+	AuditActionSenderIdRequestWithdraw     AuditAction = "sender_id.request_withdraw"
+	AuditActionSenderIdRevoke              AuditAction = "sender_id.revoke"
+	AuditActionSenderIdSuspend             AuditAction = "sender_id.suspend"
 	AuditActionTenantActivate              AuditAction = "tenant.activate"
 	AuditActionTenantCreate                AuditAction = "tenant.create"
 	AuditActionTenantReactivate            AuditAction = "tenant.reactivate"
@@ -121,6 +128,20 @@ func (e AuditAction) Valid() bool {
 	case AuditActionRateLimitUpdate:
 		return true
 	case AuditActionSenderIdApprove:
+		return true
+	case AuditActionSenderIdFinalize:
+		return true
+	case AuditActionSenderIdReinstate:
+		return true
+	case AuditActionSenderIdReject:
+		return true
+	case AuditActionSenderIdRequest:
+		return true
+	case AuditActionSenderIdRequestWithdraw:
+		return true
+	case AuditActionSenderIdRevoke:
+		return true
+	case AuditActionSenderIdSuspend:
 		return true
 	case AuditActionTenantActivate:
 		return true
@@ -210,6 +231,7 @@ const (
 	AuditPartyTypePlatformOperator AuditPartyType = "platform_operator"
 	AuditPartyTypePortalSession    AuditPartyType = "portal_session"
 	AuditPartyTypePortalUser       AuditPartyType = "portal_user"
+	AuditPartyTypeSenderIdRequest  AuditPartyType = "sender_id_request"
 	AuditPartyTypeSystem           AuditPartyType = "system"
 	AuditPartyTypeWebhookEndpoint  AuditPartyType = "webhook_endpoint"
 )
@@ -226,6 +248,8 @@ func (e AuditPartyType) Valid() bool {
 	case AuditPartyTypePortalSession:
 		return true
 	case AuditPartyTypePortalUser:
+		return true
+	case AuditPartyTypeSenderIdRequest:
 		return true
 	case AuditPartyTypeSystem:
 		return true
@@ -439,14 +463,16 @@ func (e OptOutAddedVia) Valid() bool {
 
 // Defines values for Permission.
 const (
-	PermissionApiKeysManage  Permission = "api_keys:manage"
-	PermissionAuditLogRead   Permission = "audit_log:read"
-	PermissionBillingRead    Permission = "billing:read"
-	PermissionMessagesRead   Permission = "messages:read"
-	PermissionMessagesSend   Permission = "messages:send"
-	PermissionOptOutsRemove  Permission = "opt_outs:remove"
-	PermissionUsageRead      Permission = "usage:read"
-	PermissionWebhooksManage Permission = "webhooks:manage"
+	PermissionApiKeysManage    Permission = "api_keys:manage"
+	PermissionAuditLogRead     Permission = "audit_log:read"
+	PermissionBillingRead      Permission = "billing:read"
+	PermissionMessagesRead     Permission = "messages:read"
+	PermissionMessagesSend     Permission = "messages:send"
+	PermissionOptOutsRemove    Permission = "opt_outs:remove"
+	PermissionSenderIdsRead    Permission = "sender_ids:read"
+	PermissionSenderIdsRequest Permission = "sender_ids:request"
+	PermissionUsageRead        Permission = "usage:read"
+	PermissionWebhooksManage   Permission = "webhooks:manage"
 )
 
 // Valid indicates whether the value is a known member of the Permission enum.
@@ -463,6 +489,10 @@ func (e Permission) Valid() bool {
 	case PermissionMessagesSend:
 		return true
 	case PermissionOptOutsRemove:
+		return true
+	case PermissionSenderIdsRead:
+		return true
+	case PermissionSenderIdsRequest:
 		return true
 	case PermissionUsageRead:
 		return true
@@ -488,6 +518,51 @@ func (e Role) Valid() bool {
 	case Sender:
 		return true
 	case Viewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdRequestStatus.
+const (
+	SenderIdRequestStatusApproved  SenderIdRequestStatus = "approved"
+	SenderIdRequestStatusPending   SenderIdRequestStatus = "pending"
+	SenderIdRequestStatusRejected  SenderIdRequestStatus = "rejected"
+	SenderIdRequestStatusWithdrawn SenderIdRequestStatus = "withdrawn"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdRequestStatus enum.
+func (e SenderIdRequestStatus) Valid() bool {
+	switch e {
+	case SenderIdRequestStatusApproved:
+		return true
+	case SenderIdRequestStatusPending:
+		return true
+	case SenderIdRequestStatusRejected:
+		return true
+	case SenderIdRequestStatusWithdrawn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdStatusValue.
+const (
+	SenderIdStatusValueApproved  SenderIdStatusValue = "approved"
+	SenderIdStatusValueRevoked   SenderIdStatusValue = "revoked"
+	SenderIdStatusValueSuspended SenderIdStatusValue = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdStatusValue enum.
+func (e SenderIdStatusValue) Valid() bool {
+	switch e {
+	case SenderIdStatusValueApproved:
+		return true
+	case SenderIdStatusValueRevoked:
+		return true
+	case SenderIdStatusValueSuspended:
 		return true
 	default:
 		return false
@@ -691,7 +766,15 @@ type ApiKeyScope string
 // `tenant.suspend` and `tenant.reactivate` (the organization was created, activated, suspended or
 // reactivated; no details, and the administrator's reason is not shown). A platform
 // administrator can also change the request-rate policies and quotas (`rate_limit.*`,
-// `quota.update`, actor `platform_operator`).
+// `quota.update`, actor `platform_operator`). Sender IDs (Phase 4 Group 8, pull request 8.5a; every
+// event names its sender ID in `details.sender_id`): `sender_id.request` and
+// `sender_id.request_withdraw` (an owner requested a sender ID or withdrew a request; the target is the
+// request), and, performed by a platform administrator (actor `platform_operator`), `sender_id.approve`,
+// `sender_id.reject`, `sender_id.suspend`, `sender_id.reinstate` and `sender_id.revoke`, with the
+// administrator's reason for the customer in `details.customer_reason` when one was given (always for a
+// rejection, a suspension and a revocation); and `sender_id.finalize` (actor `system`: messages of a
+// revoked sender ID that were not yet sent were rejected; `details.finalized_messages` says how many). The
+// `smsctl` development tool's approvals are `sender_id.approve` with actor `system` and `details.via`.
 type AuditAction string
 
 // AuditDetails Structured, non-secret details. Only the fields that apply are present.
@@ -720,9 +803,16 @@ type AuditDetails struct {
 	// BillingReference The top-up's reference (`billing.top_up` only).
 	BillingReference *string `json:"billing_reference,omitempty"`
 
+	// CustomerReason A platform administrator's reason for the customer (`sender_id.*` decisions). The administrator and
+	// their internal reason are never shown. Render as text.
+	CustomerReason *string `json:"customer_reason,omitempty"`
+
 	// DedupIntervalSeconds Set on a refused request: further refusals of the same user and action within the same
 	// interval of this many seconds are not recorded again.
 	DedupIntervalSeconds *int `json:"dedup_interval_seconds,omitempty"`
+
+	// FinalizedMessages How many messages not yet sent were rejected (`sender_id.finalize` only).
+	FinalizedMessages *int `json:"finalized_messages,omitempty"`
 
 	// LockedUntil When the account lock ends.
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
@@ -768,7 +858,7 @@ type AuditDetails struct {
 	// Role The role of a refused user, or the role given to a created user.
 	Role *Role `json:"role,omitempty"`
 
-	// SenderId The sender ID that was approved (`sender_id.approve` only).
+	// SenderId The sender ID of a `sender_id.*` event.
 	SenderId *string `json:"sender_id,omitempty"`
 
 	// Via The administration tool that performed a system action (`smsctl`).
@@ -811,7 +901,15 @@ type AuditEvent struct {
 	// `tenant.suspend` and `tenant.reactivate` (the organization was created, activated, suspended or
 	// reactivated; no details, and the administrator's reason is not shown). A platform
 	// administrator can also change the request-rate policies and quotas (`rate_limit.*`,
-	// `quota.update`, actor `platform_operator`).
+	// `quota.update`, actor `platform_operator`). Sender IDs (Phase 4 Group 8, pull request 8.5a; every
+	// event names its sender ID in `details.sender_id`): `sender_id.request` and
+	// `sender_id.request_withdraw` (an owner requested a sender ID or withdrew a request; the target is the
+	// request), and, performed by a platform administrator (actor `platform_operator`), `sender_id.approve`,
+	// `sender_id.reject`, `sender_id.suspend`, `sender_id.reinstate` and `sender_id.revoke`, with the
+	// administrator's reason for the customer in `details.customer_reason` when one was given (always for a
+	// rejection, a suspension and a revocation); and `sender_id.finalize` (actor `system`: messages of a
+	// revoked sender ID that were not yet sent were rejected; `details.finalized_messages` says how many). The
+	// `smsctl` development tool's approvals are `sender_id.approve` with actor `system` and `details.via`.
 	Action AuditAction `json:"action"`
 
 	// Actor The actor or target of an event.
@@ -865,14 +963,14 @@ type AuditParty struct {
 	// Type Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in),
 	// `system` (the platform, or its local administration tool) or `platform_operator` (a platform
 	// administrator; never identified, so `id` and `email` are `null`). Target: `portal_user`,
-	// `portal_session`, `api_key` or `webhook_endpoint`.
+	// `portal_session`, `api_key`, `webhook_endpoint` or `sender_id_request`.
 	Type AuditPartyType `json:"type"`
 }
 
 // AuditPartyType Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in),
 // `system` (the platform, or its local administration tool) or `platform_operator` (a platform
 // administrator; never identified, so `id` and `email` are `null`). Target: `portal_user`,
-// `portal_session`, `api_key` or `webhook_endpoint`.
+// `portal_session`, `api_key`, `webhook_endpoint` or `sender_id_request`.
 type AuditPartyType string
 
 // AuditQuota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
@@ -1435,6 +1533,75 @@ type SenderIdList struct {
 	Data []SenderId `json:"data"`
 }
 
+// SenderIdRequest defines model for SenderIdRequest.
+type SenderIdRequest struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// CustomerReason The platform operator's reason for the customer (always given for a rejection). Render as text.
+	CustomerReason    *string `json:"customer_reason,omitempty"`
+	CustomerReference *string `json:"customer_reference,omitempty"`
+
+	// DecidedAt When it was approved, rejected or withdrawn.
+	DecidedAt *time.Time         `json:"decided_at,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
+	Purpose   string             `json:"purpose"`
+	SenderId  string             `json:"sender_id"`
+
+	// Status Later pull requests may add values, so clients must accept unknown ones.
+	Status SenderIdRequestStatus `json:"status"`
+}
+
+// SenderIdRequestStatus Later pull requests may add values, so clients must accept unknown ones.
+type SenderIdRequestStatus string
+
+// SenderIdRequestCreate defines model for SenderIdRequestCreate.
+type SenderIdRequestCreate struct {
+	// CustomerReference An optional reference of the organization's own.
+	CustomerReference *string `json:"customer_reference,omitempty"`
+
+	// Purpose What the sender ID will be used for.
+	Purpose string `json:"purpose"`
+
+	// SenderId The sender ID to request, 1 to 11 characters, no control characters (`TODO(telco-confirm)`).
+	SenderId string `json:"sender_id"`
+}
+
+// SenderIdRequestList defines model for SenderIdRequestList.
+type SenderIdRequestList struct {
+	Data []SenderIdRequest `json:"data"`
+
+	// NextCursor Pass as `cursor` for the next page; absent on the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// SenderIdStatus defines model for SenderIdStatus.
+type SenderIdStatus struct {
+	// CustomerReason The platform operator's reason for the latest status change, when one was given. Render as text.
+	CustomerReason *string `json:"customer_reason,omitempty"`
+
+	// Dispatchable Whether new messages can use it now.
+	Dispatchable bool `json:"dispatchable"`
+
+	// SenderId The sender ID exactly as approved (sender IDs approved before the 11-character rule may be longer).
+	SenderId string `json:"sender_id"`
+
+	// Status `approved`: new messages can use it while it is within its authorization. `suspended`: messages already
+	// accepted wait until it is reinstated (or expire); new messages are refused. `revoked`: final; messages not
+	// yet sent are rejected. Later pull requests may add values, so clients must accept unknown ones.
+	Status          SenderIdStatusValue `json:"status"`
+	StatusChangedAt time.Time           `json:"status_changed_at"`
+}
+
+// SenderIdStatusList defines model for SenderIdStatusList.
+type SenderIdStatusList struct {
+	Data []SenderIdStatus `json:"data"`
+}
+
+// SenderIdStatusValue `approved`: new messages can use it while it is within its authorization. `suspended`: messages already
+// accepted wait until it is reinstated (or expire); new messages are refused. `revoked`: final; messages not
+// yet sent are rejected. Later pull requests may add values, so clients must accept unknown ones.
+type SenderIdStatusValue string
+
 // Session defines model for Session.
 type Session struct {
 	// CsrfToken Send this value in the `X-CSRF-Token` header of every state-changing request.
@@ -1684,6 +1851,9 @@ type Limit = int
 // RequestId defines model for RequestId.
 type RequestId = string
 
+// SenderIdRequestIdPath defines model for SenderIdRequestIdPath.
+type SenderIdRequestIdPath = openapi_types.UUID
+
 // WebhookEndpointIdPath Opaque endpoint identifier.
 //
 // Examples: whep_068FQ0JZ8X1Q2T7N5M4K3J2H1G
@@ -1718,6 +1888,9 @@ type NotFound = Problem
 
 // PayloadTooLarge RFC 9457 problem details; `detail` never contains internal error text.
 type PayloadTooLarge = Problem
+
+// SenderIdRequestConflict RFC 9457 problem details; `detail` never contains internal error text.
+type SenderIdRequestConflict = Problem
 
 // ServiceBusy RFC 9457 problem details; `detail` never contains internal error text.
 type ServiceBusy = Problem
@@ -1958,6 +2131,44 @@ type RemoveOptOutParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// ListSenderIdRequestsParams defines parameters for ListSenderIdRequests.
+type ListSenderIdRequestsParams struct {
+	// Limit Maximum number of items to return.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous page's `next_cursor`, used with the same filters.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// CreateSenderIdRequestParams defines parameters for CreateSenderIdRequest.
+type CreateSenderIdRequestParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// WithdrawSenderIdRequestParams defines parameters for WithdrawSenderIdRequest.
+type WithdrawSenderIdRequestParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403`
+	// (`csrf-token-invalid`) and nothing is processed.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ListSenderIdStatusesParams defines parameters for ListSenderIdStatuses.
+type ListSenderIdStatusesParams struct {
+	// XRequestID Optional correlation identifier, handled exactly as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
 // ListSenderIdsParams defines parameters for ListSenderIds.
 type ListSenderIdsParams struct {
 	// XRequestID Optional correlation identifier, handled exactly as in the public API.
@@ -2078,6 +2289,9 @@ type CreateMessageJSONRequestBody = MessageCreateRequest
 // AddOptOutsJSONRequestBody defines body for AddOptOuts for application/json ContentType.
 type AddOptOutsJSONRequestBody = OptOutAddRequest
 
+// CreateSenderIdRequestJSONRequestBody defines body for CreateSenderIdRequest for application/json ContentType.
+type CreateSenderIdRequestJSONRequestBody = SenderIdRequestCreate
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
 
@@ -2149,7 +2363,19 @@ type ServerInterface interface {
 	// RemoveOptOut Remove a number from the organization's opt-out list
 	// (DELETE /portal/v1/opt-outs/{opt_out_id})
 	RemoveOptOut(w http.ResponseWriter, r *http.Request, optOutId string, params RemoveOptOutParams)
-	// ListSenderIds List approved sender IDs
+	// ListSenderIdRequests List the organization's sender ID requests
+	// (GET /portal/v1/sender-id-requests)
+	ListSenderIdRequests(w http.ResponseWriter, r *http.Request, params ListSenderIdRequestsParams)
+	// CreateSenderIdRequest Request a sender ID
+	// (POST /portal/v1/sender-id-requests)
+	CreateSenderIdRequest(w http.ResponseWriter, r *http.Request, params CreateSenderIdRequestParams)
+	// WithdrawSenderIdRequest Withdraw a pending sender ID request
+	// (POST /portal/v1/sender-id-requests/{request_id}/withdrawals)
+	WithdrawSenderIdRequest(w http.ResponseWriter, r *http.Request, requestId SenderIdRequestIdPath, params WithdrawSenderIdRequestParams)
+	// ListSenderIdStatuses List the organization's sender IDs and their status
+	// (GET /portal/v1/sender-id-statuses)
+	ListSenderIdStatuses(w http.ResponseWriter, r *http.Request, params ListSenderIdStatusesParams)
+	// ListSenderIds List the sender IDs new messages can use
 	// (GET /portal/v1/sender-ids)
 	ListSenderIds(w http.ResponseWriter, r *http.Request, params ListSenderIdsParams)
 	// SignOut Sign out
@@ -2305,7 +2531,31 @@ func (_ Unimplemented) RemoveOptOut(w http.ResponseWriter, r *http.Request, optO
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListSenderIds List approved sender IDs
+// ListSenderIdRequests List the organization's sender ID requests
+// (GET /portal/v1/sender-id-requests)
+func (_ Unimplemented) ListSenderIdRequests(w http.ResponseWriter, r *http.Request, params ListSenderIdRequestsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateSenderIdRequest Request a sender ID
+// (POST /portal/v1/sender-id-requests)
+func (_ Unimplemented) CreateSenderIdRequest(w http.ResponseWriter, r *http.Request, params CreateSenderIdRequestParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// WithdrawSenderIdRequest Withdraw a pending sender ID request
+// (POST /portal/v1/sender-id-requests/{request_id}/withdrawals)
+func (_ Unimplemented) WithdrawSenderIdRequest(w http.ResponseWriter, r *http.Request, requestId SenderIdRequestIdPath, params WithdrawSenderIdRequestParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSenderIdStatuses List the organization's sender IDs and their status
+// (GET /portal/v1/sender-id-statuses)
+func (_ Unimplemented) ListSenderIdStatuses(w http.ResponseWriter, r *http.Request, params ListSenderIdStatusesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSenderIds List the sender IDs new messages can use
 // (GET /portal/v1/sender-ids)
 func (_ Unimplemented) ListSenderIds(w http.ResponseWriter, r *http.Request, params ListSenderIdsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -3696,6 +3946,251 @@ func (siw *ServerInterfaceWrapper) RemoveOptOut(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListSenderIdRequests operation middleware
+func (siw *ServerInterfaceWrapper) ListSenderIdRequests(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSenderIdRequestsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSenderIdRequests(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSenderIdRequest operation middleware
+func (siw *ServerInterfaceWrapper) CreateSenderIdRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateSenderIdRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSenderIdRequest(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// WithdrawSenderIdRequest operation middleware
+func (siw *ServerInterfaceWrapper) WithdrawSenderIdRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "request_id" -------------
+	var requestId SenderIdRequestIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "request_id", chi.URLParam(r, "request_id"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params WithdrawSenderIdRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WithdrawSenderIdRequest(w, r, requestId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSenderIdStatuses operation middleware
+func (siw *ServerInterfaceWrapper) ListSenderIdStatuses(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSenderIdStatusesParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSenderIdStatuses(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListSenderIds operation middleware
 func (siw *ServerInterfaceWrapper) ListSenderIds(w http.ResponseWriter, r *http.Request) {
 
@@ -4521,6 +5016,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/portal/v1/sender-ids", wrapper.ListSenderIds)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/sender-id-statuses", wrapper.ListSenderIdStatuses)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/portal/v1/sender-id-requests", wrapper.ListSenderIdRequests)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/portal/v1/sender-id-requests", wrapper.CreateSenderIdRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/portal/v1/sender-id-requests/{request_id}/withdrawals", wrapper.WithdrawSenderIdRequest)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/portal/v1/message-estimates", wrapper.EstimateMessage)

@@ -72,6 +72,11 @@ type AdminService interface {
 	ListSecurityEvents(ctx context.Context, p admin.Principal, f admin.SecurityEventFilter) ([]admin.SecurityEvent, string, error)
 	RevealSecurityEventSourceIP(ctx context.Context, p admin.Principal, id [16]byte, justification string) (netip.Addr, error)
 	RevealAuditSourceIP(ctx context.Context, p admin.Principal, id [16]byte, justification string) (netip.Addr, error)
+	ListSenderIDQueue(ctx context.Context, p admin.Principal, cursor string, limit int) ([]admin.SenderIDQueueEntry, string, error)
+	OrganizationSenderIDs(ctx context.Context, p admin.Principal, id [16]byte) (admin.OrganizationSenderIDs, error)
+	ApproveSenderIDRequest(ctx context.Context, p admin.Principal, orgID, requestID [16]byte, d admin.SenderIDDecision) (admin.SenderIDChange, error)
+	RejectSenderIDRequest(ctx context.Context, p admin.Principal, orgID, requestID [16]byte, d admin.SenderIDDecision) (admin.SenderIDChange, error)
+	ChangeSenderIDStatus(ctx context.Context, p admin.Principal, orgID [16]byte, senderID string, action admin.Action, d admin.SenderIDDecision) (admin.SenderIDChange, error)
 }
 
 var _ AdminService = (*admin.Service)(nil)
@@ -153,6 +158,13 @@ var adminOperations = map[string]adminOperation{
 	"listSecurityEvents":          {admin.PermSecurityEventsRead, stageFull, false},
 	"revealSecurityEventSourceIp": {admin.PermSecurityEventsRevealSourceIP, stageFull, true},
 	"revealPlatformAuditSourceIp": {admin.PermPlatformAuditRevealSourceIP, stageFull, true},
+	"listSenderIdQueue":           {admin.PermSenderIDsRead, stageFull, false},
+	"getOrganizationSenderIds":    {admin.PermSenderIDsRead, stageFull, false},
+	"approveSenderIdRequest":      {admin.PermSenderIDsApprove, stageFull, true},
+	"rejectSenderIdRequest":       {admin.PermSenderIDsApprove, stageFull, true},
+	"suspendSenderId":             {admin.PermSenderIDsApprove, stageFull, true},
+	"reinstateSenderId":           {admin.PermSenderIDsApprove, stageFull, true},
+	"revokeSenderId":              {admin.PermSenderIDsApprove, stageFull, true},
 }
 
 // adminPublicRoutes need no session (stage "none").
@@ -379,6 +391,32 @@ func (a *adminAPI) fail(w http.ResponseWriter, r *http.Request, op string, err e
 	case errors.Is(err, admin.ErrInvalidState):
 		writeAdminProblem(w, r, http.StatusConflict, "invalid-state", "Not allowed in the current state",
 			"The administrator's current state does not allow this action.", nil)
+	case errors.Is(err, admin.ErrSenderIDState):
+		writeAdminProblem(w, r, http.StatusConflict, "invalid-state", "Not allowed in the current state",
+			"The request is no longer pending, or the sender ID's status does not allow this action. Reload to see it.", nil)
+	case errors.Is(err, admin.ErrSenderIDHeldElsewhere):
+		writeAdminProblem(w, r, http.StatusConflict, "sender-id-conflict", "Sender ID held by another organization",
+			"Another organization holds this sender ID. It can be approved only once that holding ends.", nil)
+	case errors.Is(err, admin.ErrSenderIDBusy):
+		w.Header().Set("Retry-After", "2")
+		writeAdminProblem(w, r, http.StatusServiceUnavailable, "service-busy", "Service busy",
+			"The sender ID is being changed or used for sending right now. Nothing was changed; try again shortly.", nil)
+	case errors.Is(err, admin.ErrInvalidSenderID):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid fields.", []adminapi.FieldError{adminBodyError("/sender_id", "invalid_sender_id",
+				"Give the sender ID exactly as listed: 1 to 32 characters, without control characters or surrounding spaces.")})
+	case errors.Is(err, admin.ErrCustomerReasonRequired):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid fields.", []adminapi.FieldError{adminBodyError("/customer_reason", "required",
+				"Give a reason for the customer.")})
+	case errors.Is(err, admin.ErrInvalidCustomerReason):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid fields.", []adminapi.FieldError{adminBodyError("/customer_reason", "invalid_customer_reason",
+				"Give a reason for the customer of 10 to 500 characters without control characters.")})
+	case errors.Is(err, admin.ErrInvalidProvisioningReference):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid fields.", []adminapi.FieldError{adminBodyError("/provisioning_reference", "invalid_provisioning_reference",
+				"Give M360's provisioning reference: 1 to 128 characters without control characters.")})
 	case errors.Is(err, admin.ErrBusy):
 		w.Header().Set("Retry-After", "1")
 		writeAdminProblem(w, r, http.StatusServiceUnavailable, "service-busy", "Service busy",

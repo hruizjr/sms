@@ -72,6 +72,16 @@ function EventDetails({ event }: { event: AuditEvent }) {
           <span className="font-mono text-xs break-words">{details.sender_id}</span>
         </DescriptionItem>
       )}
+      {details.customer_reason !== undefined && (
+        <DescriptionItem term="Reason from the platform">
+          <span className="break-words">{details.customer_reason}</span>
+        </DescriptionItem>
+      )}
+      {details.finalized_messages !== undefined && (
+        <DescriptionItem term="Unsent messages rejected">
+          {details.finalized_messages.toLocaleString('en-PH')}
+        </DescriptionItem>
+      )}
       {details.api_key_scopes !== undefined && (
         <DescriptionItem term="Permissions">
           <span className="flex flex-wrap gap-1">

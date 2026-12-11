@@ -81,6 +81,12 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'security_events.list': 'Security events read',
   'security_events.reveal_source_ip': 'Security event address revealed',
   'platform_audit.reveal_source_ip': 'Audit record address revealed',
+  'sender_id_requests.list': 'Sender ID review queue read',
+  'sender_id.approve': 'Sender ID approved',
+  'sender_id.reject': 'Sender ID request rejected',
+  'sender_id.suspend': 'Sender ID suspended',
+  'sender_id.reinstate': 'Sender ID reinstated',
+  'sender_id.revoke': 'Sender ID revoked',
   'admin.production_enabled': 'Production enabled',
 };
 

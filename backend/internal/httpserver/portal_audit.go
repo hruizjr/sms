@@ -144,6 +144,13 @@ func toPortalAuditEvent(e audit.Entry) portalapi.AuditEvent {
 		seconds := d.DedupIntervalSeconds
 		out.Details.DedupIntervalSeconds = &seconds
 	}
+	// Sender ID events (Phase 4 Group 8, pull request 8.5a): the operator's reason for the customer and a
+	// finalization's count. The operator's identity and internal reason are never in a tenant's events.
+	out.Details.CustomerReason = optionalString(d.CustomerReason)
+	if d.FinalizedMessages > 0 {
+		n := d.FinalizedMessages
+		out.Details.FinalizedMessages = &n
+	}
 	return out
 }
 

@@ -78,9 +78,9 @@ export function sessionFor(role: 'owner' | 'sender' | 'viewer' = 'owner'): Sessi
     organization: { name: 'Example Co' },
     permissions:
       role === 'viewer'
-        ? ['messages:read', 'usage:read']
+        ? ['messages:read', 'usage:read', 'sender_ids:read']
         : role === 'sender'
-          ? ['messages:read', 'messages:send', 'usage:read']
+          ? ['messages:read', 'messages:send', 'usage:read', 'sender_ids:read']
           : [
               'messages:read',
               'messages:send',
@@ -90,6 +90,8 @@ export function sessionFor(role: 'owner' | 'sender' | 'viewer' = 'owner'): Sessi
               'opt_outs:remove',
               'webhooks:manage',
               'billing:read',
+              'sender_ids:read',
+              'sender_ids:request',
             ],
     csrf_token: CSRF,
     expires_at: '2026-11-27T20:00:00Z',

@@ -50,6 +50,23 @@ export type SecurityEvent = Schemas['SecurityEvent'];
 export type SecurityEventList = Schemas['SecurityEventList'];
 export type SecurityEventAction = Schemas['SecurityEventAction'];
 export type SecurityEventOutcome = Schemas['SecurityEventOutcome'];
+export type SenderIdStatus = Schemas['SenderIdStatus'];
+export type SenderIdQueue = Schemas['SenderIdQueue'];
+export type SenderIdQueueEntry = Schemas['SenderIdQueueEntry'];
+export type SenderIdConflict = Schemas['SenderIdConflict'];
+export type OrganizationSenderIds = Schemas['OrganizationSenderIds'];
+export type OrganizationSenderId = Schemas['OrganizationSenderId'];
+export type OrganizationSenderIdRequest = Schemas['OrganizationSenderIdRequest'];
+export type SenderIdLifecycleEvent = Schemas['SenderIdLifecycleEvent'];
+export type SenderIdChange = Schemas['SenderIdChange'];
+
+/** A decision on a pending request (sender_ids:approve; fresh MFA and a reason). */
+export type SenderIdRequestDecision =
+  | { action: 'approve'; reason: string; provisioningReference: string; customerReason?: string }
+  | { action: 'reject'; reason: string; customerReason: string };
+
+/** A change of a held sender ID's status (sender_ids:approve; fresh MFA and a reason). */
+export type SenderIdStatusAction = 'suspend' | 'reinstate' | 'revoke';
 
 /** Filters of the platform security events: the time range (at most 31 days) is required. */
 export type SecurityEventFilter = {
@@ -157,6 +174,23 @@ export type AdminApiClient = {
   listAuditEvents(filter: AuditFilter): Promise<AuditEventList>;
   /** One audit record's full source address (Super Admin; fresh MFA and a justification; audited). */
   revealAuditSourceIp(id: string, justification: string): Promise<string>;
+  /** Pending sender ID requests of every organization, oldest first, with conflicts; the read is audited. */
+  listSenderIdQueue(cursor?: string): Promise<SenderIdQueue>;
+  /** An organization's sender IDs, latest requests and lifecycle history; the read is audited. */
+  getOrganizationSenderIds(organizationId: string): Promise<OrganizationSenderIds>;
+  decideSenderIdRequest(
+    organizationId: string,
+    requestId: string,
+    decision: SenderIdRequestDecision,
+  ): Promise<SenderIdChange>;
+  /** Suspends, reinstates or revokes the sender ID with this exact original value. */
+  changeSenderIdStatus(
+    organizationId: string,
+    action: SenderIdStatusAction,
+    senderId: string,
+    reason: string,
+    customerReason: string | undefined,
+  ): Promise<SenderIdChange>;
 };
 
 export type AdminApiClientOptions = {
@@ -356,6 +390,42 @@ export function createAdminApiClient({
         { body: { justification } },
       );
       return (data as { source_ip: string }).source_ip;
+    },
+    async listSenderIdQueue(cursor) {
+      const query = cursor === undefined ? '' : `?${new URLSearchParams({ cursor }).toString()}`;
+      return (await request('GET', `/sender-id-requests${query}`)).data as SenderIdQueue;
+    },
+    async getOrganizationSenderIds(organizationId) {
+      return (await request('GET', `${organization(organizationId)}/sender-ids`))
+        .data as OrganizationSenderIds;
+    },
+    async decideSenderIdRequest(organizationId, requestId, decision) {
+      const path = `${organization(organizationId)}/sender-id-requests/${encodeURIComponent(requestId)}/${decision.action}`;
+      const body =
+        decision.action === 'approve'
+          ? {
+              reason: decision.reason,
+              provisioning_reference: decision.provisioningReference,
+              ...(decision.customerReason === undefined
+                ? {}
+                : { customer_reason: decision.customerReason }),
+            }
+          : { reason: decision.reason, customer_reason: decision.customerReason };
+      return (await request('POST', path, { body })).data as SenderIdChange;
+    },
+    async changeSenderIdStatus(organizationId, action, senderId, reason, customerReason) {
+      const { data } = await request(
+        'POST',
+        `${organization(organizationId)}/sender-ids/${action}`,
+        {
+          body: {
+            sender_id: senderId,
+            reason,
+            ...(customerReason === undefined ? {} : { customer_reason: customerReason }),
+          },
+        },
+      );
+      return data as SenderIdChange;
     },
   };
 }

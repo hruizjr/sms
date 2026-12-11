@@ -60,6 +60,11 @@ export type WebhookEndpointUpdateRequest = Schemas['WebhookEndpointUpdateRequest
 export type WebhookEndpointWithSecret = Schemas['WebhookEndpointWithSecret'];
 export type WebhookDelivery = Schemas['WebhookDelivery'];
 export type WebhookDeliveryList = Schemas['WebhookDeliveryList'];
+export type SenderIdStatus = Schemas['SenderIdStatus'];
+export type SenderIdStatusValue = Schemas['SenderIdStatusValue'];
+export type SenderIdRequest = Schemas['SenderIdRequest'];
+export type SenderIdRequestList = Schemas['SenderIdRequestList'];
+export type SenderIdRequestCreate = Schemas['SenderIdRequestCreate'];
 export type Problem = Schemas['Problem'];
 export type FieldError = Schemas['FieldError'];
 
@@ -130,6 +135,14 @@ export type ApiClient = {
     id: string,
     params?: { cursor?: string; limit?: number },
   ): Promise<WebhookDeliveryList>;
+  /** Every sender ID of the organization with its status (all roles). */
+  listSenderIdStatuses(): Promise<SenderIdStatus[]>;
+  /** The organization's sender ID requests, newest first (all roles). */
+  listSenderIdRequests(params?: { cursor?: string; limit?: number }): Promise<SenderIdRequestList>;
+  /** Requests a sender ID for review (owners only). */
+  createSenderIdRequest(request: SenderIdRequestCreate): Promise<SenderIdRequest>;
+  /** Withdraws a pending request (owners only). */
+  withdrawSenderIdRequest(id: string): Promise<void>;
 };
 
 /**
@@ -297,6 +310,23 @@ export function createApiClient({
     },
     async removeOptOut(id) {
       await request('DELETE', `/opt-outs/${encodeURIComponent(id)}`);
+    },
+    async listSenderIdStatuses() {
+      return ((await request('GET', '/sender-id-statuses')).data as Schemas['SenderIdStatusList'])
+        .data;
+    },
+    async listSenderIdRequests(params = {}) {
+      const query = new URLSearchParams();
+      if (params.limit !== undefined) query.set('limit', String(params.limit));
+      if (params.cursor !== undefined) query.set('cursor', params.cursor);
+      const suffix = query.size > 0 ? `?${query.toString()}` : '';
+      return (await request('GET', `/sender-id-requests${suffix}`)).data as SenderIdRequestList;
+    },
+    async createSenderIdRequest(body) {
+      return (await request('POST', '/sender-id-requests', { body })).data as SenderIdRequest;
+    },
+    async withdrawSenderIdRequest(id) {
+      await request('POST', `/sender-id-requests/${encodeURIComponent(id)}/withdrawals`);
     },
     async listWebhookEndpoints() {
       return (await request('GET', '/webhook-endpoints')).data as WebhookEndpointList;

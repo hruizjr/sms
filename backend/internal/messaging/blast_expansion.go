@@ -60,7 +60,7 @@ func (d *Dispatcher) expandBlastChunk(ctx context.Context, tenantID tenancy.ID) 
 		last := min(b.MessagesCreated+int32(d.blastChunk), b.RecipientCount) //nolint:gosec // G115: small configured value
 		n, err := q.ExpandBlastChunk(ctx, sqlcgen.ExpandBlastChunkParams{
 			TenantID: tid, BlastID: b.ID, FirstPosition: first, LastPosition: last,
-			SenderID: b.SenderID, Encoding: b.Encoding, SegmentCount: b.SegmentCount, AcceptedAt: b.AcceptedAt,
+			SenderID: b.SenderID, SenderIDGeneration: b.SenderIDGeneration, Encoding: b.Encoding, SegmentCount: b.SegmentCount, AcceptedAt: b.AcceptedAt,
 			Body: b.Body, Channel: b.Channel, ApiKeyID: b.ApiKeyID, PortalUserID: b.PortalUserID,
 			UsageDate: pgtype.Date{Time: usage.Day(b.AcceptedAt), Valid: true}, IdempotencyReference: b.IdempotencyReference,
 			RequestID: b.RequestID,

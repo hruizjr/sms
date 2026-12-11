@@ -117,6 +117,12 @@ func CheckBootstrapRole(ctx context.Context, q Querier) error {
 	return checkNamedRole(ctx, q, "bootstrap", "sms_admin_bootstrap")
 }
 
+// CheckReviewRole applies the checks of CheckApplicationRole to cmd/admin's sender ID reviewer pool and requires
+// the role to be sms_admin_review (G8-59, RLS-3), so that the review queue never runs with broader credentials.
+func CheckReviewRole(ctx context.Context, q Querier) error {
+	return checkNamedRole(ctx, q, "review", "sms_admin_review")
+}
+
 // checkNamedRole runs the application-role checks and requires the connected role to be want.
 func checkNamedRole(ctx context.Context, q Querier, purpose, want string) error {
 	var role string
@@ -172,6 +178,15 @@ func RequireAdministrationRole() Option {
 	return func(c *pgxpool.Config) {
 		c.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 			return CheckAdministrationRole(ctx, conn)
+		}
+	}
+}
+
+// RequireReviewRole makes the pool run CheckReviewRole on every new connection.
+func RequireReviewRole() Option {
+	return func(c *pgxpool.Config) {
+		c.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+			return CheckReviewRole(ctx, conn)
 		}
 	}
 }

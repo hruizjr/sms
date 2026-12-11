@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Provisions the application database roles sms_migrator and sms_app (Phase 4 Group 1, RLS-4;
-# decision log §18) and the platform administration roles sms_admin and sms_admin_bootstrap (Phase 4
-# Group 8, G8-19, G8-48). Local development only; never used in production.
+# decision log §18) and the platform administration roles sms_admin, sms_admin_bootstrap and
+# sms_admin_review (Phase 4 Group 8, G8-19, G8-48, G8-59). Local development only; never used in production.
 #
 # Two ways it runs, both inside the postgres container:
 #
@@ -14,8 +14,8 @@
 #
 # It is idempotent and never deletes data: it applies /sms/provision-roles.sql (mounted read-only
 # from backend/internal/database/dbroles/provision.sql) and then sets the role passwords from
-# SMS_MIGRATOR_PASSWORD and SMS_APP_PASSWORD (required) and SMS_ADMIN_PASSWORD and
-# SMS_ADMIN_BOOTSTRAP_PASSWORD (optional: without one, that role has no password and cannot sign in
+# SMS_MIGRATOR_PASSWORD and SMS_APP_PASSWORD (required) and SMS_ADMIN_PASSWORD,
+# SMS_ADMIN_BOOTSTRAP_PASSWORD and SMS_ADMIN_REVIEW_PASSWORD (optional: without one, that role has no password and cannot sign in
 # with one, so a .env file created before Group 8 keeps working). compose.yaml sets them from
 # infra/local/.env.
 #
@@ -60,5 +60,15 @@ ALTER ROLE sms_admin_bootstrap PASSWORD :'bootstrap_password';
 SQL
 elif [ "$sms_roles_ok" = true ]; then
   echo "sms-roles: SMS_ADMIN_BOOTSTRAP_PASSWORD is not set; sms_admin_bootstrap has no password"
+fi
+if [ "$sms_roles_ok" = true ] && [ -n "${SMS_ADMIN_REVIEW_PASSWORD:-}" ]; then
+  psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL' || sms_roles_ok=false
+\set QUIET on
+\getenv review_password SMS_ADMIN_REVIEW_PASSWORD
+ALTER ROLE sms_admin_review PASSWORD :'review_password';
+\echo sms-roles: sms_admin_review password set
+SQL
+elif [ "$sms_roles_ok" = true ]; then
+  echo "sms-roles: SMS_ADMIN_REVIEW_PASSWORD is not set; sms_admin_review has no password (set DB_ADMIN_REVIEW_PASSWORD for the sender ID review queue)"
 fi
 [ "$sms_roles_ok" = true ]

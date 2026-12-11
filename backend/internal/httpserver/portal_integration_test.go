@@ -23,6 +23,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/signinlimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
@@ -134,6 +135,7 @@ func TestIntegrationPortalEndToEnd(t *testing.T) {
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())
+	platform := senderidtest.AdminDB(t, ctx, roles)
 	newTenant := func(name, sender string) tenancy.ID {
 		tn, err := tenants.Create(ctx, name)
 		if err != nil {
@@ -142,9 +144,7 @@ func TestIntegrationPortalEndToEnd(t *testing.T) {
 		if _, err := tenants.Activate(ctx, tn.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := msgs.ApproveSenderID(ctx, tn.ID, sender, "test"); err != nil {
-			t.Fatal(err)
-		}
+		senderidtest.ApproveWith(t, ctx, platform, tn.ID, sender)
 		billingtest.Fund(ctx, t, db, tn.ID)
 		return tn.ID
 	}
@@ -205,7 +205,7 @@ func TestIntegrationPortalEndToEnd(t *testing.T) {
 	var session portalapi.Session
 	_ = json.Unmarshal(b, &session)
 	if code != http.StatusOK || session.User.Email != "owner@a.example.invalid" || session.User.Role != "owner" ||
-		session.Organization.Name != "Portal Tenant A" || len(session.Permissions) != 8 || session.CsrfToken != owner.csrf {
+		session.Organization.Name != "Portal Tenant A" || len(session.Permissions) != 10 || session.CsrfToken != owner.csrf {
 		t.Fatalf("GET session: %d %s", code, b)
 	}
 	if strings.Contains(string(b), tenantA.String()) {

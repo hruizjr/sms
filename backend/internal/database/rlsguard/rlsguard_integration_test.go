@@ -178,3 +178,130 @@ func TestIntegrationGuardDetectsUnprotectedTables(t *testing.T) {
 		}
 	}
 }
+
+// TestIntegrationGuardAcceptsOnlyExactReviewerPolicies checks the reviewer allowlist (G8-60, G8-74): the
+// migrated reviewer policies pass (TestIntegrationMigratedSchemaPassesGuard), but a reviewer policy with a
+// wider expression, another role, another name, or on a table that is not in the allowlist is reported.
+func TestIntegrationGuardAcceptsOnlyExactReviewerPolicies(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	db := openAdmin(t, ctx)
+	for _, sql := range []string{
+		// A wider expression: every request, not only pending ones.
+		`ALTER POLICY sender_id_review ON public.sender_id_requests USING (true)`,
+		// Another role as well.
+		`ALTER POLICY sender_id_review ON public.sender_ids TO sms_admin_review, sms_app`,
+		// The exact reviewer policy on a table that is not in the allowlist.
+		`CREATE POLICY sender_id_review ON public.sender_id_generations FOR SELECT TO sms_admin_review USING (true)`,
+		// Another name on an allowlisted table.
+		`CREATE POLICY review_all ON public.sender_id_lifecycle_events FOR SELECT TO sms_admin_review USING (true)`,
+	} {
+		if _, err := db.Pool().Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	violations, err := rlsguard.Check(ctx, db.Pool())
+	if err != nil {
+		t.Fatalf("Check() error: %v", err)
+	}
+	got := map[string][]string{}
+	for _, v := range violations {
+		got[v.Table] = v.Problems
+	}
+	want := map[string]string{
+		"public.sender_id_requests":         "sender_id_review",
+		"public.sender_ids":                 "sender_id_review",
+		"public.sender_id_generations":      "sender_id_review",
+		"public.sender_id_lifecycle_events": "review_all",
+	}
+	if len(got) != len(want) {
+		t.Errorf("Check() reported %v, want exactly %v", violations, want)
+	}
+	for table, name := range want {
+		if len(got[table]) != 1 || !strings.HasPrefix(got[table][0], fmt.Sprintf("policy %q is not", name)) {
+			t.Errorf("%s: problems %q, want one about policy %q", table, got[table], name)
+		}
+	}
+}
+
+// TestIntegrationReviewerRolePrivileges checks the reviewer role of G8-74: not a superuser, no BYPASSRLS, owns
+// no relation, and holds only the approved column SELECT privileges (no table privilege, no INSERT, UPDATE,
+// DELETE, TRUNCATE, REFERENCES or TRIGGER, nothing on other tables).
+func TestIntegrationReviewerRolePrivileges(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	db := openAdmin(t, ctx)
+
+	var super, bypass bool
+	if err := db.Pool().QueryRow(ctx, `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'sms_admin_review'`).
+		Scan(&super, &bypass); err != nil {
+		t.Fatal(err)
+	}
+	if super || bypass {
+		t.Errorf("sms_admin_review: superuser %v, BYPASSRLS %v; want neither", super, bypass)
+	}
+	var owned int
+	if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM pg_class WHERE relowner = to_regrole('sms_admin_review')`).
+		Scan(&owned); err != nil || owned != 0 {
+		t.Errorf("sms_admin_review owns %d relations (%v), want 0", owned, err)
+	}
+	var tablePrivileges []string
+	rows, err := db.Pool().Query(ctx, `SELECT c.relname || ':' || p.privilege_type
+		FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) p
+		WHERE c.relnamespace = 'public'::regnamespace AND p.grantee = to_regrole('sms_admin_review')
+		ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		tablePrivileges = append(tablePrivileges, s)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(tablePrivileges) != 0 {
+		t.Errorf("sms_admin_review has table privileges %v, want none (column SELECT only)", tablePrivileges)
+	}
+
+	approved := []string{
+		"sender_id_holders.authorization_id:SELECT", "sender_id_holders.comparison_key:SELECT",
+		"sender_id_holders.mode:SELECT", "sender_id_holders.original_value:SELECT", "sender_id_holders.status:SELECT",
+		"sender_id_holders.target_tenant_id:SELECT",
+		"sender_id_keys.comparison_key:SELECT", "sender_id_keys.mode:SELECT",
+		"sender_id_requests.comparison_key:SELECT", "sender_id_requests.created_at:SELECT",
+		"sender_id_requests.customer_reference:SELECT", "sender_id_requests.id:SELECT",
+		"sender_id_requests.purpose:SELECT", "sender_id_requests.sender_id:SELECT", "sender_id_requests.status:SELECT",
+		"sender_id_requests.tenant_id:SELECT",
+		"sender_id_sharing_authorizations.comparison_key:SELECT", "sender_id_sharing_authorizations.id:SELECT",
+		"sender_id_sharing_authorizations.state:SELECT",
+		"sender_ids.sender_id:SELECT", "sender_ids.status:SELECT", "sender_ids.tenant_id:SELECT",
+		"tenants.display_name:SELECT", "tenants.id:SELECT", "tenants.status:SELECT",
+	}
+	var columns []string
+	rows, err = db.Pool().Query(ctx, `SELECT c.relname || '.' || a.attname || ':' || p.privilege_type
+		FROM pg_attribute a
+		JOIN pg_class c ON c.oid = a.attrelid
+		CROSS JOIN LATERAL aclexplode(a.attacl) p
+		WHERE c.relnamespace = 'public'::regnamespace AND p.grantee = to_regrole('sms_admin_review')
+		ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		columns = append(columns, s)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(columns, approved) {
+		t.Errorf("sms_admin_review column privileges\n got  %v\n want %v", columns, approved)
+	}
+}

@@ -148,6 +148,10 @@ Legend: `—` not asked · `Asked` · `Partial` · `Confirmed` (with evidence) �
       require, and does it treat sender IDs case-sensitively? (Asked for Phase 4 Group 8: the platform allows one
       organization per sender ID by default, and sharing only with documented authorization and carrier or partner
       approval, owner decision G8-69. `TODO(telco-confirm)`.)
+- [ ] Which sender IDs does the carrier (or M360) treat as the same: are upper and lower case, outer spaces or other
+      characters significant? The platform compares sender IDs with a **provisional rule v1** (trim spaces U+0020, fold
+      A to Z to lower case; Phase 4 Group 8 pull request 8.5a, G8-78), usable only outside production until this is
+      answered. `TODO(telco-confirm)`.
 
 ## 10. Message encoding and segmentation
 - [ ] Supported character sets; GSM-7 extension table support; national language shift tables.

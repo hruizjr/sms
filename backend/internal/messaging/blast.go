@@ -206,7 +206,11 @@ func (s *Service) PreviewBlast(ctx context.Context, tenantID tenancy.ID, senderI
 	err = s.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		q := sqlcgen.New(tx)
 		var err error
-		approved, err = q.IsSenderIDApproved(ctx, sqlcgen.IsSenderIDApprovedParams{TenantID: pgUUID(tenantID), SenderID: senderID})
+		_, err = acceptableSenderID(ctx, q, pgUUID(tenantID), senderID)
+		approved = err == nil
+		if errors.Is(err, ErrSenderIDNotApproved) {
+			err = nil
+		}
 		if err != nil || len(plan.Recipients) == 0 {
 			return err
 		}
@@ -353,12 +357,10 @@ func (s *Service) tryAcceptBlast(ctx context.Context, tenantID tenancy.ID, req B
 			return err
 		}
 
-		approved, err := q.IsSenderIDApproved(ctx, sqlcgen.IsSenderIDApprovedParams{TenantID: tid, SenderID: req.SenderID})
+		// R5: the blast stores the sender ID's approval generation; its messages copy it at expansion.
+		generation, err := acceptableSenderID(ctx, q, tid, req.SenderID)
 		if err != nil {
 			return err
-		}
-		if !approved {
-			return ErrSenderIDNotApproved
 		}
 		sending, optedOut, err := splitOptedOut(ctx, q, tid, plan.Recipients)
 		if err != nil {
@@ -369,7 +371,7 @@ func (s *Service) tryAcceptBlast(ctx context.Context, tenantID tenancy.ID, req B
 		}
 		reference := BlastIdempotencyReference(req.IdempotencyKey)
 		params := sqlcgen.InsertBlastParams{
-			TenantID: tid, ClientReference: req.ClientReference, SenderID: req.SenderID,
+			TenantID: tid, ClientReference: req.ClientReference, SenderID: req.SenderID, SenderIDGeneration: generation,
 			Encoding: string(plan.Segmentation.Encoding), SegmentCount: int32(plan.Segmentation.Segments), //nolint:gosec // G115: at most 1,600 segments
 			RecipientCount: int32(len(sending)), DuplicateCount: int32(plan.Duplicates), OptedOutCount: int32(len(optedOut)), //nolint:gosec // G115: at most 100,000
 			Channel: string(req.Origin.Channel), IdempotencyReference: reference[:],

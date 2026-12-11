@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging/provider/simulator"
 	"github.com/hruizjr/sms/backend/internal/publicapi"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 )
 
@@ -52,6 +54,8 @@ func TestIntegrationPublicAPIEndToEnd(t *testing.T) {
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())
+	platform := senderidtest.AdminDB(t, ctx, roles)
+	senders := 0
 	newTenant := func(name string) (tenancy.ID, string) {
 		tn, err := tenants.Create(ctx, name)
 		if err != nil {
@@ -60,9 +64,13 @@ func TestIntegrationPublicAPIEndToEnd(t *testing.T) {
 		if _, err := tenants.Activate(ctx, tn.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := msgs.ApproveSenderID(ctx, tn.ID, "EXAMPLECO", "test"); err != nil {
-			t.Fatal(err)
+		// One organization per sender ID (G8-69): the first tenant sends as EXAMPLECO, the others only read.
+		senders++
+		sender := "EXAMPLECO"
+		if senders > 1 {
+			sender += strconv.Itoa(senders)
 		}
+		senderidtest.ApproveWith(t, ctx, platform, tn.ID, sender)
 		billingtest.Fund(ctx, t, db, tn.ID)
 		_, token, err := keys.Create(ctx, tn.ID, "test", []apikey.Scope{apikey.ScopeMessagesSend, apikey.ScopeMessagesRead}, audit.System, "")
 		if err != nil {

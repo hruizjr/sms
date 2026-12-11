@@ -13,6 +13,7 @@ import type { Organization } from '../../lib/api/client';
 import { ORGANIZATION_STATUS_LABELS, formatDateTime, hasPermission } from '../../lib/format';
 import { isProblem, problemMessage } from '../../lib/problems';
 import { useSession, useSignedInSession } from '../auth/session';
+import { OrganizationSenderIdsSection } from '../sender-ids/OrganizationSenderIdsSection';
 import { ReasonDialog } from '../step-up/ReasonDialog';
 import { QuotasSection } from './QuotasSection';
 import { RateLimitsSection } from './RateLimitsSection';
@@ -29,7 +30,7 @@ const BREADCRUMBS = [{ label: 'Organizations', to: '/organizations' }];
  * One organization (DG-9.4): its registry entry and status change (tenants:change_status, fresh MFA and
  * a reason; G8-6, G8-37), its rate limits (rate_limits:*) and its quotas (quotas:*; G8-8). Opening the
  * rate limits or quotas reads the organization's data and is recorded in the platform audit, so they
- * load only when asked for.
+ * load only when asked for. Its sender IDs (sender_ids:*; G8-62 to G8-71) load the same way.
  */
 export function OrganizationPage({ id }: { id: string }) {
   const { api } = useSession();
@@ -196,6 +197,13 @@ export function OrganizationPage({ id }: { id: string }) {
         <QuotasSection
           organizationId={organization.id}
           canManage={hasPermission(session, 'quotas:manage')}
+        />
+      )}
+
+      {hasPermission(session, 'sender_ids:read') && (
+        <OrganizationSenderIdsSection
+          organizationId={organization.id}
+          canDecide={hasPermission(session, 'sender_ids:approve')}
         />
       )}
 

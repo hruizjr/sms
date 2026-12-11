@@ -52,7 +52,7 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	roles := dbtest.NewMigratedDatabase(t)
 	admin := open(t, roles.Admin)
 
-	for _, role := range []string{dbroles.Migrator, dbroles.App, dbroles.Admin, dbroles.AdminBootstrap} {
+	for _, role := range []string{dbroles.Migrator, dbroles.App, dbroles.Admin, dbroles.AdminBootstrap, dbroles.AdminReview} {
 		got := value[string](t, ctx, admin, `
 			SELECT format('super=%s bypassrls=%s createrole=%s createdb=%s replication=%s inherit=%s login=%s',
 			              rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolinherit, rolcanlogin)
@@ -87,13 +87,18 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"portal_login_directory sms_migrator", "portal_sessions sms_migrator",
 		"portal_sign_in_failure_budgets sms_migrator", "portal_sign_in_request_buckets sms_migrator",
 		"portal_users sms_migrator", "provider_rate_buckets sms_migrator", "provider_receipts sms_migrator", "security_audit_events sms_migrator",
+		"sender_id_generations sms_migrator", "sender_id_holders sms_migrator", "sender_id_keys sms_migrator",
+		"sender_id_lifecycle_events sms_migrator", "sender_id_registry_operation_steps sms_migrator",
+		"sender_id_registry_operations sms_migrator", "sender_id_requests sms_migrator",
+		"sender_id_sharing_authorizations sms_migrator", "sender_id_sharing_members sms_migrator",
+		"sender_id_sharing_terms sms_migrator",
 		"sender_ids sms_migrator", "submission_attempts sms_migrator", "tenants sms_migrator",
 		"usage_counters sms_migrator", "usage_quotas sms_migrator",
 		"webhook_deliveries sms_migrator", "webhook_endpoints sms_migrator", "webhook_events sms_migrator",
 	}; !slices.Equal(owners, want) {
 		t.Errorf("table owners = %v, want %v", owners, want)
 	}
-	for _, role := range []string{dbroles.Admin, dbroles.AdminBootstrap} {
+	for _, role := range []string{dbroles.Admin, dbroles.AdminBootstrap, dbroles.AdminReview} {
 		if n := value[int](t, ctx, admin, `SELECT count(*) FROM pg_class WHERE relowner = $1::regrole`, role); n != 0 {
 			t.Errorf("%s owns %d relations, want 0", role, n)
 		}
@@ -127,7 +132,16 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 	grant("tenants", []string{"SELECT"}, map[string][]string{"INSERT": {"display_name"}, "UPDATE": {"status", "updated_at"}})
 	grant("api_keys", []string{"SELECT"}, map[string][]string{
 		"INSERT": {"tenant_id", "label", "secret_hash", "scopes"}, "UPDATE": {"revoked_at", "last_used_at"}})
-	grant("sender_ids", []string{"SELECT", "INSERT"}, map[string][]string{"INSERT": {"tenant_id", "sender_id", "approved_at"}})
+	// Sender IDs (Phase 4 Group 8, pull request 8.5a): sms_app reads the projection and holds UPDATE
+	// (status_changed_at) only so that the dispatcher may lock it FOR SHARE; a trigger refuses every update.
+	grant("sender_ids", []string{"SELECT"}, map[string][]string{"UPDATE": {"status_changed_at"}})
+	grant("sender_id_generations", []string{"SELECT"}, map[string][]string{"UPDATE": {"finalized_at"}})
+	grant("sender_id_requests", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "sender_id", "comparison_key", "comparison_rule_version", "purpose", "customer_reference",
+			"source", "requested_by"},
+		"UPDATE": {"status", "decided_at", "updated_at"}})
+	grant("sender_id_lifecycle_events", []string{"SELECT"}, map[string][]string{
+		"INSERT": {"tenant_id", "sender_id", "request_id", "event", "actor_type", "actor_id", "source"}})
 	grant("messages", []string{"SELECT"}, map[string][]string{
 		"INSERT": {"tenant_id", "client_reference", "destination", "sender_id", "encoding", "segment_count"},
 		"UPDATE": {"status", "status_reason", "status_updated_at", "provider_id", "has_conflicting_reports", "updated_at"}})
@@ -232,7 +246,8 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"INSERT": {"tenant_id", "message_id", "rate_id", "amount_units", "blast_id"},
 		"UPDATE": {"state", "settled_at"}})
 	want = append(want, "messages.accepted_at INSERT", "messages.blast_id INSERT", "idempotency_keys.blast_id INSERT",
-		"idempotency_keys.blast_id UPDATE")
+		"idempotency_keys.blast_id UPDATE", "messages.sender_id_generation INSERT", "blasts.sender_id_generation INSERT",
+		"dispatch_jobs.held_at UPDATE", "dispatch_jobs.held_sender_id UPDATE", "dispatch_jobs.held_sender_id_generation UPDATE")
 	slices.Sort(want)
 	if !slices.Equal(privileges, want) {
 		t.Errorf("sms_app privileges = %v, want %v", privileges, want)
@@ -375,10 +390,14 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"platform_admin_audit_events_seq_seq, platform_opt_outs, platform_security_events, " +
 				"portal_login_directory, portal_sessions, portal_sign_in_failure_budgets, portal_sign_in_request_buckets, " +
 				"portal_users, provider_rate_buckets, provider_receipts, " +
-				"security_audit_events, sender_ids, submission_attempts, tenants, usage_counters, usage_quotas, " +
+				"security_audit_events, sender_id_generations, sender_id_holders, sender_id_keys, sender_id_lifecycle_events, " +
+				"sender_id_registry_operations, sender_id_registry_operation_steps, sender_id_requests, sender_ids, " +
+				"sender_id_sharing_authorizations, sender_id_sharing_members, sender_id_sharing_terms, " +
+				"submission_attempts, tenants, usage_counters, usage_quotas, " +
 				"webhook_deliveries, webhook_endpoints, webhook_events",
 			"owns functions: record_message_usage(uuid,uuid,text,uuid,uuid,timestamp with time zone,date,date,text,integer,bytea,text), " +
 				"reject_audit_event_change(), reject_usage_record_change(), restrict_bootstrap_audit_event(), " +
+				"sender_id_comparison_key_v1(text), sender_id_registry_guard(), " +
 				"take_rate_tokens(uuid,uuid,text,timestamp with time zone,text,integer,integer,integer,integer)",
 			"may create objects in schemas: public",
 			"has TRUNCATE on: admin_bootstrap, admin_recovery_codes, admin_sessions, admin_setup_tokens, " +
@@ -389,7 +408,9 @@ func TestIntegrationRequireApplicationRole(t *testing.T) {
 				"messages, message_status_history, message_usage, opt_outs, organization_rate_buckets, organization_rate_limits, " +
 				"platform_admin_audit_events, platform_opt_outs, platform_security_events, portal_login_directory, portal_sessions, " +
 				"portal_sign_in_failure_budgets, portal_sign_in_request_buckets, portal_users, provider_rate_buckets, provider_receipts, " +
-				"security_audit_events, sender_ids, " +
+				"security_audit_events, sender_id_generations, sender_id_holders, sender_id_keys, sender_id_lifecycle_events, " +
+				"sender_id_registry_operations, sender_id_registry_operation_steps, sender_id_requests, sender_ids, " +
+				"sender_id_sharing_authorizations, sender_id_sharing_members, sender_id_sharing_terms, " +
 				"submission_attempts, tenants, usage_counters, usage_quotas, webhook_deliveries, webhook_endpoints, webhook_events"}},
 	}
 	for _, tc := range refused {
@@ -609,7 +630,7 @@ func TestIntegrationProvisioningUpgradesAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	runMigrations(t, ctx, migrator, migrations.FS)
-	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261213090000 {
+	if v := value[int64](t, ctx, admin, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`); v != 20261214090300 {
 		t.Errorf("version after upgrade = %d", v)
 	}
 	if err := database.CheckApplicationRole(ctx, open(t, dbtest.RoleConfig(t, adminCfg, dbroles.App)).Pool()); err != nil {

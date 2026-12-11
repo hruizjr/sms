@@ -25,6 +25,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/signinlimit"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
@@ -392,9 +393,7 @@ func TestIntegrationPortalAuditLog(t *testing.T) {
 	fixed := time.Date(2026, 11, 28, 9, 1, 0, 0, time.UTC)
 	h := e.routerWith(t, e.limiter(t, highSignInLimits, time.Now), e.accounts, func() time.Time { return fixed })
 	tenantA, tenantB := e.tenant(t, "Audit Co A"), e.tenant(t, "Audit Co B")
-	if err := e.msgs.ApproveSenderID(e.ctx, tenantA, "AUDITCO", "test"); err != nil {
-		t.Fatal(err)
-	}
+	senderidtest.Approve(t, e.ctx, e.roles, tenantA, "AUDITCO")
 	user := func(tenantID tenancy.ID, email string, role portal.Role) {
 		if _, err := e.accounts.CreateUser(e.ctx, tenantID, email, role, portalTestPassword); err != nil {
 			t.Fatal(err)
@@ -561,7 +560,7 @@ func TestIntegrationPortalAuditLog(t *testing.T) {
 	)
 	failedSender := summary{"portal.sign_in", "failure", "anonymous", "portal_user " + s, "invalid_password"}
 	want := []summary{
-		{"sender_id.approve", "success", "system", "", ""},
+		{"sender_id.approve", "success", "system", "sender_id_request", ""},
 		{"portal_user.create", "success", "system", "portal_user " + o, ""},
 		{"portal_user.create", "success", "system", "portal_user " + s, ""},
 		{"portal_user.create", "success", "system", "portal_user " + v, ""},
@@ -602,7 +601,8 @@ func TestIntegrationPortalAuditLog(t *testing.T) {
 				t.Errorf("sign-in source: request %v ip %v agent %v", ev.RequestId, ev.SourceIp, ev.UserAgent)
 			}
 		case ev.Action == "sender_id.approve":
-			if ev.Details.SenderId == nil || *ev.Details.SenderId != "AUDITCO" || ev.Details.Via == nil || *ev.Details.Via != "test" || ev.Target != nil {
+			if ev.Details.SenderId == nil || *ev.Details.SenderId != "AUDITCO" || ev.Details.Via == nil || *ev.Details.Via != "smsctl" ||
+				ev.Target == nil || ev.Target.Type != "sender_id_request" || ev.Target.Id == nil {
 				t.Errorf("sender ID approval details: %+v, target %+v", ev.Details, ev.Target)
 			}
 		case ev.Action == "api_key.create" && ev.Outcome == "success" && *ev.Details.ApiKeyName == "Order notifications":

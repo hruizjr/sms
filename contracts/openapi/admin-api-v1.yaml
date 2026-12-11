@@ -4,10 +4,11 @@ info:
   version: 0.1.0-draft
   summary: Session-authenticated API used only by the platform's own admin application.
   description: |
-    **Status: draft contract (Phase 4 Group 8, pull requests 8.1 to 8.4 of G8-85): internal administrator identity,
-    MFA, sessions, administrator management, the platform administration audit, organizations, rate limits and
-    quotas, and platform security events.** Design decisions G8-11 to G8-85 (decision log §25) apply. Sender ID
-    operations are added by a later pull request.
+    **Status: draft contract (Phase 4 Group 8, pull requests 8.1 to 8.4 and 8.5a of G8-85 and G8-88): internal
+    administrator identity, MFA, sessions, administrator management, the platform administration audit,
+    organizations, rate limits and quotas, platform security events, and the sender ID review queue and decisions.**
+    Design decisions G8-11 to G8-88 (decision log §25) apply. Sender ID sharing authorizations are added by pull
+    request 8.5b.
 
     This API is served by `cmd/admin` only, under `/admin/v1`, on the admin origin (G8-18, G8-20). The client
     API process never serves it, and this process serves neither `/v1` nor `/portal/v1`. Production admin
@@ -86,6 +87,11 @@ tags:
     description: The organization registry; create, activate, suspend and reactivate organizations (G8-6).
   - name: Limits and quotas
     description: One organization's request-rate policies and usage quotas (G8-8, G7-5).
+  - name: Sender IDs
+    description: |
+      The sender ID review queue and decisions (G8-25, G8-62 to G8-71): approve or reject customers' requests,
+      suspend, reinstate or revoke sender IDs, each with fresh MFA, an internal reason and, where required, a
+      reason for the customer.
   - name: Security events
     description: |
       Platform security events (G8-9, G8-57): events that identify no authenticated identity. Source addresses
@@ -1630,6 +1636,324 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /admin/v1/sender-id-requests:
+    get:
+      tags: [Sender IDs]
+      operationId: listSenderIdQueue
+      summary: List the sender ID review queue
+      description: |
+        Pending sender ID requests of every organization, oldest first (G8-25, DG-10.5). Each entry has the
+        organization's name and status, the requested sender ID exactly as submitted, the purpose and reference
+        (customer text, shown as text), the organization's current status of the same sender ID, and the
+        **conflict indicator** (DG-10.7): the other organizations that hold the same sender ID under the
+        comparison rule, or have a pending request for it. The comparison rule (rule version 1: trim spaces, fold
+        ASCII letters) is provisional until the carrier rules are confirmed (G8-78).
+
+        The queue is read with the dedicated read-only reviewer role (`sms_admin_review`, G8-59), which sees only
+        pending requests and the columns the queue needs. The read is recorded first, once per administrator and
+        page per five minutes; if it cannot be recorded the request fails (`500`).
+      x-required-permission: sender_ids:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: A page of pending requests.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdQueue'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/sender-ids:
+    get:
+      tags: [Sender IDs]
+      operationId: getOrganizationSenderIds
+      summary: Get an organization's sender IDs, requests and history
+      description: |
+        The organization's sender IDs with their status, its 100 latest requests and its 200 latest lifecycle
+        events (G8-71), read in the organization's context. History entries name no administrator: who decided is
+        in the platform audit. The read is recorded first, once per administrator, organization and data area per
+        five minutes; if it cannot be recorded the request fails (`500`).
+      x-required-permission: sender_ids:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      responses:
+        '200':
+          description: The organization's sender IDs.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSenderIds'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/approve:
+    post:
+      tags: [Sender IDs]
+      operationId: approveSenderIdRequest
+      summary: Approve a sender ID request
+      description: |
+        Approves a pending request (G8-62). The organization receives the sender ID in a new approval generation
+        and becomes its only holder (G8-69): if another organization holds the same sender ID under the comparison
+        rule, the approval is refused with `409 sender-id-conflict` (sharing authorizations come in a later pull
+        request). Requires M360's provisioning reference (R7), recorded in the lifecycle history and the platform
+        audit, never in the organization's audit log. A request no longer pending receives `409 invalid-state`;
+        two concurrent decisions on one request cannot both succeed. If the sender ID is locked longer than 2 seconds
+        (a dispatcher or another decision), nothing changes and the answer is `503 service-busy`.
+      x-required-permission: sender_ids:approve
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+        - $ref: '#/components/parameters/SenderIdRequestIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdApprovalRequest'
+      responses:
+        '200':
+          description: The decision.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/reject:
+    post:
+      tags: [Sender IDs]
+      operationId: rejectSenderIdRequest
+      summary: Reject a sender ID request
+      description: |
+        Rejects a pending request with a reason for the customer (G8-70), shown in the client portal and the
+        organization's audit log with the actor "platform operator". A request no longer pending receives
+        `409 invalid-state`.
+      x-required-permission: sender_ids:approve
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+        - $ref: '#/components/parameters/SenderIdRequestIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdRejectionRequest'
+      responses:
+        '200':
+          description: The decision.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/organizations/{organization_id}/sender-ids/suspend:
+    post:
+      tags: [Sender IDs]
+      operationId: suspendSenderId
+      summary: Suspend a sender ID
+      description: |
+        From `approved` to `suspended`, with a reason for the customer. New messages with it are refused at
+        acceptance; queued messages are held, not lost, and fail as `expired_before_submission` if the suspension
+        outlasts their maximum age (G8-73, TD-4). Messages already handed to the provider are unaffected. Any other
+        status receives `409 invalid-state`.
+      x-required-permission: sender_ids:approve
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdStatusChangeRequest'
+      responses:
+        '200':
+          description: The change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/organizations/{organization_id}/sender-ids/reinstate:
+    post:
+      tags: [Sender IDs]
+      operationId: reinstateSenderId
+      summary: Reinstate a sender ID
+      description: |
+        From `suspended` to `approved`; held messages continue. The reason for the customer is optional. Any other
+        status receives `409 invalid-state`.
+      x-required-permission: sender_ids:approve
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdStatusChangeRequest'
+      responses:
+        '200':
+          description: The change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/organizations/{organization_id}/sender-ids/revoke:
+    post:
+      tags: [Sender IDs]
+      operationId: revokeSenderId
+      summary: Revoke a sender ID
+      description: |
+        From `approved` or `suspended` to `revoked`, with a reason for the customer. The approval generation ends:
+        queued messages accepted under it are rejected with `policy_violation` by the dispatcher (TD-5), and the
+        sender ID can be held again only through a new request and approval (a new generation). Messages already
+        handed to the provider are unaffected. `revoked` receives `409 invalid-state`.
+      x-required-permission: sender_ids:approve
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdStatusChangeRequest'
+      responses:
+        '200':
+          description: The change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
 components:
   securitySchemes:
     admin_session:
@@ -1683,6 +2007,12 @@ components:
         $ref: '#/components/schemas/Id'
     SecurityEventIdPath:
       name: security_event_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    SenderIdRequestIdPath:
+      name: request_id
       in: path
       required: true
       schema:
@@ -1762,8 +2092,9 @@ components:
             $ref: '#/components/schemas/Problem'
     Conflict:
       description: |
-        Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin` or `invalid-state`
-        (an administrator's or an organization's status does not allow the action).
+        Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin`, `invalid-state`
+        (an administrator's, an organization's, a sender ID's or a request's status does not allow the action)
+        or `sender-id-conflict` (another organization holds the sender ID).
       content:
         application/problem+json:
           schema:
@@ -1790,7 +2121,9 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     ServiceBusy:
-      description: The password could not be checked now (`service-busy`).
+      description: |
+        `service-busy`: the password could not be checked now, or a sender ID stayed locked by another change
+        or a dispatcher for more than 2 seconds (nothing changed). Retry shortly.
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
@@ -2360,6 +2693,229 @@ components:
           $ref: '#/components/schemas/Quotas'
         current:
           $ref: '#/components/schemas/Quotas'
+    SenderIdValue:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: |
+        A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+        documented limit, R7); sender IDs created before that rule may have up to 32.
+    SenderIdStatus:
+      type: string
+      enum: [approved, suspended, revoked]
+    SenderIdRequestStatus:
+      type: string
+      enum: [pending, approved, rejected, withdrawn]
+    CustomerReason:
+      type: string
+      minLength: 10
+      maxLength: 500
+      description: |
+        A reason written for the customer (G8-70), shown in the client portal and the organization's audit log.
+        10 to 500 characters, no control characters. Separate from the internal `reason`.
+    SenderIdConflict:
+      type: object
+      required: [organization_id, organization_name, sender_id, status]
+      properties:
+        organization_id:
+          $ref: '#/components/schemas/Id'
+        organization_name:
+          type: string
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        status:
+          type: string
+          enum: [approved, suspended, pending]
+          description: '`pending`: that organization has a pending request; otherwise it holds the sender ID.'
+    SenderIdQueueEntry:
+      type: object
+      required: [request_id, organization_id, organization_name, organization_status, sender_id, purpose, requested_at,
+                 conflicts]
+      properties:
+        request_id:
+          $ref: '#/components/schemas/Id'
+        organization_id:
+          $ref: '#/components/schemas/Id'
+        organization_name:
+          type: string
+        organization_status:
+          $ref: '#/components/schemas/OrganizationStatus'
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        purpose:
+          type: string
+          description: Customer text, 10 to 500 characters; render as text.
+        customer_reference:
+          type: string
+          description: Customer text, at most 64 characters; render as text.
+        requested_at:
+          type: string
+          format: date-time
+        current_status:
+          $ref: '#/components/schemas/SenderIdStatus'
+        conflicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/SenderIdConflict'
+    SenderIdQueue:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SenderIdQueueEntry'
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; absent on the last page.
+    OrganizationSenderId:
+      type: object
+      required: [sender_id, status, approval_generation, status_changed_at, dispatchable]
+      properties:
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        status:
+          $ref: '#/components/schemas/SenderIdStatus'
+        approval_generation:
+          type: integer
+          minimum: 1
+        status_changed_at:
+          type: string
+          format: date-time
+        dispatchable:
+          type: boolean
+          description: Approved and within its authorization; new messages can use it now.
+    OrganizationSenderIdRequest:
+      type: object
+      required: [id, sender_id, purpose, status, source, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        purpose:
+          type: string
+        customer_reference:
+          type: string
+        status:
+          $ref: '#/components/schemas/SenderIdRequestStatus'
+        source:
+          type: string
+          enum: [portal, fixture]
+          description: '`fixture`: recorded by the development tool `smsctl` (G8-67), not by a customer.'
+        customer_reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: string
+          format: date-time
+    SenderIdLifecycleEvent:
+      type: object
+      required: [id, sender_id, event, actor_type, source, occurred_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        request_id:
+          $ref: '#/components/schemas/Id'
+        event:
+          type: string
+          description: |
+            `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated` or `revoked`;
+            later pull requests add values, so clients must accept unknown ones.
+        status_before:
+          $ref: '#/components/schemas/SenderIdStatus'
+        status_after:
+          $ref: '#/components/schemas/SenderIdStatus'
+        approval_generation:
+          type: integer
+          minimum: 1
+        actor_type:
+          type: string
+          enum: [portal_user, platform_operator, system]
+        source:
+          type: string
+          enum: [portal, admin, fixture]
+        customer_reason:
+          type: string
+        provisioning_reference:
+          type: string
+          description: M360's provisioning reference of an approval (R7). Internal; never shown to customers.
+        occurred_at:
+          type: string
+          format: date-time
+    OrganizationSenderIds:
+      type: object
+      required: [sender_ids, requests, history]
+      properties:
+        sender_ids:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganizationSenderId'
+        requests:
+          type: array
+          description: The 100 latest requests, newest first.
+          items:
+            $ref: '#/components/schemas/OrganizationSenderIdRequest'
+        history:
+          type: array
+          description: The 200 latest lifecycle events, newest first.
+          items:
+            $ref: '#/components/schemas/SenderIdLifecycleEvent'
+    SenderIdApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, provisioning_reference]
+      properties:
+        reason:
+          $ref: '#/components/schemas/Reason'
+        provisioning_reference:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: M360's reference for provisioning this sender ID (R7); no control characters.
+        customer_reason:
+          $ref: '#/components/schemas/CustomerReason'
+    SenderIdRejectionRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, customer_reason]
+      properties:
+        reason:
+          $ref: '#/components/schemas/Reason'
+        customer_reason:
+          $ref: '#/components/schemas/CustomerReason'
+    SenderIdStatusChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [sender_id, reason]
+      properties:
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        reason:
+          $ref: '#/components/schemas/Reason'
+        customer_reason:
+          allOf:
+            - $ref: '#/components/schemas/CustomerReason'
+          description: Required to suspend or revoke; optional to reinstate.
+    SenderIdChange:
+      type: object
+      required: [sender_id]
+      properties:
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        request_id:
+          $ref: '#/components/schemas/Id'
+        status_before:
+          $ref: '#/components/schemas/SenderIdStatus'
+        status_after:
+          $ref: '#/components/schemas/SenderIdStatus'
+        approval_generation:
+          type: integer
+          minimum: 1
     AuditAction:
       type: string
       enum:
@@ -2394,6 +2950,12 @@ components:
         - security_events.list
         - security_events.reveal_source_ip
         - platform_audit.reveal_source_ip
+        - sender_id_requests.list
+        - sender_id.approve
+        - sender_id.reject
+        - sender_id.suspend
+        - sender_id.reinstate
+        - sender_id.revoke
         - admin.production_enabled
     AuditOutcome:
       type: string

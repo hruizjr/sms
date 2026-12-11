@@ -28,7 +28,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/hruizjr/sms/backend/internal/audit"
 	"github.com/hruizjr/sms/backend/internal/billing"
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
@@ -173,13 +172,13 @@ func (s *Service) tryAccept(ctx context.Context, tenantID tenancy.ID, req Accept
 			return err
 		}
 
-		seg, err := s.checkAcceptable(ctx, q, tid, req)
+		seg, generation, err := s.checkAcceptable(ctx, q, tid, req)
 		if err != nil {
 			return err
 		}
 		row, err := q.InsertMessage(ctx, sqlcgen.InsertMessageParams{
 			TenantID: tid, ClientReference: req.ClientReference, Destination: req.Destination,
-			SenderID: req.SenderID, Encoding: string(seg.Encoding), SegmentCount: int32(seg.Segments), //nolint:gosec // G115: at most 1,600 characters, so at most 1,600 segments.
+			SenderID: req.SenderID, SenderIDGeneration: generation, Encoding: string(seg.Encoding), SegmentCount: int32(seg.Segments), //nolint:gosec // G115: at most 1,600 characters, so at most 1,600 segments.
 		})
 		if err != nil {
 			return err
@@ -230,34 +229,43 @@ func (s *Service) tryAccept(ctx context.Context, tenantID tenancy.ID, req Accept
 	return res, err
 }
 
-// checkAcceptable applies the acceptance rules that depend on configuration and tenant data.
-func (s *Service) checkAcceptable(ctx context.Context, q *sqlcgen.Queries, tid pgtype.UUID, req AcceptRequest) (Segmentation, error) {
+// checkAcceptable applies the acceptance rules that depend on configuration and tenant data, and returns the
+// message's segmentation and the approval generation of its sender ID.
+func (s *Service) checkAcceptable(ctx context.Context, q *sqlcgen.Queries, tid pgtype.UUID, req AcceptRequest) (Segmentation, int32, error) {
 	if n := utf8.RuneCountInString(req.Body); n < 1 || n > MaxBodyCharacters || !utf8.ValidString(req.Body) {
-		return Segmentation{}, ErrInvalidBody
+		return Segmentation{}, 0, ErrInvalidBody
 	}
 	if !supportedDestination.MatchString(req.Destination) {
-		return Segmentation{}, ErrDestinationNotSupported
+		return Segmentation{}, 0, ErrDestinationNotSupported
 	}
 	seg := Segment(req.Body)
 	if s.caps.MaxSegments > 0 && seg.Segments > s.caps.MaxSegments {
-		return Segmentation{}, ErrMessageTooLong
+		return Segmentation{}, 0, ErrMessageTooLong
 	}
-	approved, err := q.IsSenderIDApproved(ctx, sqlcgen.IsSenderIDApprovedParams{TenantID: tid, SenderID: req.SenderID})
+	generation, err := acceptableSenderID(ctx, q, tid, req.SenderID)
 	if err != nil {
-		return Segmentation{}, err
-	}
-	if !approved {
-		return Segmentation{}, ErrSenderIDNotApproved
+		return Segmentation{}, 0, err
 	}
 	// The opt-out lists (G11-1): checked at acceptance, and again before every hand-off to the provider.
 	optedOut, err := q.IsOptedOut(ctx, sqlcgen.IsOptedOutParams{TenantID: tid, PhoneNumber: req.Destination})
 	if err != nil {
-		return Segmentation{}, err
+		return Segmentation{}, 0, err
 	}
 	if optedOut {
-		return Segmentation{}, ErrRecipientOptedOut
+		return Segmentation{}, 0, ErrRecipientOptedOut
 	}
-	return seg, nil
+	return seg, generation, nil
+}
+
+// acceptableSenderID returns the approval generation of senderID if the organization can send with it now (approved
+// and authorized, closure specification §1), or ErrSenderIDNotApproved, the same for every other case (missing,
+// pending, rejected, suspended, revoked or past its authorization; G8-62).
+func acceptableSenderID(ctx context.Context, q *sqlcgen.Queries, tid pgtype.UUID, senderID string) (int32, error) {
+	generation, err := q.AcceptableSenderIDGeneration(ctx, sqlcgen.AcceptableSenderIDGenerationParams{TenantID: tid, SenderID: senderID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrSenderIDNotApproved
+	}
+	return generation, err
 }
 
 func isDomainError(err error) bool {
@@ -317,33 +325,7 @@ func (s *Service) Get(ctx context.Context, tenantID tenancy.ID, id MessageID) (M
 	return m, err
 }
 
-// ApproveSenderID approves senderID for tenantID (local administration; there is no public
-// sender-ID management API). A new approval is recorded in the organization's security audit log
-// (sender_id.approve, system actor, details naming the sender ID and via, the administration tool) in
-// the same transaction: the approval exists only together with its event. Approving a sender ID that
-// is already approved changes nothing and records nothing. The actor is the system: the local
-// administration tool has no operator identity, so the event does not say which person approved.
-func (s *Service) ApproveSenderID(ctx context.Context, tenantID tenancy.ID, senderID, via string) error {
-	if n := utf8.RuneCountInString(senderID); n < 1 || n > 32 {
-		return fmt.Errorf("sender ID must be 1 to 32 characters")
-	}
-	err := s.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		n, err := sqlcgen.New(tx).ApproveSenderID(ctx, sqlcgen.ApproveSenderIDParams{TenantID: pgUUID(tenantID), SenderID: senderID})
-		if err != nil || n == 0 {
-			return err
-		}
-		return audit.Insert(ctx, tx, tenantID, audit.Event{
-			Action: audit.ActionSenderIDApprove, Outcome: audit.OutcomeSuccess, Actor: audit.System,
-			Details: audit.Details{SenderID: senderID, Via: via},
-		})
-	})
-	if err != nil {
-		return fmt.Errorf("approve sender ID: %w", err)
-	}
-	return nil
-}
-
-// ListSenderIDs returns the approved sender IDs of tenantID, in order.
+// ListSenderIDs returns the sender IDs tenantID can send with now (approved and authorized), in order.
 func (s *Service) ListSenderIDs(ctx context.Context, tenantID tenancy.ID) ([]string, error) {
 	var ids []string
 	err := s.db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {

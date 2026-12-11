@@ -4,7 +4,7 @@ info:
   version: 0.1.0-draft
   summary: Session-authenticated API used only by the platform's own client portal.
   description: |
-    **Status: draft contract (Phase 4 Groups 3, 4, 6, 7, 10, 11, 12 and 13), implemented against the simulator provider
+    **Status: draft contract (Phase 4 Groups 3, 4, 6, 7, 10, 11, 12 and 13, and Group 8's pull request 8.5a), implemented against the simulator provider
     only (no real network).** Owner decisions G3-1 to G3-6 (decision log §20, 2026-11-27), the Phase 4
     Group 4 scope (decision log §21), the Phase 4 Group 6 scope (decision log §23) and the Phase 4
     Group 7 scope (decision log §24) apply, and the later groups' scopes (decision log §28 to §31).
@@ -125,6 +125,10 @@ tags:
     description: Review, send and follow SMS blasts (one message to many recipients) and download their reports.
   - name: Opt-outs
     description: The organization's own opt-out list (numbers that must not receive messages).
+  - name: Sender IDs
+    description: |
+      The organization's sender IDs and its requests for new ones (Phase 4 Group 8, pull request 8.5a). Every
+      role reads them; only owners request and withdraw. A platform operator reviews each request.
   - name: Webhooks
     description: |
       The organization's status callback endpoints and their delivery logs (owners only, Phase 4 Group 12).
@@ -237,14 +241,17 @@ paths:
     get:
       tags: [Messages]
       operationId: listSenderIds
-      summary: List approved sender IDs
-      description: The organization's approved sender IDs, in order. Requires `messages:read`.
+      summary: List the sender IDs new messages can use
+      description: |
+        The organization's sender IDs that new messages can use now (approved and within their authorization), in
+        order: the compose and blast forms offer only these. Suspended and revoked sender IDs are listed by
+        `GET /portal/v1/sender-id-statuses`. Requires `messages:read`.
       x-required-permission: messages:read
       parameters:
         - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
-          description: The approved sender IDs.
+          description: The sender IDs new messages can use.
           headers:
             X-Request-ID:
               $ref: '#/components/headers/XRequestID'
@@ -256,6 +263,140 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /portal/v1/sender-id-statuses:
+    get:
+      tags: [Sender IDs]
+      operationId: listSenderIdStatuses
+      summary: List the organization's sender IDs and their status
+      description: |
+        Every sender ID of the organization, in order, with its status (`approved`, `suspended` or `revoked`),
+        whether new messages can use it now (`dispatchable`) and, when a platform operator gave one, the reason
+        for the customer of its latest status change. Only dispatchable sender IDs are offered when composing.
+        Requires `sender_ids:read` (every role).
+      x-required-permission: sender_ids:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The sender IDs.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdStatusList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /portal/v1/sender-id-requests:
+    get:
+      tags: [Sender IDs]
+      operationId: listSenderIdRequests
+      summary: List the organization's sender ID requests
+      description: |
+        The organization's requests, newest first, with cursor pagination: pending, approved, rejected (with the
+        operator's reason for the customer) or withdrawn. Requires `sender_ids:read` (every role).
+      x-required-permission: sender_ids:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of requests.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdRequestList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Sender IDs]
+      operationId: createSenderIdRequest
+      summary: Request a sender ID
+      description: |
+        Asks the platform to approve a sender ID for the organization: 1 to 11 characters without control
+        characters, a purpose of 10 to 500 characters and an optional reference of up to 64. No documents are
+        uploaded. A platform operator approves or rejects it; nothing can be sent with it until then. Refused with
+        `409` when the organization already holds the sender ID (`sender-id-already-held`), already has a pending
+        request for it (`sender-id-request-pending`) or has 10 pending requests (`sender-id-request-limit`).
+        Sender IDs are compared without surrounding spaces and without regard to case (`Brand` and `BRAND` are
+        the same sender ID). Recorded in the audit log. Requires `sender_ids:request` (owners only).
+      x-required-permission: sender_ids:request
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdRequestCreate'
+      responses:
+        '201':
+          description: The request is pending review.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/SenderIdRequestConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /portal/v1/sender-id-requests/{request_id}/withdrawals:
+    post:
+      tags: [Sender IDs]
+      operationId: withdrawSenderIdRequest
+      summary: Withdraw a pending sender ID request
+      description: |
+        Withdraws a pending request of the organization; it is no longer reviewed. A request that is no longer
+        pending is refused with `409` (`request-not-pending`). Recorded in the audit log. Requires
+        `sender_ids:request` (owners only).
+      x-required-permission: sender_ids:request
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/SenderIdRequestIdPath'
+      responses:
+        '204':
+          description: The request is withdrawn.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/SenderIdRequestConflict'
         '500':
           $ref: '#/components/responses/InternalError'
   /portal/v1/message-estimates:
@@ -1410,6 +1551,14 @@ components:
         type: string
         minLength: 1
         maxLength: 512
+    SenderIdRequestIdPath:
+      name: request_id
+      in: path
+      required: true
+      description: The sender ID request's `id`.
+      schema:
+        type: string
+        format: uuid
     WebhookEndpointIdPath:
       name: webhook_endpoint_id
       in: path
@@ -1775,6 +1924,25 @@ components:
             status: 409
             detail: The organization already has 5 callback endpoints. Delete one first.
             request_id: 9b2f4c1e7d3a5b70
+    SenderIdRequestConflict:
+      description: |
+        `sender-id-already-held`: the organization already holds this sender ID (approved or suspended).
+        `sender-id-request-pending`: a request for it is already pending. `sender-id-request-limit`: the
+        organization has 10 pending requests. `request-not-pending`: the request was already decided or
+        withdrawn.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.example.invalid/problems/sender-id-request-pending
+            title: Request already pending
+            status: 409
+            detail: A request for this sender ID is already pending.
+            request_id: 9b2f4c1e7d3a5b70
     WebhooksUnavailable:
       description: |
         Status callbacks are not configured on the platform (`webhooks-unavailable`): endpoints cannot be
@@ -1839,7 +2007,7 @@ components:
     Permission:
       type: string
       description: A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
-      enum: ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read', 'opt_outs:remove', 'webhooks:manage', 'billing:read']
+      enum: ['messages:read', 'messages:send', 'api_keys:manage', 'audit_log:read', 'usage:read', 'opt_outs:remove', 'webhooks:manage', 'billing:read', 'sender_ids:read', 'sender_ids:request']
     Session:
       type: object
       required: [user, organization, permissions, csrf_token, expires_at, idle_expires_at]
@@ -1885,6 +2053,104 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SenderId'
+    SenderIdStatusValue:
+      type: string
+      description: |
+        `approved`: new messages can use it while it is within its authorization. `suspended`: messages already
+        accepted wait until it is reinstated (or expire); new messages are refused. `revoked`: final; messages not
+        yet sent are rejected. Later pull requests may add values, so clients must accept unknown ones.
+      enum: [approved, suspended, revoked]
+    SenderIdStatus:
+      type: object
+      required: [sender_id, status, dispatchable, status_changed_at]
+      properties:
+        sender_id:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: The sender ID exactly as approved (sender IDs approved before the 11-character rule may be longer).
+        status:
+          $ref: '#/components/schemas/SenderIdStatusValue'
+        dispatchable:
+          type: boolean
+          description: Whether new messages can use it now.
+        status_changed_at:
+          type: string
+          format: date-time
+        customer_reason:
+          type: string
+          maxLength: 500
+          description: The platform operator's reason for the latest status change, when one was given. Render as text.
+    SenderIdStatusList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SenderIdStatus'
+    SenderIdRequestCreate:
+      type: object
+      additionalProperties: false
+      required: [sender_id, purpose]
+      properties:
+        sender_id:
+          type: string
+          minLength: 1
+          maxLength: 11
+          description: The sender ID to request, 1 to 11 characters, no control characters (`TODO(telco-confirm)`).
+        purpose:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: What the sender ID will be used for.
+        customer_reference:
+          type: string
+          maxLength: 64
+          description: An optional reference of the organization's own.
+    SenderIdRequest:
+      type: object
+      required: [id, sender_id, purpose, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+          minLength: 1
+          maxLength: 32
+        purpose:
+          type: string
+          maxLength: 500
+        customer_reference:
+          type: string
+          maxLength: 64
+        status:
+          type: string
+          description: Later pull requests may add values, so clients must accept unknown ones.
+          enum: [pending, approved, rejected, withdrawn]
+        customer_reason:
+          type: string
+          maxLength: 500
+          description: The platform operator's reason for the customer (always given for a rejection). Render as text.
+        created_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: string
+          format: date-time
+          description: When it was approved, rejected or withdrawn.
+    SenderIdRequestList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SenderIdRequest'
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; absent on the last page.
     MessageEstimateRequest:
       type: object
       additionalProperties: false
@@ -2186,7 +2452,15 @@ components:
         `tenant.suspend` and `tenant.reactivate` (the organization was created, activated, suspended or
         reactivated; no details, and the administrator's reason is not shown). A platform
         administrator can also change the request-rate policies and quotas (`rate_limit.*`,
-        `quota.update`, actor `platform_operator`).
+        `quota.update`, actor `platform_operator`). Sender IDs (Phase 4 Group 8, pull request 8.5a; every
+        event names its sender ID in `details.sender_id`): `sender_id.request` and
+        `sender_id.request_withdraw` (an owner requested a sender ID or withdrew a request; the target is the
+        request), and, performed by a platform administrator (actor `platform_operator`), `sender_id.approve`,
+        `sender_id.reject`, `sender_id.suspend`, `sender_id.reinstate` and `sender_id.revoke`, with the
+        administrator's reason for the customer in `details.customer_reason` when one was given (always for a
+        rejection, a suspension and a revocation); and `sender_id.finalize` (actor `system`: messages of a
+        revoked sender ID that were not yet sent were rejected; `details.finalized_messages` says how many). The
+        `smsctl` development tool's approvals are `sender_id.approve` with actor `system` and `details.via`.
       enum:
         - portal.sign_in
         - portal.sign_out
@@ -2215,6 +2489,13 @@ components:
         - tenant.activate
         - tenant.suspend
         - tenant.reactivate
+        - sender_id.request
+        - sender_id.request_withdraw
+        - sender_id.reject
+        - sender_id.suspend
+        - sender_id.reinstate
+        - sender_id.revoke
+        - sender_id.finalize
     AuditOutcome:
       type: string
       description: |
@@ -2234,8 +2515,8 @@ components:
             Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in),
             `system` (the platform, or its local administration tool) or `platform_operator` (a platform
             administrator; never identified, so `id` and `email` are `null`). Target: `portal_user`,
-            `portal_session`, `api_key` or `webhook_endpoint`.
-          enum: [portal_user, anonymous, system, platform_operator, portal_session, api_key, webhook_endpoint]
+            `portal_session`, `api_key`, `webhook_endpoint` or `sender_id_request`.
+          enum: [portal_user, anonymous, system, platform_operator, portal_session, api_key, webhook_endpoint, sender_id_request]
         id:
           description: The resource identifier (an API key's `id`; a UUID otherwise), or `null`.
           oneOf:
@@ -2285,7 +2566,17 @@ components:
           type: string
           minLength: 1
           maxLength: 32
-          description: The sender ID that was approved (`sender_id.approve` only).
+          description: The sender ID of a `sender_id.*` event.
+        customer_reason:
+          type: string
+          maxLength: 500
+          description: |
+            A platform administrator's reason for the customer (`sender_id.*` decisions). The administrator and
+            their internal reason are never shown. Render as text.
+        finalized_messages:
+          type: integer
+          minimum: 1
+          description: How many messages not yet sent were rejected (`sender_id.finalize` only).
         dedup_interval_seconds:
           type: integer
           minimum: 1

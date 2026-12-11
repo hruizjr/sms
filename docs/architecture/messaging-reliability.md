@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Draft — pending owner review (supports ADR-0020, ADR-0021); ADR-0021 accepted with limited scope 2026-11-25 (customer-visible statuses only); D-095 interim rule added 2026-11-26 (§4); sender ID authorization at submission added 2026-11-29 (§4.1, owner decisions G8-64 and G8-72 to G8-73; approved, not implemented); §3.1 `REJECTED`: validation removed as a cause, `provider_rejected` documented as the implemented path, suppression not implemented (2026-11-29, G8-80, G8-81); SMS blast expansion added to §2.4 (2026-12-09, Group 10) | Project owner | 2026-12-09 |
+| Draft — pending owner review (supports ADR-0020, ADR-0021); ADR-0021 accepted with limited scope 2026-11-25 (customer-visible statuses only); D-095 interim rule added 2026-11-26 (§4); sender ID authorization at submission added 2026-11-29 (§4.1, owner decisions G8-64 and G8-72 to G8-73), implemented in Phase 4 Group 8 pull request 8.5a with the held marker of closure amendment R6 (2026-12-11, §4.1, §6.2 PS-8 to PS-14); §3.1 `REJECTED`: validation removed as a cause, `provider_rejected` documented as the implemented path, suppression not implemented (2026-11-29, G8-80, G8-81); SMS blast expansion added to §2.4 (2026-12-09, Group 10) | Project owner | 2026-12-11 |
 
 **This document is authoritative** for internal event-delivery guarantees, the transactional outbox,
 message lifecycle milestones, provider submission outcomes, and delivery receipt (DLR) handling, as
@@ -147,7 +147,7 @@ Each milestone proves something different. **None of the earlier milestones prov
 | `SUBMITTING` | Transitional | M3 in progress; an attempt record exists |
 | `SUBMIT_UNCERTAIN` | **Uncertain** | Submission outcome unknown (timeout, crash after sending, ambiguous response) — see §4 |
 | `SUBMITTED` | Transitional | M4: provider accepted |
-| `REJECTED` | Final | Explicitly refused by the provider before acceptance, or refused by the platform after acceptance. **Implemented today:** provider refusal (`provider_rejected`, set by the dispatcher) and opt-out at hand-off (`recipient_opted_out`, §4.2). Approved, not implemented: `policy_violation` for a revoked sender ID (§4.1, G8-72). A request that fails validation, or a single message to a number already on an opt-out list, is refused by the API (`400`, `422`) is refused by the API (`400`, `422`) before any message exists, so it never reaches this state |
+| `REJECTED` | Final | Explicitly refused by the provider before acceptance, or refused by the platform after acceptance. **Implemented today:** provider refusal (`provider_rejected`, set by the dispatcher) and opt-out at hand-off (`recipient_opted_out`, §4.2). Sender ID policy (Phase 4 Group 8, pull request 8.5a): `policy_violation` when the approval a queued message was accepted under has ended (§4.1, G8-72). A request that fails validation, or a single message to a number already on an opt-out list, is refused by the API (`400`, `422`) is refused by the API (`400`, `422`) before any message exists, so it never reaches this state |
 | `FAILED` | Final | Permanent failure or retries exhausted **before** provider acceptance |
 | `DELIVERED` | Final (provider-reported) | Receipt reports delivery |
 | `UNDELIVERED` | Final (provider-reported) | Receipt reports a final non-delivery state (including provider-reported expiry) |
@@ -194,11 +194,12 @@ Requirements:
 **No document, code comment, API description, or customer communication may claim exactly-once SMS
 delivery** unless a provider-specific, documented guarantee exists and an ADR records it.
 
-### 4.1 Sender ID authorization at submission (Phase 4 Group 8; approved, not implemented)
+### 4.1 Sender ID authorization at submission (Phase 4 Group 8; implemented in pull request 8.5a)
 
 These are owner decision G8-64 and the specifications G8-72 and G8-73 (decision log §25.6, §25.7, revised after review
-against the dispatcher code). They take effect when Phase 4 Group 8 is implemented. Until then the dispatcher does not
-check sender IDs.
+against the dispatcher code), with the closure specification's amendments R1 to R6 (G8-83). They are implemented in
+pull request 8.5a (`internal/messaging/dispatcher.go`, `dispatcher_senderid.go`) and verified against the simulator
+only (§6.2, PS-8 to PS-14).
 
 1. **Authorization is per attempt.** The transaction that locks a `QUEUED` message, records a submission attempt and
    moves it `QUEUED → SUBMITTING` also reads the sender ID's status with a row lock that conflicts with status
@@ -208,15 +209,21 @@ check sender IDs.
      transaction do not re-check, and the outcome is recorded as usual.
    - A retry after a retryable not-sent outcome (`SUBMITTING → QUEUED`) is a **new** attempt and passes the boundary
      again.
-2. **Revoked sender ID** (a missing sender ID row counts as revoked). The message moves `QUEUED → REJECTED` with
-   reason `policy_violation`, its job is completed, and the change is written to status history. This is the one new
-   transition. It matches §3.1 ("rejected by us … policy") and the public API contract.
-3. **Suspended sender ID.**
-   - The message stays `QUEUED`, and its job is rescheduled without an attempt (attempts are counted from attempt
-     records).
-   - After reinstatement, dispatch continues.
-   - Beyond the maximum message age it moves `QUEUED → FAILED` with `expired_before_submission`, as today.
-   - Revocation is checked before age.
+2. **Revoked sender ID** (a missing sender ID row counts as revoked). Each approval starts a new **approval
+   generation**, and a message records the generation it was accepted under; the message is treated as revoked when
+   its generation is no longer the current one, even if the sender ID was approved again since. The message moves
+   `QUEUED → REJECTED` with reason `policy_violation`, its job is completed, its reserved credit is released, and the
+   change is written to status history (and sent as a status callback). This is the one new transition. It matches
+   §3.1 ("rejected by us … policy") and the public API contract.
+3. **Suspended sender ID** (or one past its authorization).
+   - The message stays `QUEUED`, and its job is marked **held** (closure amendment R6) instead of being rescheduled:
+     no attempt is recorded, no status changes, no status callback is sent and the reserved credit stays reserved
+     (R3, R4). Held jobs are not claimed, and the throughput tokens of a claimed message that is held go back to
+     the shared bucket (R6).
+   - After reinstatement, the dispatcher releases the held jobs in bounded batches and dispatch continues.
+   - Beyond the maximum message age the job is released and the message moves `QUEUED → FAILED` with
+     `expired_before_submission`, as today.
+   - Revocation is checked before age; age before the opt-out lists (R2).
 4. **Already handed over** (`SUBMITTING` and later): unaffected. Uncertain submissions keep the D-095 interim rule and
    are never resubmitted.
 5. **Acceptance.** Acceptance refuses a sender ID that is not `approved` without revealing its state, and keeps an
@@ -224,9 +231,11 @@ check sender IDs.
 6. **Lock order.** The dispatcher locks the message, then the sender ID. A status change locks only the sender ID (and
    platform registry and audit rows), never messages.
 7. **Finalization after a revocation.** Queued messages are finalized promptly by bounded batches in **separate
-   transactions after** the change commits. They skip messages a dispatcher holds (`FOR UPDATE SKIP LOCKED`).
-   Correctness rests on the boundary, not on the batches. Status history is written only when the conditional state
-   change succeeds, so a message is never finalized twice.
+   transactions after** the change commits (each dispatcher cycle, per organization). They skip messages a dispatcher
+   holds (`FOR UPDATE SKIP LOCKED`). Correctness rests on the boundary, not on the batches. Status history is written
+   only when the conditional state change succeeds, so a message is never finalized twice. Each batch is recorded in
+   the organization's audit log as `sender_id.finalize` with the number of messages; the generation is marked
+   finalized once no queued message of it is left.
 
 ### 4.2 Opt-out lists at acceptance and hand-off (Phase 4 Group 11, implemented)
 
@@ -349,7 +358,7 @@ These scenarios are required test cases for the relevant components. See also
 | PS-5 | Dispatcher crashes after sending, before recording the acknowledgment | On restart: `SUBMIT_UNCERTAIN`; no automatic resubmission |
 | PS-6 | Dispatch event redelivered while an attempt is in progress | No second submission |
 | PS-7 | Message exceeds maximum age before submission | Not submitted; final state and billing per rules |
-| PS-8 | Sender ID revoked before a queued message's attempt starts (Group 8, §4.1) | `REJECTED` / `policy_violation`; no attempt; no provider call |
+| PS-8 | Sender ID revoked before a queued message's attempt starts (Group 8, §4.1; PS-8 to PS-14 implemented in pull request 8.5a, `senderid_boundary_integration_test.go`) | `REJECTED` / `policy_violation`; no attempt; no provider call |
 | PS-9 | Sender ID revoked while an attempt-start transaction holds its lock, in both orders (deterministic interleaving) | Either rejected before any attempt, or the attempt that committed first is submitted; never a submission that started after the revocation committed |
 | PS-10 | Sender ID suspended, then reinstated within the maximum age | Held in `QUEUED` without counting attempts; dispatched after reinstatement |
 | PS-11 | Sender ID suspended beyond the maximum message age | `FAILED` / `expired_before_submission`; not submitted |

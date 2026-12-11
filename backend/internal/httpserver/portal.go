@@ -104,6 +104,9 @@ type PortalDeps struct {
 	Webhooks WebhookService
 	// Billing reads the organization's prepaid credit: the Billing page and the cost estimates (Phase 4 Group 13).
 	Billing PortalBillingService
+	// SenderIDs lists the organization's sender IDs and requests and records owners' requests (Phase 4 Group 8,
+	// pull request 8.5a). Without it, the sender ID request routes answer 404.
+	SenderIDs PortalSenderIDService
 	// Metrics counts limit refusals (optional).
 	Metrics LimitMetrics
 	// Now is the clock of the deduplication intervals of refusals recorded by the HTTP layer; nil
@@ -133,7 +136,7 @@ func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 	}
 	api := &portalAPI{
 		auth: deps.Auth, svc: deps.Messages, keys: deps.APIKeys, audit: deps.Audit, limiter: deps.SignInLimiter,
-		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, optOuts: deps.OptOuts, webhooks: deps.Webhooks, billing: deps.Billing, metrics: deps.Metrics, now: now, logger: logger,
+		rates: deps.RateLimiter, usage: deps.Usage, blasts: deps.Blasts, optOuts: deps.OptOuts, webhooks: deps.Webhooks, billing: deps.Billing, senderIDs: deps.SenderIDs, metrics: deps.Metrics, now: now, logger: logger,
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(api.requireSession)
@@ -145,20 +148,21 @@ func mountPortalAPI(r chi.Router, deps PortalDeps, logger *slog.Logger) {
 }
 
 type portalAPI struct {
-	auth     PortalAuthenticator
-	svc      PortalMessageService
-	keys     PortalAPIKeyService
-	audit    PortalAuditService
-	limiter  SignInLimiter
-	rates    RequestRateLimiter
-	usage    PortalUsageService
-	blasts   PortalBlastService
-	optOuts  OptOutService
-	webhooks WebhookService
-	billing  PortalBillingService
-	metrics  LimitMetrics
-	now      func() time.Time
-	logger   *slog.Logger
+	auth      PortalAuthenticator
+	svc       PortalMessageService
+	keys      PortalAPIKeyService
+	audit     PortalAuditService
+	limiter   SignInLimiter
+	rates     RequestRateLimiter
+	usage     PortalUsageService
+	blasts    PortalBlastService
+	optOuts   OptOutService
+	webhooks  WebhookService
+	billing   PortalBillingService
+	senderIDs PortalSenderIDService
+	metrics   LimitMetrics
+	now       func() time.Time
+	logger    *slog.Logger
 }
 
 var _ portalapi.ServerInterface = (*portalAPI)(nil)

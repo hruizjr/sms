@@ -29,7 +29,7 @@ func numbers(from, n int) []string {
 func (e *env) blastRequest(tenantID tenancy.ID, key string, recipients []string) BlastRequest {
 	e.t.Helper()
 	ref := "campaign-1"
-	return BlastRequest{SenderID: senderID, Body: "Store sale this weekend.", ClientReference: &ref, Recipients: recipients,
+	return BlastRequest{SenderID: e.senderOf(tenantID), Body: "Store sale this weekend.", ClientReference: &ref, Recipients: recipients,
 		IdempotencyKey: key, Origin: usage.Origin{Channel: usage.ChannelAPI, APIKeyID: e.keys[tenantID], RequestID: "req-blast-1"}}
 }
 

@@ -19,6 +19,11 @@
 --                 It is created able to log in; once the bootstrap is done the database
 --                 administrator disables it (ALTER ROLE sms_admin_bootstrap NOLOGIN), and running
 --                 this script again never re-enables it.
+--   sms_admin_review
+--                 the cross-tenant reviewer role of cmd/admin (Phase 4 Group 8, G8-59, RLS-3): its own
+--                 credentials and a small pool, used only by the sender ID review queue and the conflict
+--                 indicator. The same attributes and limits; migrations grant it only column-limited
+--                 SELECT privileges and read-only FOR SELECT policies (G8-74).
 --
 -- No role is a member of any role, and no role is a member of them, so none can inherit or SET
 -- ROLE to another's privileges.
@@ -39,7 +44,7 @@
 --   - it is not run by a superuser;
 --   - any of the roles is a member of another role, or has members;
 --   - any of the roles owns the current database or any schema in it;
---   - sms_app, sms_admin or sms_admin_bootstrap owns any object in the database;
+--   - sms_app, sms_admin, sms_admin_bootstrap or sms_admin_review owns any object in the database;
 --   - an object in schema public is owned by a role other than sms_migrator, except goose's own
 --     version table goose_db_version, which is transferred to sms_migrator (local volumes created
 --     before role separation ran migrations as the bootstrap superuser).
@@ -57,7 +62,8 @@ BEGIN
     --    concurrent runs (parallel integration tests) do not update the same catalog row. LOGIN is
     --    enforced for every role except sms_admin_bootstrap, which the database administrator may
     --    have disabled after the bootstrap (G8-48).
-    FOREACH role_name IN ARRAY ARRAY['sms_migrator', 'sms_app', 'sms_admin', 'sms_admin_bootstrap'] LOOP
+    FOREACH role_name IN ARRAY ARRAY['sms_migrator', 'sms_app', 'sms_admin', 'sms_admin_bootstrap',
+                                     'sms_admin_review'] LOOP
         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_name) THEN
             BEGIN
                 EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT '
@@ -87,14 +93,14 @@ BEGIN
     -- 2. No application role may own the database or a schema in it.
     IF (SELECT datdba FROM pg_database WHERE datname = current_database())
            IN (to_regrole('sms_migrator'), to_regrole('sms_app'), to_regrole('sms_admin'),
-               to_regrole('sms_admin_bootstrap')) THEN
+               to_regrole('sms_admin_bootstrap'), to_regrole('sms_admin_review')) THEN
         RAISE EXCEPTION 'database % is owned by an application role; it must be owned by the '
                         'bootstrap role', current_database();
     END IF;
     SELECT string_agg(nspname, ', ' ORDER BY nspname) INTO object_list
     FROM pg_namespace
     WHERE nspowner IN (to_regrole('sms_migrator'), to_regrole('sms_app'), to_regrole('sms_admin'),
-                       to_regrole('sms_admin_bootstrap'));
+                       to_regrole('sms_admin_bootstrap'), to_regrole('sms_admin_review'));
     IF object_list IS NOT NULL THEN
         RAISE EXCEPTION 'schemas owned by an application role: %', object_list;
     END IF;
@@ -102,14 +108,16 @@ BEGIN
     -- 3. Database privileges: CONNECT for the application roles; nothing for PUBLIC (no CONNECT, no
     --    TEMPORARY, no CREATE). The superuser is not affected.
     EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC, sms_migrator, sms_app, sms_admin, '
-                   'sms_admin_bootstrap', current_database());
-    EXECUTE format('GRANT CONNECT ON DATABASE %I TO sms_migrator, sms_app, sms_admin, sms_admin_bootstrap',
+                   'sms_admin_bootstrap, sms_admin_review', current_database());
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO sms_migrator, sms_app, sms_admin, sms_admin_bootstrap, '
+                   'sms_admin_review',
                    current_database());
 
     -- 4. Schema public: only sms_migrator may create objects; the other roles may only use them.
-    REVOKE ALL ON SCHEMA public FROM PUBLIC, sms_migrator, sms_app, sms_admin, sms_admin_bootstrap;
+    REVOKE ALL ON SCHEMA public FROM PUBLIC, sms_migrator, sms_app, sms_admin, sms_admin_bootstrap,
+                                     sms_admin_review;
     GRANT USAGE, CREATE ON SCHEMA public TO sms_migrator;
-    GRANT USAGE ON SCHEMA public TO sms_app, sms_admin, sms_admin_bootstrap;
+    GRANT USAGE ON SCHEMA public TO sms_app, sms_admin, sms_admin_bootstrap, sms_admin_review;
 
     -- 5. Functions that sms_migrator creates later are not executable by PUBLIC by default;
     --    migrations grant EXECUTE explicitly where needed.
@@ -136,13 +144,15 @@ BEGIN
                         '(ALTER ... OWNER TO sms_migrator) or remove them, then provision again', object_list;
     END IF;
 
-    -- 8. sms_app, sms_admin and sms_admin_bootstrap must own nothing in this database.
+    -- 8. sms_app, sms_admin, sms_admin_bootstrap and sms_admin_review must own nothing in this database.
     SELECT string_agg(format('%s (owner %s)', c.relname, pg_get_userbyid(c.relowner)), ', ' ORDER BY c.relname)
     INTO object_list
     FROM pg_class c
-    WHERE c.relowner IN (to_regrole('sms_app'), to_regrole('sms_admin'), to_regrole('sms_admin_bootstrap'));
+    WHERE c.relowner IN (to_regrole('sms_app'), to_regrole('sms_admin'), to_regrole('sms_admin_bootstrap'),
+                         to_regrole('sms_admin_review'));
     IF object_list IS NOT NULL THEN
-        RAISE EXCEPTION 'runtime roles own objects (%); sms_app, sms_admin and sms_admin_bootstrap must own nothing',
+        RAISE EXCEPTION 'runtime roles own objects (%); sms_app, sms_admin, sms_admin_bootstrap and '
+                        'sms_admin_review must own nothing',
                         object_list;
     END IF;
 END

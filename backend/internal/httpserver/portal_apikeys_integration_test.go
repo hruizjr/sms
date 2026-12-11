@@ -21,6 +21,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
 )
@@ -54,6 +55,7 @@ func TestIntegrationPortalAPIKeys(t *testing.T) {
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())
+	platform := senderidtest.AdminDB(t, ctx, roles)
 	newTenant := func(name, sender string) tenancy.ID {
 		tn, err := tenants.Create(ctx, name)
 		if err != nil {
@@ -62,9 +64,7 @@ func TestIntegrationPortalAPIKeys(t *testing.T) {
 		if _, err := tenants.Activate(ctx, tn.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := msgs.ApproveSenderID(ctx, tn.ID, sender, "test"); err != nil {
-			t.Fatal(err)
-		}
+		senderidtest.ApproveWith(t, ctx, platform, tn.ID, sender)
 		billingtest.Fund(ctx, t, db, tn.ID)
 		return tn.ID
 	}

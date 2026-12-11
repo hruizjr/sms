@@ -37,7 +37,7 @@ func TestEveryCommandRefusesProduction(t *testing.T) {
 	prod := envOf(map[string]string{
 		config.EnvAppEnv: "production", config.EnvTrustedProxies: "none", config.EnvDBPassword: "synthetic",
 		config.EnvAdminOrigin: "https://admin.example.com", config.EnvAdminMFAEncryptionKey: strings.Repeat("ab", 32),
-		config.EnvAdminMFAEncryptionVersion: "1",
+		config.EnvAdminMFAEncryptionVersion: "1", config.EnvAdminReviewDBPassword: "synthetic",
 	})
 	for _, args := range [][]string{{"serve"}, {"mfa-rekey"},
 		{"bootstrap", "--email", "first@example.invalid", "--operator", "op", "--reference", "CHG-1"}} {

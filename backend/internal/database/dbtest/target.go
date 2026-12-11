@@ -31,6 +31,7 @@ const (
 	EnvAppPassword            = "DB_APP_PASSWORD"
 	EnvAdminPassword          = "DB_ADMIN_PASSWORD"
 	EnvAdminBootstrapPassword = "DB_ADMIN_BOOTSTRAP_PASSWORD"
+	EnvAdminReviewPassword    = "DB_ADMIN_REVIEW_PASSWORD"
 )
 
 // ErrUnsafeTarget is returned when the environment is not an explicit, local test setup.

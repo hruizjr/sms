@@ -98,6 +98,10 @@ test('every operation except the session declares the permission it requires', (
         ? 'webhooks:manage'
         : o.path === '/portal/v1/opt-outs/{opt_out_id}' && o.method === 'delete'
         ? 'opt_outs:remove'
+        : o.path.startsWith('/portal/v1/sender-id-') && o.method === 'get'
+        ? 'sender_ids:read'
+        : o.path.startsWith('/portal/v1/sender-id-')
+        ? 'sender_ids:request'
         : o.method === 'get'
         ? 'messages:read'
         : 'messages:send';
@@ -319,4 +323,30 @@ test('platform administrators appear as an unidentified platform_operator; organ
   assert.ok(spec.components.schemas.AuditParty.properties.type.enum.includes('platform_operator'));
   const actions = spec.components.schemas.AuditAction.enum;
   for (const action of ['create', 'activate', 'suspend', 'reactivate']) assert.ok(actions.includes(`tenant.${action}`), action);
+});
+
+test('sender ID requests (Phase 4 Group 8, pull request 8.5a, G8-65)', () => {
+  const perms = spec.components.schemas.Permission.enum;
+  assert.ok(perms.includes('sender_ids:read') && perms.includes('sender_ids:request'));
+  // The audit log shows every sender ID action, the request target and the customer-facing reason only.
+  const actions = spec.components.schemas.AuditAction.enum;
+  for (const a of ['sender_id.request', 'sender_id.request_withdraw', 'sender_id.approve', 'sender_id.reject',
+    'sender_id.suspend', 'sender_id.reinstate', 'sender_id.revoke', 'sender_id.finalize']) {
+    assert.ok(actions.includes(a), a);
+  }
+  assert.ok(spec.components.schemas.AuditParty.properties.type.enum.includes('sender_id_request'));
+  const details = spec.components.schemas.AuditDetails.properties;
+  assert.ok(details.customer_reason && details.finalized_messages);
+  assert.equal(details.provisioning_reference, undefined, 'the provisioning reference is internal');
+  // New requests follow M360's 11-character limit; listed sender IDs may be older and longer.
+  const create = spec.components.schemas.SenderIdRequestCreate;
+  assert.equal(create.properties.sender_id.maxLength, 11);
+  assert.equal(create.additionalProperties, false);
+  assert.deepEqual([...create.required].sort(), ['purpose', 'sender_id']);
+  assert.equal(spec.components.schemas.SenderIdStatus.properties.sender_id.maxLength, 32);
+  for (const [path, method] of [['/portal/v1/sender-id-requests', 'post'], ['/portal/v1/sender-id-requests/{request_id}/withdrawals', 'post']]) {
+    const op = spec.paths[path][method];
+    assert.ok(op.responses['409'], `${method} ${path} documents its conflicts`);
+    assert.ok(headerParams(op).some((p) => p.name === 'X-CSRF-Token'), `${method} ${path} needs the CSRF token`);
+  }
 });

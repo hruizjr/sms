@@ -9,10 +9,10 @@
 //   - row-level security forced (so the table owner is subject to it as well);
 //   - the approved tenant-isolation policy (owner decision RLS-2): PERMISSIVE, FOR ALL commands, TO
 //     PUBLIC, with exactly the approved expression (below) in both USING and WITH CHECK;
-//   - no other policy. The guard fails closed: any other policy is reported, whether it could widen
-//     access (an extra permissive policy, or the tenant expression weakened with OR) or only
-//     narrows it (a restrictive policy). PostgreSQL combines permissive policies with OR, so a
-//     single extra permissive policy can expose every tenant's rows.
+//   - no other policy, except an exact entry of ReviewerPolicies. The guard fails closed: any other
+//     policy is reported, whether it could widen access (an extra permissive policy, or the tenant
+//     expression weakened with OR) or only narrows it (a restrictive policy). PostgreSQL combines
+//     permissive policies with OR, so a single extra permissive policy can expose every tenant's rows.
 //
 // The approved expression is
 //
@@ -48,6 +48,27 @@ var Exceptions = map[string]string{
 	"public.portal_login_directory": "platform-owned login directory (owner decision G3-1, decision log §20)",
 }
 
+// ReviewerPolicy is an owner-approved read-only policy of a cross-tenant reviewer role (RLS-3): the one
+// kind of additional policy the guard accepts (G8-60, G8-74). A policy matches only if it is on Table,
+// named Name, PERMISSIVE, FOR SELECT, for exactly the role Role, with exactly the USING expression Using
+// as PostgreSQL prints it (pg_get_expr) and no WITH CHECK expression. The table must still have the
+// approved tenant-isolation policy.
+type ReviewerPolicy struct {
+	Table, Name, Role, Using string
+	// Decision cites the owner approval (decision log); a new entry needs its own approval (G8-74).
+	Decision string
+}
+
+// ReviewerPolicies is the allowlist of reviewer policies (owner decisions G8-59, G8-60 and G8-74, decision
+// log §25.6 and §25.7): the sender ID review queue of sms_admin_review sees pending requests and the
+// sender ID projection of every organization, read only.
+var ReviewerPolicies = []ReviewerPolicy{
+	{Table: "public.sender_id_requests", Name: "sender_id_review", Role: "sms_admin_review",
+		Using: "(status = 'pending'::text)", Decision: "G8-74 (decision log §25.7)"},
+	{Table: "public.sender_ids", Name: "sender_id_review", Role: "sms_admin_review",
+		Using: "true", Decision: "G8-74 (decision log §25.7)"},
+}
+
 // Violation is one unprotected tenant-owned table.
 type Violation struct {
 	Table    string   // schema-qualified name
@@ -79,6 +100,7 @@ SELECT format('%I.%I', n.nspname, c.relname),
        p.polcmd::text,
        p.polpermissive,
        p.polroles = '{0}'::oid[],
+       ARRAY(SELECT r.rolname::text FROM pg_roles r WHERE r.oid = ANY (p.polroles) ORDER BY 1),
        pg_get_expr(p.polqual, p.polrelid),
        pg_get_expr(p.polwithcheck, p.polrelid)
 FROM pg_class c
@@ -101,6 +123,7 @@ type policyRow struct {
 	Command    *string // pg_policy.polcmd: r, a, w, d or *
 	Permissive *bool
 	ToPublic   *bool
+	Roles      []string
 	Using      *string
 	WithCheck  *string
 }
@@ -147,6 +170,9 @@ func tableProblems(rows []policyRow) []string {
 	}
 	approved := false
 	for _, p := range rows {
+		if isReviewerPolicy(p) {
+			continue
+		}
 		reasons := policyDeviations(p)
 		if len(reasons) == 0 {
 			approved = true
@@ -159,6 +185,20 @@ func tableProblems(rows []policyRow) []string {
 		problems = append(problems, "has no approved tenant-isolation policy")
 	}
 	return problems
+}
+
+// isReviewerPolicy reports whether p is exactly an entry of ReviewerPolicies.
+func isReviewerPolicy(p policyRow) bool {
+	if p.Name == nil || p.Command == nil || p.Permissive == nil || p.ToPublic == nil || p.Using == nil {
+		return false
+	}
+	for _, e := range ReviewerPolicies {
+		if p.Table == e.Table && *p.Name == e.Name && *p.Permissive && *p.Command == "r" && !*p.ToPublic &&
+			len(p.Roles) == 1 && p.Roles[0] == e.Role && *p.Using == e.Using && p.WithCheck == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // policyDeviations lists how p differs from the approved tenant-isolation policy; none means p is

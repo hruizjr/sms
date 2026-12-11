@@ -99,6 +99,7 @@ services:
       # Optional (Phase 4 Group 8): the platform administration roles. Without them, cmd/admin cannot sign in.
       SMS_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD:-}
       SMS_ADMIN_BOOTSTRAP_PASSWORD: ${DB_ADMIN_BOOTSTRAP_PASSWORD:-}
+      SMS_ADMIN_REVIEW_PASSWORD: ${DB_ADMIN_REVIEW_PASSWORD:-}
     ports:
       # Loopback only. Never change this to 0.0.0.0 or remove the 127.0.0.1 prefix.
       - "127.0.0.1:${DB_PORT:-5432}:5432"
@@ -218,6 +219,8 @@ services:
       <<: *backend-database
       DB_USER: sms_admin
       DB_PASSWORD: ${DB_ADMIN_PASSWORD:-}
+      # The cross-tenant reviewer role's own credentials and pool (sender ID review queue, G8-59).
+      ADMIN_REVIEW_DB_PASSWORD: ${DB_ADMIN_REVIEW_PASSWORD:-}
       ADMIN_HTTP_ADDR: ":8081"
       ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://127.0.0.1:5174}
       ADMIN_MFA_ENCRYPTION_KEY: ${ADMIN_MFA_ENCRYPTION_KEY:-}
@@ -268,6 +271,9 @@ services:
       <<: *backend-database
       DB_USER: sms_app
       DB_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set; add it to infra/local/.env}
+      # The sender ID fixtures (sender-id approve, bootstrap) write the platform sender ID registry, which
+      # sms_app cannot, so they connect as sms_admin (G8-67).
+      DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy

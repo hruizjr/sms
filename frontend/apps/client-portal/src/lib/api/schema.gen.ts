@@ -387,6 +387,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/portal/v1/sender-id-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization's sender ID requests
+         * @description The organization's requests, newest first, with cursor pagination: pending, approved, rejected (with the
+         *     operator's reason for the customer) or withdrawn. Requires `sender_ids:read` (every role).
+         */
+        get: operations["listSenderIdRequests"];
+        put?: never;
+        /**
+         * Request a sender ID
+         * @description Asks the platform to approve a sender ID for the organization: 1 to 11 characters without control
+         *     characters, a purpose of 10 to 500 characters and an optional reference of up to 64. No documents are
+         *     uploaded. A platform operator approves or rejects it; nothing can be sent with it until then. Refused with
+         *     `409` when the organization already holds the sender ID (`sender-id-already-held`), already has a pending
+         *     request for it (`sender-id-request-pending`) or has 10 pending requests (`sender-id-request-limit`).
+         *     Sender IDs are compared without surrounding spaces and without regard to case (`Brand` and `BRAND` are
+         *     the same sender ID). Recorded in the audit log. Requires `sender_ids:request` (owners only).
+         */
+        post: operations["createSenderIdRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/sender-id-requests/{request_id}/withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw a pending sender ID request
+         * @description Withdraws a pending request of the organization; it is no longer reviewed. A request that is no longer
+         *     pending is refused with `409` (`request-not-pending`). Recorded in the audit log. Requires
+         *     `sender_ids:request` (owners only).
+         */
+        post: operations["withdrawSenderIdRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/v1/sender-id-statuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization's sender IDs and their status
+         * @description Every sender ID of the organization, in order, with its status (`approved`, `suspended` or `revoked`),
+         *     whether new messages can use it now (`dispatchable`) and, when a platform operator gave one, the reason
+         *     for the customer of its latest status change. Only dispatchable sender IDs are offered when composing.
+         *     Requires `sender_ids:read` (every role).
+         */
+        get: operations["listSenderIdStatuses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/portal/v1/sender-ids": {
         parameters: {
             query?: never;
@@ -395,8 +471,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List approved sender IDs
-         * @description The organization's approved sender IDs, in order. Requires `messages:read`.
+         * List the sender IDs new messages can use
+         * @description The organization's sender IDs that new messages can use now (approved and within their authorization), in
+         *     order: the compose and blast forms offer only these. Suspended and revoked sender IDs are listed by
+         *     `GET /portal/v1/sender-id-statuses`. Requires `messages:read`.
          */
         get: operations["listSenderIds"];
         put?: never;
@@ -680,10 +758,18 @@ export interface components {
          *     `tenant.suspend` and `tenant.reactivate` (the organization was created, activated, suspended or
          *     reactivated; no details, and the administrator's reason is not shown). A platform
          *     administrator can also change the request-rate policies and quotas (`rate_limit.*`,
-         *     `quota.update`, actor `platform_operator`).
+         *     `quota.update`, actor `platform_operator`). Sender IDs (Phase 4 Group 8, pull request 8.5a; every
+         *     event names its sender ID in `details.sender_id`): `sender_id.request` and
+         *     `sender_id.request_withdraw` (an owner requested a sender ID or withdrew a request; the target is the
+         *     request), and, performed by a platform administrator (actor `platform_operator`), `sender_id.approve`,
+         *     `sender_id.reject`, `sender_id.suspend`, `sender_id.reinstate` and `sender_id.revoke`, with the
+         *     administrator's reason for the customer in `details.customer_reason` when one was given (always for a
+         *     rejection, a suspension and a revocation); and `sender_id.finalize` (actor `system`: messages of a
+         *     revoked sender ID that were not yet sent were rejected; `details.finalized_messages` says how many). The
+         *     `smsctl` development tool's approvals are `sender_id.approve` with actor `system` and `details.via`.
          * @enum {string}
          */
-        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove" | "webhook_endpoint.create" | "webhook_endpoint.update" | "webhook_endpoint.delete" | "webhook_endpoint.rotate_secret" | "billing.rate_set" | "billing.top_up" | "billing.adjust" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate";
+        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove" | "webhook_endpoint.create" | "webhook_endpoint.update" | "webhook_endpoint.delete" | "webhook_endpoint.rotate_secret" | "billing.rate_set" | "billing.top_up" | "billing.adjust" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "sender_id.request" | "sender_id.request_withdraw" | "sender_id.reject" | "sender_id.suspend" | "sender_id.reinstate" | "sender_id.revoke" | "sender_id.finalize";
         /** @description Structured, non-secret details. Only the fields that apply are present. */
         AuditDetails: {
             /** @description The name of the API key that was created or revoked. */
@@ -696,10 +782,17 @@ export interface components {
             /** @description The top-up's reference (`billing.top_up` only). */
             billing_reference?: string;
             /**
+             * @description A platform administrator's reason for the customer (`sender_id.*` decisions). The administrator and
+             *     their internal reason are never shown. Render as text.
+             */
+            customer_reason?: string;
+            /**
              * @description Set on a refused request: further refusals of the same user and action within the same
              *     interval of this many seconds are not recorded again.
              */
             dedup_interval_seconds?: number;
+            /** @description How many messages not yet sent were rejected (`sender_id.finalize` only). */
+            finalized_messages?: number;
             /**
              * Format: date-time
              * @description When the account lock ends.
@@ -732,7 +825,7 @@ export interface components {
             required_permission?: components["schemas"]["Permission"];
             /** @description The role of a refused user, or the role given to a created user. */
             role?: components["schemas"]["Role"];
-            /** @description The sender ID that was approved (`sender_id.approve` only). */
+            /** @description The sender ID of a `sender_id.*` event. */
             sender_id?: string;
             /** @description The administration tool that performed a system action (`smsctl`). */
             via?: string;
@@ -788,10 +881,10 @@ export interface components {
              * @description Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in),
              *     `system` (the platform, or its local administration tool) or `platform_operator` (a platform
              *     administrator; never identified, so `id` and `email` are `null`). Target: `portal_user`,
-             *     `portal_session`, `api_key` or `webhook_endpoint`.
+             *     `portal_session`, `api_key`, `webhook_endpoint` or `sender_id_request`.
              * @enum {string}
              */
-            type: "portal_user" | "anonymous" | "system" | "platform_operator" | "portal_session" | "api_key" | "webhook_endpoint";
+            type: "portal_user" | "anonymous" | "system" | "platform_operator" | "portal_session" | "api_key" | "webhook_endpoint" | "sender_id_request";
         };
         /** @description The organization's usage quotas (after or before a `quota.update`); `null` is no quota. */
         AuditQuota: {
@@ -1074,7 +1167,7 @@ export interface components {
          * @description A permission of the signed-in user. Operations state the one they require (`x-required-permission`).
          * @enum {string}
          */
-        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read" | "opt_outs:remove" | "webhooks:manage" | "billing:read";
+        Permission: "messages:read" | "messages:send" | "api_keys:manage" | "audit_log:read" | "usage:read" | "opt_outs:remove" | "webhooks:manage" | "billing:read" | "sender_ids:read" | "sender_ids:request";
         /**
          * @description E.164 phone number. Only Philippine mobile numbers (`+639…`) are served.
          * @example +639000000001
@@ -1127,6 +1220,61 @@ export interface components {
         SenderIdList: {
             data: components["schemas"]["SenderId"][];
         };
+        SenderIdRequest: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description The platform operator's reason for the customer (always given for a rejection). Render as text. */
+            customer_reason?: string;
+            customer_reference?: string;
+            /**
+             * Format: date-time
+             * @description When it was approved, rejected or withdrawn.
+             */
+            decided_at?: string;
+            /** Format: uuid */
+            id: string;
+            purpose: string;
+            sender_id: string;
+            /**
+             * @description Later pull requests may add values, so clients must accept unknown ones.
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected" | "withdrawn";
+        };
+        SenderIdRequestCreate: {
+            /** @description An optional reference of the organization's own. */
+            customer_reference?: string;
+            /** @description What the sender ID will be used for. */
+            purpose: string;
+            /** @description The sender ID to request, 1 to 11 characters, no control characters (`TODO(telco-confirm)`). */
+            sender_id: string;
+        };
+        SenderIdRequestList: {
+            data: components["schemas"]["SenderIdRequest"][];
+            /** @description Pass as `cursor` for the next page; absent on the last page. */
+            next_cursor?: string;
+        };
+        SenderIdStatus: {
+            /** @description The platform operator's reason for the latest status change, when one was given. Render as text. */
+            customer_reason?: string;
+            /** @description Whether new messages can use it now. */
+            dispatchable: boolean;
+            /** @description The sender ID exactly as approved (sender IDs approved before the 11-character rule may be longer). */
+            sender_id: string;
+            status: components["schemas"]["SenderIdStatusValue"];
+            /** Format: date-time */
+            status_changed_at: string;
+        };
+        SenderIdStatusList: {
+            data: components["schemas"]["SenderIdStatus"][];
+        };
+        /**
+         * @description `approved`: new messages can use it while it is within its authorization. `suspended`: messages already
+         *     accepted wait until it is reinstated (or expire); new messages are refused. `revoked`: final; messages not
+         *     yet sent are rejected. Later pull requests may add values, so clients must accept unknown ones.
+         * @enum {string}
+         */
+        SenderIdStatusValue: "approved" | "suspended" | "revoked";
         Session: {
             /** @description Send this value in the `X-CSRF-Token` header of every state-changing request. */
             csrf_token: string;
@@ -1532,6 +1680,30 @@ export interface components {
             };
         };
         /**
+         * @description `sender-id-already-held`: the organization already holds this sender ID (approved or suspended).
+         *     `sender-id-request-pending`: a request for it is already pending. `sender-id-request-limit`: the
+         *     organization has 10 pending requests. `request-not-pending`: the request was already decided or
+         *     withdrawn.
+         */
+        SenderIdRequestConflict: {
+            headers: {
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.example.invalid/problems/sender-id-request-pending",
+                 *       "title": "Request already pending",
+                 *       "status": 409,
+                 *       "detail": "A request for this sender ID is already pending.",
+                 *       "request_id": "9b2f4c1e7d3a5b70"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
          * @description The server's password-checking capacity is exhausted (`service-busy`). The password was not
          *     checked, nothing was changed and no failed attempt was counted. Retry after the indicated delay.
          */
@@ -1729,6 +1901,8 @@ export interface components {
         Limit: number;
         /** @description Optional correlation identifier, handled exactly as in the public API. */
         RequestId: string;
+        /** @description The sender ID request's `id`. */
+        SenderIdRequestIdPath: string;
         /** @description The endpoint's `id`. */
         WebhookEndpointIdPath: components["schemas"]["WebhookEndpointId"];
     };
@@ -2449,6 +2623,140 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listSenderIdRequests: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`, used with the same filters. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of items to return. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of requests. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdRequestList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createSenderIdRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description The request is pending review. */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["SenderIdRequestConflict"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    withdrawSenderIdRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The `csrf_token` of the current session. A missing or wrong token receives `403`
+                 *     (`csrf-token-invalid`) and nothing is processed.
+                 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description The sender ID request's `id`. */
+                request_id: components["parameters"]["SenderIdRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request is withdrawn. */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SenderIdRequestConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listSenderIdStatuses: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled exactly as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sender IDs. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdStatusList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listSenderIds: {
         parameters: {
             query?: never;
@@ -2461,7 +2769,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The approved sender IDs. */
+            /** @description The sender IDs new messages can use. */
             200: {
                 headers: {
                     "X-Request-ID": components["headers"]["XRequestID"];

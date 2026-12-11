@@ -7,6 +7,13 @@
 // application role (sms_app), so it is subject to row-level security like the API. API keys are
 // printed once and never stored in plain text.
 //
+// Sender IDs (Phase 4 Group 8, G8-67): "sender-id approve" and "bootstrap" are development and test fixtures,
+// outside the reviewed lifecycle of the admin application. They record a request with source "fixture" and approve
+// it at once, writing the same lifecycle records as an administrator's approval (actor system, via smsctl), and
+// they refuse a sender ID held by another organization (G8-69). Only the platform administration role may approve,
+// so these two commands also connect as sms_admin, with the password in DB_ADMIN_PASSWORD (user DB_ADMIN_USER,
+// default sms_admin); the other commands do not need it.
+//
 // Usage:
 //
 //	smsctl bootstrap --name NAME --sender-id ID [--label LABEL]
@@ -76,6 +83,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hruizjr/sms/backend/internal/apikey"
 	"github.com/hruizjr/sms/backend/internal/audit"
 	"github.com/hruizjr/sms/backend/internal/billing"
@@ -86,6 +95,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/optout"
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
 )
@@ -134,6 +144,8 @@ func main() {
 }
 
 type cli struct {
+	// adminDB opens the sms_admin pool of the sender ID fixture on first use (nil when it cannot).
+	adminDB  func(context.Context) (*database.DB, error)
 	tenants  *tenancy.Repository
 	keys     *apikey.Service
 	messages *messaging.Service
@@ -175,7 +187,32 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, stdin io.
 		sayln(stderr, "smsctl:", err)
 		return exitError
 	}
+	var admin *database.DB
+	defer func() {
+		if admin != nil {
+			admin.Close()
+		}
+	}()
 	c := &cli{
+		adminDB: func(ctx context.Context) (*database.DB, error) {
+			if admin != nil {
+				return admin, nil
+			}
+			password, ok := lookup("DB_ADMIN_PASSWORD")
+			if !ok || password == "" {
+				return nil, errors.New("approving a sender ID needs the platform administration role: set DB_ADMIN_PASSWORD (and DB_ADMIN_USER if it is not sms_admin)")
+			}
+			adminCfg := cfg.Database
+			adminCfg.User = "sms_admin"
+			if user, ok := lookup("DB_ADMIN_USER"); ok && user != "" {
+				adminCfg.User = user
+			}
+			adminCfg.Password = config.Secret(password)
+			adminCfg.MaxConns, adminCfg.MinConns = 1, 0
+			var err error
+			admin, err = database.Open(ctx, adminCfg, "sms-smsctl-admin", database.RequireAdministrationRole())
+			return admin, err
+		},
 		tenants:  tenancy.NewRepository(db.Pool()),
 		keys:     apikey.NewService(db),
 		messages: messaging.NewService(db, provider.Capabilities{}),
@@ -268,14 +305,16 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 		if *name == "" || *sender == "" {
 			return usageError{"--name and --sender-id are required"}
 		}
+		if err := senderid.ValidateExisting(*sender); err != nil {
+			return usageError{err.Error()}
+		}
 		t, err := c.createActiveTenant(ctx, *name)
 		if err != nil {
 			return err
 		}
-		if err := c.messages.ApproveSenderID(ctx, t.ID, *sender, smsctlName); err != nil {
+		if err := c.approveSenderID(ctx, t.ID, *sender); err != nil {
 			return err
 		}
-		say(c.out, "sender ID approved: %s\n", *sender)
 		say(c.out, "billing: no rate and no credit yet, so the organization cannot send; run\n"+
 			"  smsctl billing set-rate --tenant %[1]s --rate PESOS\n"+
 			"  smsctl billing top-up --tenant %[1]s --amount PESOS --reference REFERENCE\n", t.ID)
@@ -315,11 +354,7 @@ func (c *cli) dispatch(ctx context.Context, args []string) error {
 		if *sender == "" {
 			return usageError{"--sender-id is required"}
 		}
-		if err := c.messages.ApproveSenderID(ctx, id, *sender, smsctlName); err != nil {
-			return err
-		}
-		say(c.out, "sender ID approved: %s\n", *sender)
-		return nil
+		return c.approveSenderID(ctx, id, *sender)
 	case "api-key create":
 		id, err := tenantID()
 		if err != nil {
@@ -651,7 +686,30 @@ func (c *cli) createActiveTenant(ctx context.Context, name string) (tenancy.Tena
 
 // smsctlName names this tool in the audit events of the API keys it creates and revokes and of the
 // sender IDs it approves (actor "system", details.via).
-const smsctlName = "smsctl"
+const smsctlName = senderid.FixtureVia
+
+// approveSenderID is the sender ID fixture (G8-67), run as sms_admin in the organization's context.
+func (c *cli) approveSenderID(ctx context.Context, tenantID tenancy.ID, senderID string) error {
+	admin, err := c.adminDB(ctx)
+	if err != nil {
+		return err
+	}
+	var approved bool
+	err = admin.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		approved, err = senderid.ApproveFixture(ctx, tx, tenantID, senderID)
+		return err
+	})
+	switch {
+	case err != nil:
+		return fmt.Errorf("approve sender ID: %w", err)
+	case approved:
+		say(c.out, "sender ID approved: %s\n", senderID)
+	default:
+		say(c.out, "sender ID already approved: %s\n", senderID)
+	}
+	return nil
+}
 
 func (c *cli) createKey(ctx context.Context, tenantID tenancy.ID, label, scopes string) error {
 	var list []apikey.Scope

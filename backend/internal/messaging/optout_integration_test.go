@@ -116,7 +116,7 @@ func TestIntegrationBlastSkipsOptedOutRecipients(t *testing.T) {
 	e.optOut(tid, recipients[1])
 	e.platformOptOut(recipients[3])
 
-	pv, err := e.svc.PreviewBlast(e.ctx, tid, senderID, "Store sale this weekend.", recipients)
+	pv, err := e.svc.PreviewBlast(e.ctx, tid, e.senderOf(tid), "Store sale this weekend.", recipients)
 	if err != nil || pv.OptedOut != 2 || len(pv.Plan.Recipients) != 5 {
 		t.Fatalf("preview: opted out %d of %d, %v", pv.OptedOut, len(pv.Plan.Recipients), err)
 	}

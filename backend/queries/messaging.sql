@@ -2,21 +2,19 @@
 -- tenant's transaction-local context (database.DB.InTenantTx) and also filters by tenant_id
 -- explicitly; row-level security is the second line of defence. Times come from the database clock.
 
--- name: ApproveSenderID :execrows
--- 1 row for a new approval, 0 when the sender ID was already approved.
-INSERT INTO sender_ids (tenant_id, sender_id)
-VALUES (@tenant_id, @sender_id)
-ON CONFLICT (tenant_id, sender_id) DO NOTHING;
-
--- name: IsSenderIDApproved :one
-SELECT EXISTS (
-    SELECT 1 FROM sender_ids WHERE tenant_id = @tenant_id AND sender_id = @sender_id
-) AS approved;
+-- name: AcceptableSenderIDGeneration :one
+-- The approval generation of an approved sender ID that is authorized now (closure specification §1); no row when
+-- the sender ID is missing, suspended, revoked or past its authorization. The acceptance refusal is the same for all
+-- of them (G8-62).
+SELECT approval_generation
+FROM sender_ids
+WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND status = 'approved' AND authorized_until > clock_timestamp();
 
 -- name: ListSenderIDs :many
+-- The sender IDs the organization can send with now, in order (the compose and blast forms).
 SELECT sender_id
 FROM sender_ids
-WHERE tenant_id = @tenant_id
+WHERE tenant_id = @tenant_id AND status = 'approved' AND authorized_until > clock_timestamp()
 ORDER BY sender_id;
 
 -- name: GetLiveIdempotencyRecord :one
@@ -40,8 +38,8 @@ WHERE idempotency_keys.expires_at <= now()
 RETURNING message_id;
 
 -- name: InsertMessage :one
-INSERT INTO messages (tenant_id, client_reference, destination, sender_id, encoding, segment_count)
-VALUES (@tenant_id, @client_reference, @destination, @sender_id, @encoding, @segment_count)
+INSERT INTO messages (tenant_id, client_reference, destination, sender_id, sender_id_generation, encoding, segment_count)
+VALUES (@tenant_id, @client_reference, @destination, @sender_id, @sender_id_generation, @encoding, @segment_count)
 RETURNING id, tenant_id, client_reference, destination, sender_id, encoding, segment_count, status,
           status_reason, accepted_at, status_updated_at;
 
@@ -104,7 +102,7 @@ SELECT count(*)::integer AS due
 FROM (
     SELECT 1
     FROM dispatch_jobs j
-    WHERE j.tenant_id = @tenant_id AND j.completed_at IS NULL AND j.available_at <= now()
+    WHERE j.tenant_id = @tenant_id AND j.completed_at IS NULL AND j.held_at IS NULL AND j.available_at <= now()
       AND (j.lease_expires_at IS NULL OR j.lease_expires_at <= now())
     LIMIT @up_to
 ) AS d;
@@ -112,11 +110,11 @@ FROM (
 -- name: ClaimDispatchJobs :many
 -- Claims up to batch_size due jobs of the tenant with a lease: single messages before blast messages, then the oldest
 -- due first (G14-3). SKIP LOCKED lets several dispatchers run at once; an expired lease (a crashed dispatcher) makes
--- a job claimable again.
+-- a job claimable again. Held jobs (R6) are never claimed.
 WITH due AS (
     SELECT j.message_id
     FROM dispatch_jobs j
-    WHERE j.tenant_id = @tenant_id AND j.completed_at IS NULL AND j.available_at <= now()
+    WHERE j.tenant_id = @tenant_id AND j.completed_at IS NULL AND j.held_at IS NULL AND j.available_at <= now()
       AND (j.lease_expires_at IS NULL OR j.lease_expires_at <= now())
     ORDER BY j.is_blast, j.available_at
     LIMIT @batch_size
@@ -129,12 +127,110 @@ WHERE j.tenant_id = @tenant_id AND j.message_id = due.message_id
 RETURNING j.message_id;
 
 -- name: LockMessageForDispatch :one
-SELECT m.status, m.accepted_at, m.destination, m.sender_id, m.encoding, m.segment_count, b.body,
+SELECT m.status, m.accepted_at, m.destination, m.sender_id, m.sender_id_generation, m.encoding, m.segment_count, b.body,
        (SELECT count(*) FROM submission_attempts a WHERE a.tenant_id = m.tenant_id AND a.message_id = m.id)::integer AS attempts
 FROM messages m
 JOIN message_bodies b ON b.tenant_id = m.tenant_id AND b.message_id = m.id
 WHERE m.tenant_id = @tenant_id AND m.id = @id
 FOR UPDATE OF m;
+
+-- name: LockSenderIDForDispatch :one
+-- The dispatch boundary's projection lock (closure specification §1, G8-73), taken after the message lock: a status
+-- change waits for the attempt's transaction, and the attempt waits for a status change already under way.
+SELECT status, approval_generation
+FROM sender_ids
+WHERE tenant_id = @tenant_id AND sender_id = @sender_id
+FOR SHARE;
+
+-- name: SenderIDBoundaryInstant :one
+-- The boundary's instant T, read in a statement after the locks were granted, and whether T is at or past the sender
+-- ID's authorization (authorized_until may be 'infinity', so it is compared here, not in Go).
+SELECT t.now::timestamptz AS now, COALESCE(s.authorized_until <= t.now, false)::boolean AS past_authorization
+FROM (SELECT clock_timestamp() AS now) AS t
+LEFT JOIN sender_ids s ON s.tenant_id = @tenant_id AND s.sender_id = @sender_id;
+
+-- name: HoldDispatchJob :exec
+-- Marks the job held under its message's sender ID and generation (R6) and releases its lease. While held, the job
+-- is never claimed; available_at is its message's expiry, when the expiry step releases it so that the boundary
+-- fails it (no expiry: 'infinity').
+UPDATE dispatch_jobs
+SET held_at = now(), held_sender_id = sqlc.arg(sender_id)::text,
+    held_sender_id_generation = sqlc.arg(sender_id_generation)::integer,
+    available_at = COALESCE(sqlc.narg(expires_at)::timestamptz, 'infinity'), lease_expires_at = NULL, updated_at = now()
+WHERE tenant_id = @tenant_id AND message_id = @message_id;
+
+-- name: ReleaseHeldDispatchJobs :execrows
+-- The release step (R6): clears the held marks of up to batch_size jobs whose hold no longer applies, because their
+-- sender ID is approved and authorized again, or it has a later generation (revoked and approved again), or it is
+-- revoked. The boundary then decides each message again. The jobs become due at once.
+WITH projection AS (
+    SELECT s.sender_id,
+           CASE WHEN s.status = 'suspended' OR s.authorized_until <= now() THEN s.approval_generation
+                ELSE s.approval_generation + 1 END AS release_below
+    FROM sender_ids s
+    WHERE s.tenant_id = @tenant_id
+),
+releasable AS (
+    SELECT j.message_id
+    FROM dispatch_jobs j
+    JOIN projection p ON j.held_sender_id = p.sender_id AND j.held_sender_id_generation < p.release_below
+    WHERE j.tenant_id = @tenant_id AND j.held_at IS NOT NULL AND j.completed_at IS NULL
+    LIMIT @batch_size
+    FOR UPDATE OF j SKIP LOCKED
+)
+UPDATE dispatch_jobs AS j
+SET held_at = NULL, held_sender_id = NULL, held_sender_id_generation = NULL, available_at = now(), updated_at = now()
+FROM releasable
+WHERE j.tenant_id = @tenant_id AND j.message_id = releasable.message_id;
+
+-- name: ReleaseExpiredHeldDispatchJobs :execrows
+-- The expiry step (R6): clears the held marks of up to batch_size jobs whose message expired while held, so that
+-- the boundary fails them (expired_before_submission).
+WITH expired AS (
+    SELECT j.message_id
+    FROM dispatch_jobs j
+    WHERE j.tenant_id = @tenant_id AND j.held_at IS NOT NULL AND j.completed_at IS NULL AND j.available_at <= now()
+    ORDER BY j.available_at
+    LIMIT @batch_size
+    FOR UPDATE OF j SKIP LOCKED
+)
+UPDATE dispatch_jobs AS j
+SET held_at = NULL, held_sender_id = NULL, held_sender_id_generation = NULL, updated_at = now()
+FROM expired
+WHERE j.tenant_id = @tenant_id AND j.message_id = expired.message_id;
+
+-- name: ListUnfinalizedRevokedGenerations :many
+-- The revoked approval generations whose queued messages may still need finalizing (TD-5).
+SELECT sender_id, approval_generation
+FROM sender_id_generations
+WHERE tenant_id = @tenant_id AND revoked_at IS NOT NULL AND finalized_at IS NULL
+ORDER BY revoked_at, sender_id, approval_generation;
+
+-- name: LockQueuedMessagesOfGeneration :many
+-- One finalization batch (TD-5): queued messages of a revoked generation, skipping messages another dispatcher
+-- holds (the boundary rejects those itself).
+SELECT id
+FROM messages
+WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND sender_id_generation = @sender_id_generation
+  AND status = 'queued'
+ORDER BY id
+LIMIT @batch_size
+FOR UPDATE SKIP LOCKED;
+
+-- name: HasQueuedMessagesOfGeneration :one
+SELECT EXISTS (
+    SELECT 1 FROM messages
+    WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND sender_id_generation = @sender_id_generation
+      AND status = 'queued'
+) AS found;
+
+-- name: MarkGenerationFinalized :execrows
+-- A progress marker only (TD-5): messages of the generation created later (a blast expanded after the revocation)
+-- are still rejected at the boundary.
+UPDATE sender_id_generations
+SET finalized_at = now()
+WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND approval_generation = @approval_generation
+  AND revoked_at IS NOT NULL AND finalized_at IS NULL;
 
 -- name: StartSubmissionAttempt :one
 INSERT INTO submission_attempts (tenant_id, message_id, attempt_number, provider_id)

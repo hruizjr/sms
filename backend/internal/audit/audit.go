@@ -89,8 +89,23 @@ const (
 	ActionPortalUserUnlock Action = "portal_user.unlock"
 	// ActionPortalUserSessionsRevoke: the local administration tool ended a portal user's sessions.
 	ActionPortalUserSessionsRevoke Action = "portal_user.sessions_revoke"
-	// ActionSenderIDApprove: the local administration tool approved a sender ID for the organization.
+	// ActionSenderIDApprove: a platform operator (or the smsctl development fixture) approved a sender ID for the
+	// organization.
 	ActionSenderIDApprove Action = "sender_id.approve"
+	// ActionSenderIDRequest: an owner requested a sender ID (Phase 4 Group 8, G8-63).
+	ActionSenderIDRequest Action = "sender_id.request"
+	// ActionSenderIDRequestWithdraw: an owner withdrew a pending sender ID request.
+	ActionSenderIDRequestWithdraw Action = "sender_id.request_withdraw"
+	// ActionSenderIDReject: a platform operator rejected a sender ID request (G8-70).
+	ActionSenderIDReject Action = "sender_id.reject"
+	// ActionSenderIDSuspend: a platform operator suspended a sender ID; its queued messages are held.
+	ActionSenderIDSuspend Action = "sender_id.suspend"
+	// ActionSenderIDReinstate: a platform operator reinstated a suspended sender ID.
+	ActionSenderIDReinstate Action = "sender_id.reinstate"
+	// ActionSenderIDRevoke: a platform operator revoked a sender ID; its queued messages are rejected.
+	ActionSenderIDRevoke Action = "sender_id.revoke"
+	// ActionSenderIDFinalize: the dispatcher rejected a batch of queued messages of a revoked sender ID (TD-5).
+	ActionSenderIDFinalize Action = "sender_id.finalize"
 	// ActionRateLimitUpdate: the local administration tool set an organization's or an API key's
 	// request-rate policy for one operation (Phase 4 Group 7, G7-5).
 	ActionRateLimitUpdate Action = "rate_limit.update"
@@ -144,11 +159,25 @@ const (
 var TenantActions = []Action{
 	ActionSignIn, ActionSignOut, ActionAccountLocked,
 	ActionAPIKeyCreate, ActionAPIKeyRevoke, ActionAPIKeyList, ActionAuditLogList,
-	ActionPortalUserCreate, ActionPortalUserUnlock, ActionPortalUserSessionsRevoke, ActionSenderIDApprove,
+	ActionPortalUserCreate, ActionPortalUserUnlock, ActionPortalUserSessionsRevoke,
+	ActionSenderIDRequest, ActionSenderIDRequestWithdraw, ActionSenderIDApprove, ActionSenderIDReject,
+	ActionSenderIDSuspend, ActionSenderIDReinstate, ActionSenderIDRevoke, ActionSenderIDFinalize,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionOptOutAdd, ActionOptOutRemove,
 	ActionWebhookEndpointCreate, ActionWebhookEndpointUpdate, ActionWebhookEndpointDelete, ActionWebhookEndpointRotateSecret,
 	ActionBillingRateSet, ActionBillingTopUp, ActionBillingAdjust,
 	ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
+}
+
+// senderIDActions are the sender_id actions; each names its sender ID in Details.SenderID, except a refusal.
+var senderIDActions = map[Action]bool{
+	ActionSenderIDRequest: true, ActionSenderIDRequestWithdraw: true, ActionSenderIDApprove: true, ActionSenderIDReject: true,
+	ActionSenderIDSuspend: true, ActionSenderIDReinstate: true, ActionSenderIDRevoke: true, ActionSenderIDFinalize: true,
+}
+
+// senderIDDecisions are the platform operator's decisions, which may carry a customer reason (G8-70).
+var senderIDDecisions = map[Action]bool{
+	ActionSenderIDApprove: true, ActionSenderIDReject: true, ActionSenderIDSuspend: true, ActionSenderIDReinstate: true,
+	ActionSenderIDRevoke: true,
 }
 
 // platformActions are the actions of platform events.
@@ -221,6 +250,8 @@ const (
 	TargetAPIKey        TargetType = "api_key"
 	// TargetWebhookEndpoint is a callback endpoint (G12-9).
 	TargetWebhookEndpoint TargetType = "webhook_endpoint"
+	// TargetSenderIDRequest is a sender ID request (G8-63).
+	TargetSenderIDRequest TargetType = "sender_id_request"
 )
 
 // Target is the resource an action concerned.
@@ -259,8 +290,14 @@ type Details struct {
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
 	// Via names the local administration tool for actions it performed ("smsctl").
 	Via string `json:"via,omitempty"`
-	// SenderID is the sender ID that was approved (ActionSenderIDApprove; a sender name, not secret).
+	// SenderID is the sender ID of a sender_id event (a sender name, not secret).
 	SenderID string `json:"sender_id,omitempty"`
+	// CustomerReason is the platform operator's reason written for the customer (G8-70): required for a rejection,
+	// a suspension and a revocation, optional for an approval and a reinstatement. The operator's identity and
+	// internal reason are never included.
+	CustomerReason string `json:"customer_reason,omitempty"`
+	// FinalizedMessages is the number of queued messages a revocation finalization batch rejected (TD-5).
+	FinalizedMessages int `json:"finalized_messages,omitempty"`
 	// DedupIntervalSeconds is set on a refusal recorded once per actor, action and interval of this
 	// many seconds: repeated refusals in the same interval are not recorded again.
 	DedupIntervalSeconds int `json:"dedup_interval_seconds,omitempty"`
@@ -491,8 +528,17 @@ func (ev Event) validate() error {
 		return fmt.Errorf("%w: outcome %q is not valid for %q", ErrInvalidEvent, ev.Outcome, ev.Action)
 	case ev.DedupKey != "" && !dedupKeyAllowed(ev.DedupKey):
 		return fmt.Errorf("%w: deduplication key %q", ErrInvalidEvent, ev.DedupKey)
-	case (ev.Details.SenderID != "") != (ev.Action == ActionSenderIDApprove):
-		return fmt.Errorf("%w: a sender ID belongs to %q events only, and is required there", ErrInvalidEvent, ActionSenderIDApprove)
+	case ev.Details.SenderID != "" && !senderIDActions[ev.Action],
+		ev.Details.SenderID == "" && senderIDActions[ev.Action] && ev.Outcome != OutcomeDenied:
+		// A refused request (a role without the permission) is recorded before its body is read, so it names no
+		// sender ID.
+		return fmt.Errorf("%w: a sender ID belongs to sender_id events only, and is required there unless refused", ErrInvalidEvent)
+	case ev.Details.CustomerReason != "" && !senderIDDecisions[ev.Action],
+		ev.Outcome == OutcomeSuccess && ev.Details.CustomerReason == "" &&
+			(ev.Action == ActionSenderIDReject || ev.Action == ActionSenderIDSuspend || ev.Action == ActionSenderIDRevoke):
+		return fmt.Errorf("%w: a customer reason belongs to sender ID decisions only, and is required for %q", ErrInvalidEvent, ev.Action)
+	case (ev.Details.FinalizedMessages > 0) != (ev.Action == ActionSenderIDFinalize):
+		return fmt.Errorf("%w: a finalized message count belongs to %q events only, and is required there", ErrInvalidEvent, ActionSenderIDFinalize)
 	case (ev.Details.RateLimit != nil) != (ev.Action == ActionRateLimitUpdate || ev.Action == ActionRateLimitReset),
 		(ev.Details.RateLimit != nil) != (ev.Details.PreviousRateLimit != nil),
 		(ev.Details.RateLimit != nil) != (ev.Details.RateLimitOperation != ""),
@@ -534,7 +580,8 @@ func (ev Event) validate() error {
 		return fmt.Errorf("%w: unknown actor type %q", ErrInvalidEvent, ev.Actor.Type)
 	}
 	if t := ev.Target; t != nil {
-		if (t.Type != TargetPortalUser && t.Type != TargetPortalSession && t.Type != TargetAPIKey && t.Type != TargetWebhookEndpoint) ||
+		if (t.Type != TargetPortalUser && t.Type != TargetPortalSession && t.Type != TargetAPIKey && t.Type != TargetWebhookEndpoint &&
+			t.Type != TargetSenderIDRequest) ||
 			t.ID == ([16]byte{}) {
 			return fmt.Errorf("%w: target %q", ErrInvalidEvent, t.Type)
 		}
