@@ -43,7 +43,11 @@ const (
 	fairVersion      = 20261210235000 // migrations/20261210235000_fair_sending.sql
 	adminVersion     = 20261211090000 // migrations/20261211090000_create_platform_administration.sql
 	orgsVersion      = 20261212090000 // migrations/20261212090000_admin_organizations_and_limits.sql
-	latestVersion    = 20261213090000 // migrations/20261213090000_admin_security_events.sql
+	eventsVersion    = 20261213090000 // migrations/20261213090000_admin_security_events.sql
+	senderIDVersion  = 20261214090000 // migrations/20261214090000_sender_id_lifecycle.sql
+	backfillVersion  = 20261214090100 // migrations/20261214090100_sender_id_backfill.sql
+	indexesVersion   = 20261214090200 // migrations/20261214090200_sender_id_indexes.sql
+	latestVersion    = 20261214090300 // migrations/20261214090300_sender_id_validate.sql
 )
 
 func testContext(t *testing.T) context.Context {
@@ -139,11 +143,16 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		"public.portal_sessions sms_migrator", "public.portal_sign_in_failure_budgets sms_migrator",
 		"public.portal_sign_in_request_buckets sms_migrator", "public.portal_users sms_migrator",
 		"public.provider_rate_buckets sms_migrator",
-		"public.provider_receipts sms_migrator", "public.security_audit_events sms_migrator", "public.sender_ids sms_migrator",
-		"public.submission_attempts sms_migrator", "public.tenants sms_migrator",
+		"public.provider_receipts sms_migrator", "public.security_audit_events sms_migrator",
+		"public.sender_id_generations sms_migrator", "public.sender_id_holders sms_migrator", "public.sender_id_keys sms_migrator", "public.sender_id_lifecycle_events sms_migrator",
+		"public.sender_id_registry_operation_steps sms_migrator", "public.sender_id_registry_operations sms_migrator", "public.sender_id_requests sms_migrator",
+		"public.sender_id_sharing_authorizations sms_migrator", "public.sender_id_sharing_members sms_migrator", "public.sender_id_sharing_terms sms_migrator",
+		"public.sender_ids sms_migrator", "public.submission_attempts sms_migrator", "public.tenants sms_migrator",
 		"public.usage_counters sms_migrator", "public.usage_quotas sms_migrator",
 		"public.webhook_deliveries sms_migrator", "public.webhook_endpoints sms_migrator", "public.webhook_events sms_migrator",
 	}
+	group8SenderIDs := []string{"public.sender_id_generations sms_migrator", "public.sender_id_holders sms_migrator", "public.sender_id_keys sms_migrator", "public.sender_id_lifecycle_events sms_migrator", "public.sender_id_registry_operation_steps sms_migrator", "public.sender_id_registry_operations sms_migrator", "public.sender_id_requests sms_migrator", "public.sender_id_sharing_authorizations sms_migrator", "public.sender_id_sharing_members sms_migrator", "public.sender_id_sharing_terms sms_migrator"}
+	afterEvents := slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(group8SenderIDs, s) })
 	group13 := []string{"public.billing_balances sms_migrator", "public.billing_ledger_entries sms_migrator",
 		"public.billing_rates sms_migrator", "public.message_charges sms_migrator"}
 	group12 := []string{"public.webhook_deliveries sms_migrator", "public.webhook_endpoints sms_migrator",
@@ -156,7 +165,7 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 	group6 := []string{"public.platform_security_events sms_migrator", "public.portal_sign_in_failure_budgets sms_migrator",
 		"public.portal_sign_in_request_buckets sms_migrator", "public.security_audit_events sms_migrator"}
 	group14 := []string{"public.provider_rate_buckets sms_migrator"}
-	afterFair := slices.DeleteFunc(slices.Clone(want), func(s string) bool {
+	afterFair := slices.DeleteFunc(slices.Clone(afterEvents), func(s string) bool {
 		return strings.HasPrefix(s, "public.admin_") || s == "public.platform_admin_audit_events sms_migrator"
 	})
 	afterBilling := slices.DeleteFunc(slices.Clone(afterFair), func(s string) bool { return slices.Contains(group14, s) })
@@ -178,7 +187,9 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		t.Errorf("second Up() = %d results, %v; want 0, nil", len(again), err)
 	}
 
-	// Down rolls back one migration at a time (local development and tests only): first the security events
+	// Down rolls back one migration at a time (local development and tests only): first the four sender ID
+	// lifecycle migrations of pull request 8.5a (the validation's foreign keys, the indexes, the back-fill's
+	// comparison function, then the expand step's tables, columns, grants and audit lists), then the security events
 	// grant and audit constraints of pull request 8.4 (no table; sms_admin can no longer read security
 	// events), then the administration grants and audit constraints of pull request 8.3 (no table; sms_admin
 	// loses its access to the registry), then the platform administration tables, then the fair sending changes, then the billing tables, then the webhook tables, then
@@ -186,12 +197,32 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 	// then the API limits and usage tables, then the security audit and sign-in limit tables, then the portal
 	// tables, then the messaging tables, then the tenants table, then the baseline. Rolling back past
 	// zero is reported.
+	for _, v := range []int64{indexesVersion, backfillVersion, senderIDVersion} {
+		if _, err := runner.Down(ctx); err != nil {
+			t.Fatalf("Down() error: %v", err)
+		}
+		assertVersion(t, ctx, runner, v)
+		if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, want) {
+			t.Errorf("tables after rolling back to %d = %v, want %v", v, got, want)
+		}
+	}
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("Down() error: %v", err)
+	}
+	assertVersion(t, ctx, runner, eventsVersion)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, afterEvents) {
+		t.Errorf("tables after rolling back the sender ID lifecycle migration = %v, want %v", got, afterEvents)
+	}
+	var appInsertsSenderIDs bool
+	if err := db.Pool().QueryRow(ctx, `SELECT has_table_privilege('sms_app', 'sender_ids', 'INSERT')`).Scan(&appInsertsSenderIDs); err != nil || !appInsertsSenderIDs {
+		t.Errorf("sms_app cannot insert sender IDs after the rollback (%v)", err)
+	}
 	if _, err := runner.Down(ctx); err != nil {
 		t.Fatalf("Down() error: %v", err)
 	}
 	assertVersion(t, ctx, runner, orgsVersion)
-	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, want) {
-		t.Errorf("tables after rolling back the admin security events migration = %v, want %v", got, want)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, afterEvents) {
+		t.Errorf("tables after rolling back the admin security events migration = %v, want %v", got, afterEvents)
 	}
 	var adminReadsEvents bool
 	if err := db.Pool().QueryRow(ctx, `SELECT has_table_privilege('sms_admin', 'platform_security_events', 'SELECT')`).Scan(&adminReadsEvents); err != nil || adminReadsEvents {
@@ -201,8 +232,8 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		t.Fatalf("Down() error: %v", err)
 	}
 	assertVersion(t, ctx, runner, adminVersion)
-	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, want) {
-		t.Errorf("tables after rolling back the admin organizations migration = %v, want %v", got, want)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, afterEvents) {
+		t.Errorf("tables after rolling back the admin organizations migration = %v, want %v", got, afterEvents)
 	}
 	var adminReadsTenants bool
 	if err := db.Pool().QueryRow(ctx, `SELECT has_table_privilege('sms_admin', 'tenants', 'SELECT')`).Scan(&adminReadsTenants); err != nil || adminReadsTenants {
@@ -478,10 +509,13 @@ func TestIntegrationSecurityMigrationLockTimeout(t *testing.T) {
 			WHERE conname = 'ck_security_audit_events__actor' AND pg_get_constraintdef(oid) LIKE '%platform_operator%')
 			OR has_table_privilege('sms_admin', 'tenants', 'SELECT')`,
 			"security_audit_events"},
-		{"admin security events migration", latestVersion, orgsVersion, `SELECT EXISTS (SELECT 1 FROM pg_constraint
+		{"admin security events migration", eventsVersion, orgsVersion, `SELECT EXISTS (SELECT 1 FROM pg_constraint
 			WHERE conname = 'ck_platform_admin_audit_events__action' AND pg_get_constraintdef(oid) LIKE '%security_events.list%')
 			OR has_table_privilege('sms_admin', 'platform_security_events', 'SELECT')`,
 			"platform_admin_audit_events"},
+		{"sender ID lifecycle migration", senderIDVersion, eventsVersion, `SELECT to_regclass('sender_id_keys') IS NOT NULL
+			OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'sender_ids' AND column_name = 'status')`,
+			"sender_ids"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

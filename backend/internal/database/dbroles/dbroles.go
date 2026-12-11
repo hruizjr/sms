@@ -8,6 +8,9 @@
 //     Group 8, G8-19), with the same limits as App and its own privileges.
 //   - AdminBootstrap (sms_admin_bootstrap) is used only to create the first Super Admin (G8-42,
 //     G8-48); the database administrator disables it afterwards.
+//   - AdminReview (sms_admin_review) is cmd/admin's cross-tenant reviewer role (G8-59, RLS-3): its own
+//     credentials and pool, column-limited SELECT privileges and read-only FOR SELECT policies only,
+//     used by the sender ID review queue and conflict indicator.
 //
 // No role is a superuser or has BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION. The API checks
 // its own role on every new connection (database.RequireApplicationRole) and the migrate command
@@ -21,12 +24,13 @@ package dbroles
 
 import _ "embed" // for go:embed
 
-// Role names. Migrations grant table privileges to App, Admin and AdminBootstrap by these names.
+// Role names. Migrations grant table privileges to App, Admin, AdminBootstrap and AdminReview by these names.
 const (
 	Migrator       = "sms_migrator"
 	App            = "sms_app"
 	Admin          = "sms_admin"
 	AdminBootstrap = "sms_admin_bootstrap"
+	AdminReview    = "sms_admin_review"
 )
 
 // ProvisionSQL creates and enforces the roles and the privileges of the current database. It
