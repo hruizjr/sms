@@ -474,6 +474,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a sender ID request
+         * @description Approves a pending request (G8-62). The organization receives the sender ID in a new approval generation
+         *     and becomes its only holder (G8-69): if another organization holds the same sender ID under the comparison
+         *     rule, the approval is refused with `409 sender-id-conflict` (sharing authorizations come in a later pull
+         *     request). Requires M360's provisioning reference (R7), recorded in the lifecycle history and the platform
+         *     audit, never in the organization's audit log. A request no longer pending receives `409 invalid-state`;
+         *     two concurrent decisions on one request cannot both succeed. If the sender ID is locked longer than 2 seconds
+         *     (a dispatcher or another decision), nothing changes and the answer is `503 service-busy`.
+         */
+        post: operations["approveSenderIdRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a sender ID request
+         * @description Rejects a pending request with a reason for the customer (G8-70), shown in the client portal and the
+         *     organization's audit log with the actor "platform operator". A request no longer pending receives
+         *     `409 invalid-state`.
+         */
+        post: operations["rejectSenderIdRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/sender-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an organization's sender IDs, requests and history
+         * @description The organization's sender IDs with their status, its 100 latest requests and its 200 latest lifecycle
+         *     events (G8-71), read in the organization's context. History entries name no administrator: who decided is
+         *     in the platform audit. The read is recorded first, once per administrator, organization and data area per
+         *     five minutes; if it cannot be recorded the request fails (`500`).
+         */
+        get: operations["getOrganizationSenderIds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/sender-ids/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reinstate a sender ID
+         * @description From `suspended` to `approved`; held messages continue. The reason for the customer is optional. Any other
+         *     status receives `409 invalid-state`.
+         */
+        post: operations["reinstateSenderId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/sender-ids/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke a sender ID
+         * @description From `approved` or `suspended` to `revoked`, with a reason for the customer. The approval generation ends:
+         *     queued messages accepted under it are rejected with `policy_violation` by the dispatcher (TD-5), and the
+         *     sender ID can be held again only through a new request and approval (a new generation). Messages already
+         *     handed to the provider are unaffected. `revoked` receives `409 invalid-state`.
+         */
+        post: operations["revokeSenderId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{organization_id}/sender-ids/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend a sender ID
+         * @description From `approved` to `suspended`, with a reason for the customer. New messages with it are refused at
+         *     acceptance; queued messages are held, not lost, and fail as `expired_before_submission` if the suspension
+         *     outlasts their maximum age (G8-73, TD-4). Messages already handed to the provider are unaffected. Any other
+         *     status receives `409 invalid-state`.
+         */
+        post: operations["suspendSenderId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations/{organization_id}/suspend": {
         parameters: {
             query?: never;
@@ -583,6 +721,35 @@ export interface paths {
          *     admin application keeps the address only while the event is open.
          */
         post: operations["revealSecurityEventSourceIp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/sender-id-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sender ID review queue
+         * @description Pending sender ID requests of every organization, oldest first (G8-25, DG-10.5). Each entry has the
+         *     organization's name and status, the requested sender ID exactly as submitted, the purpose and reference
+         *     (customer text, shown as text), the organization's current status of the same sender ID, and the
+         *     **conflict indicator** (DG-10.7): the other organizations that hold the same sender ID under the
+         *     comparison rule, or have a pending request for it. The comparison rule (rule version 1: trim spaces, fold
+         *     ASCII letters) is provisional until the carrier rules are confirmed (G8-78).
+         *
+         *     The queue is read with the dedicated read-only reviewer role (`sms_admin_review`, G8-59), which sees only
+         *     pending requests and the columns the queue needs. The read is recorded first, once per administrator and
+         *     page per five minutes; if it cannot be recorded the request fails (`500`).
+         */
+        get: operations["listSenderIdQueue"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -794,7 +961,7 @@ export interface components {
             scopes: string[];
         };
         /** @enum {string} */
-        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "platform_audit.list" | "tenant_data.read" | "security_events.list" | "security_events.reveal_source_ip" | "platform_audit.reveal_source_ip" | "admin.production_enabled";
+        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "platform_audit.list" | "tenant_data.read" | "security_events.list" | "security_events.reveal_source_ip" | "platform_audit.reveal_source_ip" | "sender_id_requests.list" | "sender_id.approve" | "sender_id.reject" | "sender_id.suspend" | "sender_id.reinstate" | "sender_id.revoke" | "admin.production_enabled";
         AuditEvent: {
             /** @description An `AuditAction`; later pull requests add values, so clients must accept unknown ones. */
             action: string;
@@ -845,6 +1012,11 @@ export interface components {
             /** @description 1–200 characters after trimming, no control characters. Names need not be unique. */
             display_name: string;
         };
+        /**
+         * @description A reason written for the customer (G8-70), shown in the client portal and the organization's audit log.
+         *     10 to 500 characters, no control characters. Separate from the internal `reason`.
+         */
+        CustomerReason: string;
         EnrolmentResult: {
             recovery_codes: string[];
             session: components["schemas"]["Session"];
@@ -893,6 +1065,39 @@ export interface components {
             api_keys: components["schemas"]["ApiKeyRateLimits"][];
             /** @description One policy per operation. */
             organization: components["schemas"]["RateLimitPolicy"][];
+        };
+        OrganizationSenderId: {
+            approval_generation: number;
+            /** @description Approved and within its authorization; new messages can use it now. */
+            dispatchable: boolean;
+            sender_id: components["schemas"]["SenderIdValue"];
+            status: components["schemas"]["SenderIdStatus"];
+            /** Format: date-time */
+            status_changed_at: string;
+        };
+        OrganizationSenderIdRequest: {
+            /** Format: date-time */
+            created_at: string;
+            customer_reason?: string;
+            customer_reference?: string;
+            /** Format: date-time */
+            decided_at?: string;
+            id: components["schemas"]["Id"];
+            purpose: string;
+            sender_id: components["schemas"]["SenderIdValue"];
+            /**
+             * @description `fixture`: recorded by the development tool `smsctl` (G8-67), not by a customer.
+             * @enum {string}
+             */
+            source: "portal" | "fixture";
+            status: components["schemas"]["SenderIdRequestStatus"];
+        };
+        OrganizationSenderIds: {
+            /** @description The 200 latest lifecycle events, newest first. */
+            history: components["schemas"]["SenderIdLifecycleEvent"][];
+            /** @description The 100 latest requests, newest first. */
+            requests: components["schemas"]["OrganizationSenderIdRequest"][];
+            sender_ids: components["schemas"]["OrganizationSenderId"][];
         };
         /** @enum {string} */
         OrganizationStatus: "pending" | "active" | "suspended";
@@ -1038,6 +1243,90 @@ export interface components {
         };
         /** @enum {string} */
         SecurityEventOutcome: "success" | "failure" | "denied";
+        SenderIdApprovalRequest: {
+            customer_reason?: components["schemas"]["CustomerReason"];
+            /** @description M360's reference for provisioning this sender ID (R7); no control characters. */
+            provisioning_reference: string;
+            reason: components["schemas"]["Reason"];
+        };
+        SenderIdChange: {
+            approval_generation?: number;
+            request_id?: components["schemas"]["Id"];
+            sender_id: components["schemas"]["SenderIdValue"];
+            status_after?: components["schemas"]["SenderIdStatus"];
+            status_before?: components["schemas"]["SenderIdStatus"];
+        };
+        SenderIdConflict: {
+            organization_id: components["schemas"]["Id"];
+            organization_name: string;
+            sender_id: components["schemas"]["SenderIdValue"];
+            /**
+             * @description `pending`: that organization has a pending request; otherwise it holds the sender ID.
+             * @enum {string}
+             */
+            status: "approved" | "suspended" | "pending";
+        };
+        SenderIdLifecycleEvent: {
+            /** @enum {string} */
+            actor_type: "portal_user" | "platform_operator" | "system";
+            approval_generation?: number;
+            customer_reason?: string;
+            /**
+             * @description `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated` or `revoked`;
+             *     later pull requests add values, so clients must accept unknown ones.
+             */
+            event: string;
+            id: components["schemas"]["Id"];
+            /** Format: date-time */
+            occurred_at: string;
+            /** @description M360's provisioning reference of an approval (R7). Internal; never shown to customers. */
+            provisioning_reference?: string;
+            request_id?: components["schemas"]["Id"];
+            sender_id: components["schemas"]["SenderIdValue"];
+            /** @enum {string} */
+            source: "portal" | "admin" | "fixture";
+            status_after?: components["schemas"]["SenderIdStatus"];
+            status_before?: components["schemas"]["SenderIdStatus"];
+        };
+        SenderIdQueue: {
+            data: components["schemas"]["SenderIdQueueEntry"][];
+            /** @description Pass as `cursor` for the next page; absent on the last page. */
+            next_cursor?: string;
+        };
+        SenderIdQueueEntry: {
+            conflicts: components["schemas"]["SenderIdConflict"][];
+            current_status?: components["schemas"]["SenderIdStatus"];
+            /** @description Customer text, at most 64 characters; render as text. */
+            customer_reference?: string;
+            organization_id: components["schemas"]["Id"];
+            organization_name: string;
+            organization_status: components["schemas"]["OrganizationStatus"];
+            /** @description Customer text, 10 to 500 characters; render as text. */
+            purpose: string;
+            request_id: components["schemas"]["Id"];
+            /** Format: date-time */
+            requested_at: string;
+            sender_id: components["schemas"]["SenderIdValue"];
+        };
+        SenderIdRejectionRequest: {
+            customer_reason: components["schemas"]["CustomerReason"];
+            reason: components["schemas"]["Reason"];
+        };
+        /** @enum {string} */
+        SenderIdRequestStatus: "pending" | "approved" | "rejected" | "withdrawn";
+        /** @enum {string} */
+        SenderIdStatus: "approved" | "suspended" | "revoked";
+        SenderIdStatusChangeRequest: {
+            /** @description Required to suspend or revoke; optional to reinstate. */
+            customer_reason?: components["schemas"]["CustomerReason"];
+            reason: components["schemas"]["Reason"];
+            sender_id: components["schemas"]["SenderIdValue"];
+        };
+        /**
+         * @description A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+         *     documented limit, R7); sender IDs created before that rule may have up to 32.
+         */
+        SenderIdValue: string;
         Session: {
             admin_user_id: components["schemas"]["Id"];
             csrf_token: string;
@@ -1138,8 +1427,9 @@ export interface components {
             };
         };
         /**
-         * @description Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin` or `invalid-state`
-         *     (an administrator's or an organization's status does not allow the action).
+         * @description Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin`, `invalid-state`
+         *     (an administrator's, an organization's, a sender ID's or a request's status does not allow the action)
+         *     or `sender-id-conflict` (another organization holds the sender ID).
          */
         Conflict: {
             headers: {
@@ -1214,7 +1504,10 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The password could not be checked now (`service-busy`). */
+        /**
+         * @description `service-busy`: the password could not be checked now, or a sender ID stayed locked by another change
+         *     or a dispatcher for more than 2 seconds (nothing changed). Retry shortly.
+         */
         ServiceBusy: {
             headers: {
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -1273,6 +1566,7 @@ export interface components {
         /** @description Optional correlation identifier, handled as in the public API. */
         RequestId: string;
         SecurityEventIdPath: components["schemas"]["Id"];
+        SenderIdRequestIdPath: components["schemas"]["Id"];
     };
     requestBodies: never;
     headers: {
@@ -2149,6 +2443,234 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    approveSenderIdRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+                request_id: components["parameters"]["SenderIdRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description The decision. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    rejectSenderIdRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+                request_id: components["parameters"]["SenderIdRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdRejectionRequest"];
+            };
+        };
+        responses: {
+            /** @description The decision. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    getOrganizationSenderIds: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's sender IDs. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSenderIds"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    reinstateSenderId: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdStatusChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description The change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    revokeSenderId: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdStatusChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description The change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    suspendSenderId: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                organization_id: components["parameters"]["OrganizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdStatusChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description The change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
     suspendOrganization: {
         parameters: {
             query?: never;
@@ -2336,6 +2858,37 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listSenderIdQueue: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of pending requests. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdQueue"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
         };
     };

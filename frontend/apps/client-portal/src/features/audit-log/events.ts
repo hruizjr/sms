@@ -19,7 +19,14 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'portal_user.create': 'User creation',
   'portal_user.unlock': 'Account unlock',
   'portal_user.sessions_revoke': 'Session revocation',
+  'sender_id.request': 'Sender ID request',
+  'sender_id.request_withdraw': 'Sender ID request withdrawal',
   'sender_id.approve': 'Sender ID approval',
+  'sender_id.reject': 'Sender ID rejection',
+  'sender_id.suspend': 'Sender ID suspension',
+  'sender_id.reinstate': 'Sender ID reinstatement',
+  'sender_id.revoke': 'Sender ID revocation',
+  'sender_id.finalize': 'Revoked sender ID messages rejected',
   'rate_limit.update': 'Rate limit change',
   'rate_limit.reset': 'Rate limit reset',
   'quota.update': 'Quota change',
@@ -94,8 +101,24 @@ export function eventTitle(event: AuditEvent): string {
       return 'Account unlocked';
     case 'portal_user.sessions_revoke':
       return 'Sessions ended';
+    case 'sender_id.request':
+      return outcome === 'success' ? 'Sender ID requested' : 'Sender ID request refused';
+    case 'sender_id.request_withdraw':
+      return outcome === 'success'
+        ? 'Sender ID request withdrawn'
+        : 'Sender ID request withdrawal refused';
     case 'sender_id.approve':
       return 'Sender ID approved';
+    case 'sender_id.reject':
+      return 'Sender ID request rejected';
+    case 'sender_id.suspend':
+      return 'Sender ID suspended';
+    case 'sender_id.reinstate':
+      return 'Sender ID reinstated';
+    case 'sender_id.revoke':
+      return 'Sender ID revoked';
+    case 'sender_id.finalize':
+      return 'Messages of a revoked sender ID rejected';
     case 'rate_limit.update':
       return 'Rate limit changed';
     case 'rate_limit.reset':
@@ -200,11 +223,21 @@ export function eventSummary(event: AuditEvent): string {
   if (event.action === 'opt_out.add' || event.action === 'opt_out.remove') return optOutText(event);
   if (event.action.startsWith('portal_user.') && event.target?.email) return event.target.email;
   if (event.details.webhook_host !== undefined) return webhookText(event);
-  if (event.details.sender_id !== undefined) return event.details.sender_id;
+  if (event.details.sender_id !== undefined) return senderIdText(event);
   const name = event.details.api_key_name;
   const reason = reasonText(event);
   if (name !== undefined) return reason === '' ? `“${name}”` : `“${name}” · ${reason}`;
   return reason;
+}
+
+/** "BRAND", "BRAND · 25 messages" for a finalization, or "BRAND · <reason for the customer>". */
+export function senderIdText(event: AuditEvent): string {
+  const { sender_id: senderId, finalized_messages: count, customer_reason: reason } = event.details;
+  if (senderId === undefined) return '';
+  if (count !== undefined) {
+    return `${senderId} · ${count === 1 ? '1 message' : `${count.toLocaleString('en-PH')} messages`}`;
+  }
+  return reason === undefined ? senderId : `${senderId} · ${reason}`;
 }
 
 /** "+63917****567" for one number, or "25 numbers" (numbers are never shown in full here). */
@@ -284,6 +317,10 @@ export function targetText(event: AuditEvent): string {
       return event.details.webhook_host !== undefined
         ? `Callback endpoint ${event.details.webhook_host}`
         : 'Callback endpoint';
+    case 'sender_id_request':
+      return event.details.sender_id !== undefined
+        ? `Request for sender ID ${event.details.sender_id}`
+        : 'Sender ID request';
     default:
       return target.type;
   }

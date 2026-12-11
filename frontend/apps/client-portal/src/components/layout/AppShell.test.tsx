@@ -75,6 +75,7 @@ describe('small-screen menu', () => {
       'Blasts',
       'Opt-outs',
       'Usage',
+      'Sender IDs',
     ]);
   });
 });
