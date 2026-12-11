@@ -205,7 +205,7 @@ func TestIntegrationPortalEndToEnd(t *testing.T) {
 	var session portalapi.Session
 	_ = json.Unmarshal(b, &session)
 	if code != http.StatusOK || session.User.Email != "owner@a.example.invalid" || session.User.Role != "owner" ||
-		session.Organization.Name != "Portal Tenant A" || len(session.Permissions) != 8 || session.CsrfToken != owner.csrf {
+		session.Organization.Name != "Portal Tenant A" || len(session.Permissions) != 10 || session.CsrfToken != owner.csrf {
 		t.Fatalf("GET session: %d %s", code, b)
 	}
 	if strings.Contains(string(b), tenantA.String()) {

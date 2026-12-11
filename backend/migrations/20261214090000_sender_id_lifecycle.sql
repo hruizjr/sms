@@ -342,9 +342,10 @@ CREATE TABLE sender_id_requests (
         AND (status <> 'rejected' OR customer_reason IS NOT NULL)
         AND (status NOT IN ('pending', 'withdrawn') OR customer_reason IS NULL))
 );
--- One pending request per organization and sender ID (G8-63).
-CREATE UNIQUE INDEX ux_sender_id_requests__tenant_id_sender_id__pending
-    ON sender_id_requests (tenant_id, sender_id) WHERE status = 'pending';
+-- One pending request per organization and sender ID (G8-63), compared by the comparison key (G8-78): "Brand" and
+-- "BRAND" are the same sender ID.
+CREATE UNIQUE INDEX ux_sender_id_requests__tenant_id_comparison_key__pending
+    ON sender_id_requests (tenant_id, comparison_key) WHERE status = 'pending';
 CREATE INDEX ix_sender_id_requests__tenant_id_created_at ON sender_id_requests (tenant_id, created_at DESC, id DESC);
 CREATE INDEX ix_sender_id_requests__tenant_id_requested_by ON sender_id_requests (tenant_id, requested_by);
 -- The review queue (oldest first) and the conflict indicator, both read by sms_admin_review.

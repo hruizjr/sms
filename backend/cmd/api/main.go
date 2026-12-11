@@ -31,6 +31,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/optout"
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid"
 	"github.com/hruizjr/sms/backend/internal/signinlimit"
 	"github.com/hruizjr/sms/backend/internal/usage"
 	"github.com/hruizjr/sms/backend/internal/webhook"
@@ -222,6 +223,7 @@ func run() error {
 			OptOuts:       optOuts,
 			Webhooks:      webhooks,
 			Billing:       billing.NewService(db),
+			SenderIDs:     senderid.NewService(db),
 			Metrics:       metrics,
 		},
 	})

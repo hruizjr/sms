@@ -168,7 +168,7 @@ var TenantActions = []Action{
 	ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
 }
 
-// senderIDActions are the sender_id actions; each names its sender ID in Details.SenderID.
+// senderIDActions are the sender_id actions; each names its sender ID in Details.SenderID, except a refusal.
 var senderIDActions = map[Action]bool{
 	ActionSenderIDRequest: true, ActionSenderIDRequestWithdraw: true, ActionSenderIDApprove: true, ActionSenderIDReject: true,
 	ActionSenderIDSuspend: true, ActionSenderIDReinstate: true, ActionSenderIDRevoke: true, ActionSenderIDFinalize: true,
@@ -528,8 +528,11 @@ func (ev Event) validate() error {
 		return fmt.Errorf("%w: outcome %q is not valid for %q", ErrInvalidEvent, ev.Outcome, ev.Action)
 	case ev.DedupKey != "" && !dedupKeyAllowed(ev.DedupKey):
 		return fmt.Errorf("%w: deduplication key %q", ErrInvalidEvent, ev.DedupKey)
-	case (ev.Details.SenderID != "") != senderIDActions[ev.Action]:
-		return fmt.Errorf("%w: a sender ID belongs to sender_id events only, and is required there", ErrInvalidEvent)
+	case ev.Details.SenderID != "" && !senderIDActions[ev.Action],
+		ev.Details.SenderID == "" && senderIDActions[ev.Action] && ev.Outcome != OutcomeDenied:
+		// A refused request (a role without the permission) is recorded before its body is read, so it names no
+		// sender ID.
+		return fmt.Errorf("%w: a sender ID belongs to sender_id events only, and is required there unless refused", ErrInvalidEvent)
 	case ev.Details.CustomerReason != "" && !senderIDDecisions[ev.Action],
 		ev.Outcome == OutcomeSuccess && ev.Details.CustomerReason == "" &&
 			(ev.Action == ActionSenderIDReject || ev.Action == ActionSenderIDSuspend || ev.Action == ActionSenderIDRevoke):

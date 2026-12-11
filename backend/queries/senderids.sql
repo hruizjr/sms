@@ -144,13 +144,19 @@ ORDER BY created_at DESC, id DESC
 LIMIT @page_limit;
 
 -- name: ListTenantSenderIDs :many
--- The organization's sender IDs with their status (the portal and admin lists), and whether messages can be sent
--- with each now (approved and within its authorization).
-SELECT sender_id, status, approval_generation, status_changed_at,
-       (status = 'approved' AND authorized_until > clock_timestamp())::boolean AS dispatchable
-FROM sender_ids
-WHERE tenant_id = @tenant_id
-ORDER BY sender_id;
+-- The organization's sender IDs with their status (the portal and admin lists), whether messages can be sent
+-- with each now (approved and within its authorization), and the reason for the customer of its latest status
+-- change ('' when the operator gave none, G8-70).
+SELECT s.sender_id, s.status, s.approval_generation, s.status_changed_at,
+       (s.status = 'approved' AND s.authorized_until > clock_timestamp())::boolean AS dispatchable,
+       COALESCE((SELECT e.customer_reason
+                 FROM sender_id_lifecycle_events e
+                 WHERE e.tenant_id = s.tenant_id AND e.sender_id = s.sender_id AND e.status_after IS NOT NULL
+                 ORDER BY e.occurred_at DESC, e.id DESC
+                 LIMIT 1), '')::text AS customer_reason
+FROM sender_ids s
+WHERE s.tenant_id = @tenant_id
+ORDER BY s.sender_id;
 
 -- History -------------------------------------------------------------------------------------------------------
 

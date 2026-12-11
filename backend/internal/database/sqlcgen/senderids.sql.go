@@ -651,11 +651,16 @@ func (q *Queries) ListSenderIDRequests(ctx context.Context, arg ListSenderIDRequ
 }
 
 const listTenantSenderIDs = `-- name: ListTenantSenderIDs :many
-SELECT sender_id, status, approval_generation, status_changed_at,
-       (status = 'approved' AND authorized_until > clock_timestamp())::boolean AS dispatchable
-FROM sender_ids
-WHERE tenant_id = $1
-ORDER BY sender_id
+SELECT s.sender_id, s.status, s.approval_generation, s.status_changed_at,
+       (s.status = 'approved' AND s.authorized_until > clock_timestamp())::boolean AS dispatchable,
+       COALESCE((SELECT e.customer_reason
+                 FROM sender_id_lifecycle_events e
+                 WHERE e.tenant_id = s.tenant_id AND e.sender_id = s.sender_id AND e.status_after IS NOT NULL
+                 ORDER BY e.occurred_at DESC, e.id DESC
+                 LIMIT 1), '')::text AS customer_reason
+FROM sender_ids s
+WHERE s.tenant_id = $1
+ORDER BY s.sender_id
 `
 
 type ListTenantSenderIDsRow struct {
@@ -664,10 +669,12 @@ type ListTenantSenderIDsRow struct {
 	ApprovalGeneration int32
 	StatusChangedAt    time.Time
 	Dispatchable       bool
+	CustomerReason     string
 }
 
-// The organization's sender IDs with their status (the portal and admin lists), and whether messages can be sent
-// with each now (approved and within its authorization).
+// The organization's sender IDs with their status (the portal and admin lists), whether messages can be sent
+// with each now (approved and within its authorization), and the reason for the customer of its latest status
+// change (” when the operator gave none, G8-70).
 func (q *Queries) ListTenantSenderIDs(ctx context.Context, tenantID pgtype.UUID) ([]ListTenantSenderIDsRow, error) {
 	rows, err := q.db.Query(ctx, listTenantSenderIDs, tenantID)
 	if err != nil {
@@ -683,6 +690,7 @@ func (q *Queries) ListTenantSenderIDs(ctx context.Context, tenantID pgtype.UUID)
 			&i.ApprovalGeneration,
 			&i.StatusChangedAt,
 			&i.Dispatchable,
+			&i.CustomerReason,
 		); err != nil {
 			return nil, err
 		}

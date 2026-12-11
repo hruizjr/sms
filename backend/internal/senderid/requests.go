@@ -2,6 +2,8 @@ package senderid
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"time"
@@ -38,6 +40,8 @@ type SenderID struct {
 	StatusChangedAt time.Time
 	// Dispatchable reports whether messages can be sent with it now: approved and within its authorization.
 	Dispatchable bool
+	// CustomerReason is the operator's reason for the customer of its latest status change, if any (G8-70).
+	CustomerReason string
 }
 
 // Request is a sender ID request as its organization sees it.
@@ -84,7 +88,7 @@ func ListSenderIDs(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID) ([]Sende
 	for _, r := range rows {
 		st := Status(r.Status)
 		out = append(out, SenderID{Value: r.SenderID, Status: st, StatusChangedAt: r.StatusChangedAt.UTC(),
-			Dispatchable: r.Dispatchable})
+			Dispatchable: r.Dispatchable, CustomerReason: r.CustomerReason})
 	}
 	return out, nil
 }
@@ -98,12 +102,37 @@ type RequestCursor struct {
 	ID        [16]byte
 }
 
-// ListRequests returns up to limit of the organization's requests, newest first, after cursor (nil: the first page).
-func (s *Service) ListRequests(ctx context.Context, tenantID tenancy.ID, after *RequestCursor, limit int) ([]Request, error) {
-	if limit < 1 || limit > MaxRequestPage {
-		return nil, fmt.Errorf("page size must be 1 to %d", MaxRequestPage)
+// String encodes the cursor for an API response (opaque to clients).
+func (c RequestCursor) String() string {
+	b := make([]byte, 0, 8+16)
+	b = binary.BigEndian.AppendUint64(b, uint64(c.CreatedAt.UnixMicro())) //nolint:gosec // G115: a time after 1970
+	b = append(b, c.ID[:]...)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// ErrInvalidCursor: a request cursor that RequestCursor.String did not write.
+var ErrInvalidCursor = errors.New("invalid cursor")
+
+// ParseRequestCursor reads a cursor written by RequestCursor.String.
+func ParseRequestCursor(s string) (RequestCursor, error) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil || len(b) != 8+16 {
+		return RequestCursor{}, ErrInvalidCursor
 	}
-	params := sqlcgen.ListSenderIDRequestsParams{TenantID: pgUUID(tenantID), PageLimit: int32(limit)} //nolint:gosec // G115: bounded
+	micros := int64(binary.BigEndian.Uint64(b[:8])) //nolint:gosec // G115: written by String
+	if micros <= 0 {
+		return RequestCursor{}, ErrInvalidCursor
+	}
+	return RequestCursor{CreatedAt: time.UnixMicro(micros).UTC(), ID: [16]byte(b[8:])}, nil
+}
+
+// ListRequests returns up to limit of the organization's requests, newest first, after cursor (nil: the first
+// page), and the cursor of the next page (nil on the last page).
+func (s *Service) ListRequests(ctx context.Context, tenantID tenancy.ID, after *RequestCursor, limit int) ([]Request, *RequestCursor, error) {
+	if limit < 1 || limit > MaxRequestPage {
+		return nil, nil, fmt.Errorf("page size must be 1 to %d", MaxRequestPage)
+	}
+	params := sqlcgen.ListSenderIDRequestsParams{TenantID: pgUUID(tenantID), PageLimit: int32(limit + 1)} //nolint:gosec // G115: bounded
 	if after != nil {
 		at := after.CreatedAt
 		params.CursorCreatedAt = &at
@@ -124,9 +153,14 @@ func (s *Service) ListRequests(ctx context.Context, tenantID tenancy.ID, after *
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list sender ID requests: %w", err)
+		return nil, nil, fmt.Errorf("list sender ID requests: %w", err)
 	}
-	return out, nil
+	if len(out) <= limit {
+		return out, nil, nil
+	}
+	out = out[:limit]
+	last := out[limit-1]
+	return out, &RequestCursor{CreatedAt: last.CreatedAt, ID: last.ID}, nil
 }
 
 // Submit records an owner's request (G8-63): one pending request per sender ID, none for a sender ID the

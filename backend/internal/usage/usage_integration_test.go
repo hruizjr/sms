@@ -17,6 +17,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/database"
 	"github.com/hruizjr/sms/backend/internal/database/dbtest"
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 )
 
@@ -30,6 +31,7 @@ type env struct {
 	ctx   context.Context
 	app   *database.DB
 	admin *database.DB
+	roles dbtest.Roles
 	svc   *Service
 }
 
@@ -48,7 +50,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(admin.Close)
-	return &env{t: t, ctx: ctx, app: app, admin: admin, svc: NewService(app)}
+	return &env{t: t, ctx: ctx, app: app, admin: admin, roles: roles, svc: NewService(app)}
 }
 
 func (e *env) tenant() (tenancy.ID, [16]byte) {
@@ -61,6 +63,8 @@ func (e *env) tenant() (tenancy.ID, [16]byte) {
 	if _, err := repo.Activate(e.ctx, t.ID); err != nil {
 		e.t.Fatal(err)
 	}
+	// The messages record names an approved sender ID (generation 1, Phase 4 Group 8).
+	senderidtest.Approve(e.t, e.ctx, e.roles, t.ID, "EXAMPLECO")
 	k, _, err := apikey.NewService(e.app).Create(e.ctx, t.ID, "usage", []apikey.Scope{apikey.ScopeMessagesSend}, audit.System, "test")
 	if err != nil {
 		e.t.Fatal(err)
@@ -76,7 +80,7 @@ func (e *env) record(tenantID tenancy.ID, keyID [16]byte, at time.Time, segments
 	err := e.app.InTenantTx(e.ctx, tenantID, func(tx pgx.Tx) error {
 		row, err := sqlcgen.New(tx).InsertMessage(e.ctx, sqlcgen.InsertMessageParams{
 			TenantID: pgtype.UUID{Bytes: tenantID, Valid: true}, Destination: "+639000000001", SenderID: "EXAMPLECO",
-			Encoding: "gsm7", SegmentCount: int32(segments), //nolint:gosec // small test values
+			SenderIDGeneration: 1, Encoding: "gsm7", SegmentCount: int32(segments), //nolint:gosec // small test values
 		})
 		if err != nil {
 			return err

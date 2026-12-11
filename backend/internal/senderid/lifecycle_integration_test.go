@@ -345,8 +345,11 @@ func TestIntegrationRequests(t *testing.T) {
 	e := newEnv(t)
 	a, owner := e.org("Requests Co")
 	first := e.request(a, owner, "FIRST")
-	if _, err := e.svc.Submit(e.ctx, a, owner, senderid.NewRequest{SenderID: "FIRST", Purpose: "The same sender ID again"}); !errors.Is(err, senderid.ErrDuplicatePending) {
-		t.Errorf("duplicate pending request: %v", err)
+	// The same sender ID under the comparison rule, in any case (G8-78).
+	for _, again := range []string{"FIRST", "first"} {
+		if _, err := e.svc.Submit(e.ctx, a, owner, senderid.NewRequest{SenderID: again, Purpose: "The same sender ID again"}); !errors.Is(err, senderid.ErrDuplicatePending) {
+			t.Errorf("duplicate pending request %q: %v", again, err)
+		}
 	}
 	if _, err := e.svc.Submit(e.ctx, a, owner, senderid.NewRequest{SenderID: "TWELVECHARSX", Purpose: "Too long for M360"}); !errors.Is(err, senderid.ErrInvalidSenderID) {
 		t.Errorf("12 characters: %v", err)
@@ -367,7 +370,7 @@ func TestIntegrationRequests(t *testing.T) {
 		t.Errorf("approve a withdrawn request: %v", err)
 	}
 	e.request(a, owner, "ONEMORE") // a slot is free again
-	pendA, err := e.svc.ListRequests(e.ctx, a, nil, 100)
+	pendA, _, err := e.svc.ListRequests(e.ctx, a, nil, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,11 +391,11 @@ func TestIntegrationRequests(t *testing.T) {
 	if err := e.svc.Withdraw(e.ctx, b, ownerB, rejected.ID); !errors.Is(err, senderid.ErrRequestNotFound) {
 		t.Errorf("another organization's request: %v", err)
 	}
-	list, err := e.svc.ListRequests(e.ctx, a, nil, 100)
+	list, _, err := e.svc.ListRequests(e.ctx, a, nil, 100)
 	if err != nil || len(list) != 12 || list[0].SenderID != "FIRST" || list[len(list)-1].Status != senderid.RequestWithdrawn {
 		t.Errorf("ListRequests: %d, %v", len(list), err)
 	}
-	if other, err := e.svc.ListRequests(e.ctx, b, nil, 100); err != nil || len(other) != 0 {
+	if other, _, err := e.svc.ListRequests(e.ctx, b, nil, 100); err != nil || len(other) != 0 {
 		t.Errorf("another organization sees %d requests, %v", len(other), err)
 	}
 }

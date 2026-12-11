@@ -46,6 +46,12 @@ func TestEventValidation(t *testing.T) {
 	if err := approval.validate(); err != nil {
 		t.Fatalf("sender ID approval: %v", err)
 	}
+	// A refused sender ID request is recorded before its body is read, so it names no sender ID.
+	refusedRequest := Event{Action: ActionSenderIDRequest, Outcome: OutcomeDenied, Actor: PortalUser(user),
+		Details: Details{Reason: ReasonInsufficientRole, Role: "viewer", RequiredPermission: "sender_ids:request"}}
+	if err := refusedRequest.validate(); err != nil {
+		t.Fatalf("refused sender ID request: %v", err)
+	}
 	for _, ev := range []Event{
 		{Action: ActionOptOutAdd, Outcome: OutcomeSuccess, Actor: APIKey(user), Details: Details{OptOutCount: 25}},
 		{Action: ActionOptOutRemove, Outcome: OutcomeSuccess, Actor: PortalUser(user), Details: Details{OptOutCount: 1, PhoneNumberMasked: "+63917****567"}},
