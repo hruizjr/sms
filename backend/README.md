@@ -42,7 +42,7 @@ functionality stays disabled** (G8-24): `admin` refuses to start with `APP_ENV=p
 
 ```
 backend/
-├── go.mod                      Module github.com/hruizjr/sms/backend; toolchain go1.27.4
+├── go.mod                      Module github.com/hruizjr/sms/backend; toolchain go1.27.5
 ├── .golangci.yml               Linter configuration (golangci-lint v2)
 ├── .env.example                Every configuration variable, with defaults
 ├── sqlc.yaml                   sqlc configuration (pgx/v5)
@@ -1036,7 +1036,7 @@ There are two ways to run the backend locally:
 The Compose stack is documented in [`infra/local/README.md`](../infra/local/README.md): one-command start,
 health checks, migration lifecycle, reset, cleanup and troubleshooting. The image is built from
 [`infra/docker/backend.Dockerfile`](../infra/docker/backend.Dockerfile):
-- **Build:** a Go 1.27.4 builder; static binaries (`CGO_ENABLED=0`, `-trimpath`).
+- **Build:** a Go 1.27.5 builder; static binaries (`CGO_ENABLED=0`, `-trimpath`).
 - **Runtime:** a distroless base, user 65532. No shell; both base images pinned by tag and digest.
 - **Contents:** `api` (the entrypoint), `migrate`, and `healthcheck`.
 
@@ -1051,9 +1051,9 @@ The rest of this section describes the native way.
 
 ### Toolchain
 
-The module pins Go **1.27.4** (`toolchain go1.27.4` in `go.mod`). Install any Go release ≥ 1.21; with the
-default `GOTOOLCHAIN=auto`, the `go` command downloads and verifies Go 1.27.4 automatically the first time
-you run it in `backend/`. To install 1.27.4 directly instead, use the installer from
+The module pins Go **1.27.5** (`toolchain go1.27.5` in `go.mod`). Install any Go release ≥ 1.21; with the
+default `GOTOOLCHAIN=auto`, the `go` command downloads and verifies Go 1.27.5 automatically the first time
+you run it in `backend/`. To install 1.27.5 directly instead, use the installer from
 <https://go.dev/dl/>. You also need Docker Desktop for the local database.
 
 ### Windows (PowerShell), step by step
@@ -1246,8 +1246,8 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 ```
 
-`govulncheck` analyses the standard library of the `go` found on your `PATH`, so run it with Go 1.27.4
-itself on `PATH` (as CI does). If your `PATH` points to an older Go that only delegates to 1.27.4,
+`govulncheck` analyses the standard library of the `go` found on your `PATH`, so run it with Go 1.27.5
+itself on `PATH` (as CI does). If your `PATH` points to an older Go that only delegates to 1.27.5,
 govulncheck reports type errors in the standard library rather than results.
 
 ## Known follow-ups
