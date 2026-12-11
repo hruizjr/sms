@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: "1.27.4"         # decision log §7.1
+  GO_VERSION: "1.27.5"         # decision log §7.1, §33
   GOTOOLCHAIN: local
   # gitleaks (MIT licence), released 2026-02-21. Exceptions are listed, with reasons, in .gitleaksignore.
   GITLEAKS_VERSION: v8.30.1

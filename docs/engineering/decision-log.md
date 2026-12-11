@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Living document — thirteen ADRs accepted (2026-11-25; ADR-0010 and ADR-0012 (limited scope) on 2026-11-26; ADR-0012 scope extended 2026-12-09); others Proposed | Project owner | 2026-12-10 |
+| Living document — thirteen ADRs accepted (2026-11-25; ADR-0010 and ADR-0012 (limited scope) on 2026-11-26; ADR-0012 scope extended 2026-12-09); others Proposed | Project owner | 2026-12-11 |
 
 ## 1. What an ADR is and why we use them
 
@@ -2284,3 +2284,19 @@ pending partner ratification**; the others are owner engineering decisions. Veri
 | G14-6 | **Load-test target (owner engineering decision under PG-10).** The design load target becomes **1,500,000 messages per day** (M360-5), with the TR-3 formula: **375 messages/s sustained for 15 minutes** (design peak) and **750 messages/s for 15 minutes** (stress), 1.3 segments per message on average. This replaces the growth figures of TR-2 and TR-3 (1,000,000 per day; 250 and 500 messages/s) for design and load testing. Results are **development measurements** on the stated hardware against the simulator, not production sizing: PG-10 still requires a re-baseline against validated pilot volume (PG-8) and M360's contracted throughput (PG-1) before production rollout |
 | G14-7 | **Load tool (engineering; development and test only).** `cmd/smsload` submits synthetic messages to the public API at a fixed rate for a fixed time through a bounded pool of workers and reports accepted, refused and failed requests and acceptance latency. It refuses a non-loopback API address unless explicitly allowed, uses only the simulator's synthetic numbers, reads API keys from a file and never prints them. Dispatch throughput and queueing delay are measured from the database (submission attempts per second; time from acceptance to hand-off); the procedure and the results are recorded in the [load test notes](../../tests/load/README.md) |
 | G14-8 | **Ordering.** The group's branch starts from `main` after prepaid credits (PR #32) merged; its pull request targets `main` |
+
+## 33. Owner decision — Go 1.27.5 security update (2026-12-11)
+
+On 2026-12-11 the owner approved moving the pinned Go toolchain of [§7.1](#71-toolchain) from **1.27.4** to **1.27.5**
+("yes, open the Go 1.27.5 PR"). `govulncheck` (the CI "Go vulnerability check") reports four Go standard-library
+advisories in 1.27.4 that reach the platform's code, all fixed in 1.27.5: GO-2026-7052 (`net/http/internal/http2`),
+GO-2026-7051 and GO-2026-7049 (`net/http`), and GO-2026-7038 (`encoding/json`). The check failed on `main` and on every
+pull request once the advisories were published. This is an owner engineering decision; it changes no API, schema or behaviour,
+and no dependency of the API module (GO-4).
+
+| # | Decision |
+| - | -------- |
+| GO-1 | **Go 1.27.5.** The same exact pin everywhere: `toolchain go1.27.5` in `backend/go.mod` and `backend/tools/go.mod` (the `go 1.27` language line is unchanged), `GO_VERSION` in the backend and security CI workflows, and the Go builder image below. The rest of §7.1 stands: the same version locally and in CI, no substitution |
+| GO-2 | **Builder image.** `infra/docker/backend.Dockerfile` builds with `golang:1.27.5-trixie`, pinned by its index digest `sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001` (recorded 2026-12-11). It replaces the Go builder row of the image table in §7; the other images are unchanged |
+| GO-3 | **Records stay as they were.** Documents that record what was measured or decided with Go 1.27.4 (the RLS evaluation's evidence base, the load-test environment, §7.1 and the image table) are not rewritten |
+| GO-4 | **Tools module.** The same advisory GO-2026-7051 is reported in `golang.org/x/net` v0.62.0 of the code-generation tools module (`backend/tools`, reached through sqlc's WASM plugin fetcher), so it is raised to **v0.64.0**, with `golang.org/x/mod`, `sync`, `sys`, `text` and `tools` moved by minimum version selection, as the module already did for earlier advisories. These are existing indirect dependencies of the code generators, never linked into the platform's binaries; the generated code is unchanged. **Approved by the owner on 2026-12-11** ("yes, approve the x/net bump") |

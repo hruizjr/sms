@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: "1.27.4"           # decision log §7; must match backend/go.mod `toolchain`
+  GO_VERSION: "1.27.5"           # decision log §7, §33; must match backend/go.mod `toolchain`
   GOTOOLCHAIN: local             # never download a different toolchain inside CI
   GOLANGCI_LINT_VERSION: v2.15.0
   GOVULNCHECK_VERSION: v1.10.0

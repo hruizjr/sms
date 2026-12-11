@@ -2,7 +2,7 @@
 # RLS evaluation — runs the PostgreSQL Row-Level Security evaluation tests (Phase 3 Group 7,
 # ADR-0010, D-141) against a DISPOSABLE PostgreSQL instance, and optionally the manual benchmark.
 #
-# Run from anywhere, on Linux, macOS, or WSL (needs docker and Go 1.27.4):
+# Run from anywhere, on Linux, macOS, or WSL (needs docker and Go 1.27.5):
 #   bash scripts/rls-evaluation.sh                  # functional tests (what CI runs)
 #   RUN_BENCHMARKS=1 bash scripts/rls-evaluation.sh # plus the indicative benchmark (manual only)
 #
