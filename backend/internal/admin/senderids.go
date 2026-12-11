@@ -244,7 +244,7 @@ func (s *Service) OrganizationSenderIDs(ctx context.Context, p Principal, id [16
 				StatusAfter: e.StatusAfter, ActorType: e.ActorType, Source: e.Source, CustomerReason: e.CustomerReason,
 				ProvisioningReference: e.ProvisioningReference, OccurredAt: e.OccurredAt.UTC()}
 			if e.RequestID.Valid {
-				rid := [16]byte(e.RequestID.Bytes)
+				rid := e.RequestID.Bytes
 				ev.RequestID = &rid
 			}
 			if e.ApprovalGeneration != nil {
@@ -366,7 +366,7 @@ func (s *Service) decide(ctx context.Context, p Principal, orgID [16]byte, actio
 			Reason: reason, TargetType: TargetSenderID, TargetID: res.SenderID, TargetTenantID: &orgID, Details: details})
 	})
 	if err != nil {
-		mapped, refusal := senderIDError(err)
+		refusal, mapped := senderIDError(err)
 		if refusal != "" {
 			s.recordRefusal(ctx, Event{Action: action, Outcome: OutcomeDenied, Actor: adminActor(p), FreshMFA: true,
 				TargetType: targetType, TargetID: target, TargetTenantID: &orgID, Details: Details{FailureReason: refusal},
@@ -383,24 +383,24 @@ func (s *Service) decide(ctx context.Context, p Principal, orgID [16]byte, actio
 	return out, nil
 }
 
-// senderIDError maps a lifecycle error to the service's error and, for a refusal by state, its audit failure
-// reason.
-func senderIDError(err error) (error, string) {
+// senderIDError maps a lifecycle error to, for a refusal by state, its audit failure reason and to the
+// service's error.
+func senderIDError(err error) (string, error) {
 	switch {
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrSessionInvalid):
-		return err, ""
+		return "", err
 	case errors.Is(err, senderid.ErrNotFound):
-		return ErrNotFound, ""
+		return "", ErrNotFound
 	case errors.Is(err, senderid.ErrRequestNotPending), errors.Is(err, senderid.ErrInvalidTransition):
-		return ErrSenderIDState, "invalid_state"
+		return "invalid_state", ErrSenderIDState
 	case errors.Is(err, senderid.ErrHeldByAnotherOrganization):
-		return ErrSenderIDHeldElsewhere, "sender_id_conflict"
+		return "sender_id_conflict", ErrSenderIDHeldElsewhere
 	case senderid.IsBusy(err):
-		return ErrSenderIDBusy, ""
+		return "", ErrSenderIDBusy
 	case errors.Is(err, senderid.ErrInvalidSenderID), errors.Is(err, senderid.ErrInvalidCustomerReason),
 		errors.Is(err, senderid.ErrCustomerReasonRequired), errors.Is(err, senderid.ErrInvalidProvisioningReference):
-		return err, ""
+		return "", err
 	default:
-		return fmt.Errorf("sender ID decision: %w", err), ""
+		return "", fmt.Errorf("sender ID decision: %w", err)
 	}
 }

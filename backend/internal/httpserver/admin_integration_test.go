@@ -50,6 +50,7 @@ type adminHTTPFixture struct {
 	router    http.Handler
 	clock     *adminTestClock
 	bootstrap *database.DB
+	app       *database.DB // sms_app, for the customer side of sender ID requests (pull request 8.5a)
 }
 
 func newAdminHTTPFixture(t *testing.T) adminHTTPFixture {
@@ -66,6 +67,7 @@ func newAdminHTTPFixture(t *testing.T) adminHTTPFixture {
 		return db
 	}
 	db := open(dbroles.Admin, "sms-admin-http-test", database.RequireAdministrationRole())
+	review := open(dbroles.AdminReview, "sms-admin-http-test-review", database.RequireReviewRole())
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		t.Fatal(err)
@@ -75,7 +77,7 @@ func newAdminHTTPFixture(t *testing.T) adminHTTPFixture {
 		t.Fatal(err)
 	}
 	clk := &adminTestClock{now: time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)}
-	svc, err := admin.NewService(db, keys, admin.WithClock(clk.Now),
+	svc, err := admin.NewService(db, keys, admin.WithClock(clk.Now), admin.WithReviewDB(review),
 		admin.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +87,12 @@ func newAdminHTTPFixture(t *testing.T) adminHTTPFixture {
 	router := NewAdminRouter(AdminRouterDeps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Metrics: observability.NewMetrics(), Readiness: readiness, Database: db, Admin: svc, Origin: testAdminOrigin,
 		Environment: "test"})
-	return adminHTTPFixture{ctx: ctx, router: router, clock: clk,
+	app, err := database.Open(ctx, roles.App, "sms-admin-http-test-app", database.RequireApplicationRole())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	return adminHTTPFixture{ctx: ctx, router: router, clock: clk, app: app,
 		bootstrap: open(dbroles.AdminBootstrap, "sms-admin-http-test-bootstrap", database.RequireBootstrapRole())}
 }
 
@@ -379,7 +386,8 @@ func TestIntegrationAdminAuthorizationMatrix(t *testing.T) {
 		}
 		checked++
 		path := strings.NewReplacer("{admin_user_id}", target, "{session_id}", target, "{organization_id}", target,
-			"{api_key_id}", target, "{operation}", "submit", "{audit_event_id}", target, "{security_event_id}", target).Replace(op.path)
+			"{api_key_id}", target, "{operation}", "submit", "{audit_event_id}", target, "{security_event_id}", target,
+			"{request_id}", target).Replace(op.path)
 		if id == "listSecurityEvents" {
 			path += "?from=2026-12-10T00:00:00Z&before=2026-12-11T00:00:00Z" // a required time range
 		}

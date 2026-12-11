@@ -145,6 +145,12 @@ const (
 	AuditActionRateLimitUpdate              AuditAction = "rate_limit.update"
 	AuditActionSecurityEventsList           AuditAction = "security_events.list"
 	AuditActionSecurityEventsRevealSourceIp AuditAction = "security_events.reveal_source_ip"
+	AuditActionSenderIdApprove              AuditAction = "sender_id.approve"
+	AuditActionSenderIdReinstate            AuditAction = "sender_id.reinstate"
+	AuditActionSenderIdReject               AuditAction = "sender_id.reject"
+	AuditActionSenderIdRequestsList         AuditAction = "sender_id_requests.list"
+	AuditActionSenderIdRevoke               AuditAction = "sender_id.revoke"
+	AuditActionSenderIdSuspend              AuditAction = "sender_id.suspend"
 	AuditActionTenantActivate               AuditAction = "tenant.activate"
 	AuditActionTenantCreate                 AuditAction = "tenant.create"
 	AuditActionTenantDataRead               AuditAction = "tenant_data.read"
@@ -209,6 +215,18 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionSecurityEventsRevealSourceIp:
 		return true
+	case AuditActionSenderIdApprove:
+		return true
+	case AuditActionSenderIdReinstate:
+		return true
+	case AuditActionSenderIdReject:
+		return true
+	case AuditActionSenderIdRequestsList:
+		return true
+	case AuditActionSenderIdRevoke:
+		return true
+	case AuditActionSenderIdSuspend:
+		return true
 	case AuditActionTenantActivate:
 		return true
 	case AuditActionTenantCreate:
@@ -226,22 +244,22 @@ func (e AuditAction) Valid() bool {
 
 // Defines values for AuditEventActorType.
 const (
-	Admin     AuditEventActorType = "admin"
-	Anonymous AuditEventActorType = "anonymous"
-	Bootstrap AuditEventActorType = "bootstrap"
-	System    AuditEventActorType = "system"
+	AuditEventActorTypeAdmin     AuditEventActorType = "admin"
+	AuditEventActorTypeAnonymous AuditEventActorType = "anonymous"
+	AuditEventActorTypeBootstrap AuditEventActorType = "bootstrap"
+	AuditEventActorTypeSystem    AuditEventActorType = "system"
 )
 
 // Valid indicates whether the value is a known member of the AuditEventActorType enum.
 func (e AuditEventActorType) Valid() bool {
 	switch e {
-	case Admin:
+	case AuditEventActorTypeAdmin:
 		return true
-	case Anonymous:
+	case AuditEventActorTypeAnonymous:
 		return true
-	case Bootstrap:
+	case AuditEventActorTypeBootstrap:
 		return true
-	case System:
+	case AuditEventActorTypeSystem:
 		return true
 	default:
 		return false
@@ -266,6 +284,24 @@ func (e AuditOutcome) Valid() bool {
 	case AuditOutcomeFailure:
 		return true
 	case AuditOutcomeSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrganizationSenderIdRequestSource.
+const (
+	OrganizationSenderIdRequestSourceFixture OrganizationSenderIdRequestSource = "fixture"
+	OrganizationSenderIdRequestSourcePortal  OrganizationSenderIdRequestSource = "portal"
+)
+
+// Valid indicates whether the value is a known member of the OrganizationSenderIdRequestSource enum.
+func (e OrganizationSenderIdRequestSource) Valid() bool {
+	switch e {
+	case OrganizationSenderIdRequestSourceFixture:
+		return true
+	case OrganizationSenderIdRequestSourcePortal:
 		return true
 	default:
 		return false
@@ -356,6 +392,114 @@ func (e SecurityEventOutcome) Valid() bool {
 	case SecurityEventOutcomeFailure:
 		return true
 	case SecurityEventOutcomeSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdConflictStatus.
+const (
+	SenderIdConflictStatusApproved  SenderIdConflictStatus = "approved"
+	SenderIdConflictStatusPending   SenderIdConflictStatus = "pending"
+	SenderIdConflictStatusSuspended SenderIdConflictStatus = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdConflictStatus enum.
+func (e SenderIdConflictStatus) Valid() bool {
+	switch e {
+	case SenderIdConflictStatusApproved:
+		return true
+	case SenderIdConflictStatusPending:
+		return true
+	case SenderIdConflictStatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdLifecycleEventActorType.
+const (
+	SenderIdLifecycleEventActorTypePlatformOperator SenderIdLifecycleEventActorType = "platform_operator"
+	SenderIdLifecycleEventActorTypePortalUser       SenderIdLifecycleEventActorType = "portal_user"
+	SenderIdLifecycleEventActorTypeSystem           SenderIdLifecycleEventActorType = "system"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdLifecycleEventActorType enum.
+func (e SenderIdLifecycleEventActorType) Valid() bool {
+	switch e {
+	case SenderIdLifecycleEventActorTypePlatformOperator:
+		return true
+	case SenderIdLifecycleEventActorTypePortalUser:
+		return true
+	case SenderIdLifecycleEventActorTypeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdLifecycleEventSource.
+const (
+	SenderIdLifecycleEventSourceAdmin   SenderIdLifecycleEventSource = "admin"
+	SenderIdLifecycleEventSourceFixture SenderIdLifecycleEventSource = "fixture"
+	SenderIdLifecycleEventSourcePortal  SenderIdLifecycleEventSource = "portal"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdLifecycleEventSource enum.
+func (e SenderIdLifecycleEventSource) Valid() bool {
+	switch e {
+	case SenderIdLifecycleEventSourceAdmin:
+		return true
+	case SenderIdLifecycleEventSourceFixture:
+		return true
+	case SenderIdLifecycleEventSourcePortal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdRequestStatus.
+const (
+	SenderIdRequestStatusApproved  SenderIdRequestStatus = "approved"
+	SenderIdRequestStatusPending   SenderIdRequestStatus = "pending"
+	SenderIdRequestStatusRejected  SenderIdRequestStatus = "rejected"
+	SenderIdRequestStatusWithdrawn SenderIdRequestStatus = "withdrawn"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdRequestStatus enum.
+func (e SenderIdRequestStatus) Valid() bool {
+	switch e {
+	case SenderIdRequestStatusApproved:
+		return true
+	case SenderIdRequestStatusPending:
+		return true
+	case SenderIdRequestStatusRejected:
+		return true
+	case SenderIdRequestStatusWithdrawn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdStatus.
+const (
+	SenderIdStatusApproved  SenderIdStatus = "approved"
+	SenderIdStatusRevoked   SenderIdStatus = "revoked"
+	SenderIdStatusSuspended SenderIdStatus = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdStatus enum.
+func (e SenderIdStatus) Valid() bool {
+	switch e {
+	case SenderIdStatusApproved:
+		return true
+	case SenderIdStatusRevoked:
+		return true
+	case SenderIdStatusSuspended:
 		return true
 	default:
 		return false
@@ -540,6 +684,10 @@ type CreateOrganizationRequest struct {
 	DisplayName string `json:"display_name"`
 }
 
+// CustomerReason A reason written for the customer (G8-70), shown in the client portal and the organization's audit log.
+// 10 to 500 characters, no control characters. Separate from the internal `reason`.
+type CustomerReason = string
+
 // EnrolmentResult defines model for EnrolmentResult.
 type EnrolmentResult struct {
 	RecoveryCodes []string `json:"recovery_codes"`
@@ -607,6 +755,53 @@ type OrganizationRateLimits struct {
 
 	// Organization One policy per operation.
 	Organization []RateLimitPolicy `json:"organization"`
+}
+
+// OrganizationSenderId defines model for OrganizationSenderId.
+type OrganizationSenderId struct {
+	ApprovalGeneration int `json:"approval_generation"`
+
+	// Dispatchable Approved and within its authorization; new messages can use it now.
+	Dispatchable bool `json:"dispatchable"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId        SenderIdValue  `json:"sender_id"`
+	Status          SenderIdStatus `json:"status"`
+	StatusChangedAt time.Time      `json:"status_changed_at"`
+}
+
+// OrganizationSenderIdRequest defines model for OrganizationSenderIdRequest.
+type OrganizationSenderIdRequest struct {
+	CreatedAt         time.Time  `json:"created_at"`
+	CustomerReason    *string    `json:"customer_reason,omitempty"`
+	CustomerReference *string    `json:"customer_reference,omitempty"`
+	DecidedAt         *time.Time `json:"decided_at,omitempty"`
+
+	// Id Opaque identifier.
+	Id      Id     `json:"id"`
+	Purpose string `json:"purpose"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId SenderIdValue `json:"sender_id"`
+
+	// Source `fixture`: recorded by the development tool `smsctl` (G8-67), not by a customer.
+	Source OrganizationSenderIdRequestSource `json:"source"`
+	Status SenderIdRequestStatus             `json:"status"`
+}
+
+// OrganizationSenderIdRequestSource `fixture`: recorded by the development tool `smsctl` (G8-67), not by a customer.
+type OrganizationSenderIdRequestSource string
+
+// OrganizationSenderIds defines model for OrganizationSenderIds.
+type OrganizationSenderIds struct {
+	// History The 200 latest lifecycle events, newest first.
+	History []SenderIdLifecycleEvent `json:"history"`
+
+	// Requests The 100 latest requests, newest first.
+	Requests  []OrganizationSenderIdRequest `json:"requests"`
+	SenderIds []OrganizationSenderId        `json:"sender_ids"`
 }
 
 // OrganizationStatus defines model for OrganizationStatus.
@@ -788,6 +983,150 @@ type SecurityEventList struct {
 // SecurityEventOutcome defines model for SecurityEventOutcome.
 type SecurityEventOutcome string
 
+// SenderIdApprovalRequest defines model for SenderIdApprovalRequest.
+type SenderIdApprovalRequest struct {
+	// CustomerReason A reason written for the customer (G8-70), shown in the client portal and the organization's audit log.
+	// 10 to 500 characters, no control characters. Separate from the internal `reason`.
+	CustomerReason *CustomerReason `json:"customer_reason,omitempty"`
+
+	// ProvisioningReference M360's reference for provisioning this sender ID (R7); no control characters.
+	ProvisioningReference string `json:"provisioning_reference"`
+
+	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
+	Reason Reason `json:"reason"`
+}
+
+// SenderIdChange defines model for SenderIdChange.
+type SenderIdChange struct {
+	ApprovalGeneration *int `json:"approval_generation,omitempty"`
+
+	// RequestId Opaque identifier.
+	RequestId *Id `json:"request_id,omitempty"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId     SenderIdValue   `json:"sender_id"`
+	StatusAfter  *SenderIdStatus `json:"status_after,omitempty"`
+	StatusBefore *SenderIdStatus `json:"status_before,omitempty"`
+}
+
+// SenderIdConflict defines model for SenderIdConflict.
+type SenderIdConflict struct {
+	// OrganizationId Opaque identifier.
+	OrganizationId   Id     `json:"organization_id"`
+	OrganizationName string `json:"organization_name"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId SenderIdValue `json:"sender_id"`
+
+	// Status `pending`: that organization has a pending request; otherwise it holds the sender ID.
+	Status SenderIdConflictStatus `json:"status"`
+}
+
+// SenderIdConflictStatus `pending`: that organization has a pending request; otherwise it holds the sender ID.
+type SenderIdConflictStatus string
+
+// SenderIdLifecycleEvent defines model for SenderIdLifecycleEvent.
+type SenderIdLifecycleEvent struct {
+	ActorType          SenderIdLifecycleEventActorType `json:"actor_type"`
+	ApprovalGeneration *int                            `json:"approval_generation,omitempty"`
+	CustomerReason     *string                         `json:"customer_reason,omitempty"`
+
+	// Event `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated` or `revoked`;
+	// later pull requests add values, so clients must accept unknown ones.
+	Event string `json:"event"`
+
+	// Id Opaque identifier.
+	Id         Id        `json:"id"`
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// ProvisioningReference M360's provisioning reference of an approval (R7). Internal; never shown to customers.
+	ProvisioningReference *string `json:"provisioning_reference,omitempty"`
+
+	// RequestId Opaque identifier.
+	RequestId *Id `json:"request_id,omitempty"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId     SenderIdValue                `json:"sender_id"`
+	Source       SenderIdLifecycleEventSource `json:"source"`
+	StatusAfter  *SenderIdStatus              `json:"status_after,omitempty"`
+	StatusBefore *SenderIdStatus              `json:"status_before,omitempty"`
+}
+
+// SenderIdLifecycleEventActorType defines model for SenderIdLifecycleEvent.ActorType.
+type SenderIdLifecycleEventActorType string
+
+// SenderIdLifecycleEventSource defines model for SenderIdLifecycleEvent.Source.
+type SenderIdLifecycleEventSource string
+
+// SenderIdQueue defines model for SenderIdQueue.
+type SenderIdQueue struct {
+	Data []SenderIdQueueEntry `json:"data"`
+
+	// NextCursor Pass as `cursor` for the next page; absent on the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// SenderIdQueueEntry defines model for SenderIdQueueEntry.
+type SenderIdQueueEntry struct {
+	Conflicts     []SenderIdConflict `json:"conflicts"`
+	CurrentStatus *SenderIdStatus    `json:"current_status,omitempty"`
+
+	// CustomerReference Customer text, at most 64 characters; render as text.
+	CustomerReference *string `json:"customer_reference,omitempty"`
+
+	// OrganizationId Opaque identifier.
+	OrganizationId     Id                 `json:"organization_id"`
+	OrganizationName   string             `json:"organization_name"`
+	OrganizationStatus OrganizationStatus `json:"organization_status"`
+
+	// Purpose Customer text, 10 to 500 characters; render as text.
+	Purpose string `json:"purpose"`
+
+	// RequestId Opaque identifier.
+	RequestId   Id        `json:"request_id"`
+	RequestedAt time.Time `json:"requested_at"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId SenderIdValue `json:"sender_id"`
+}
+
+// SenderIdRejectionRequest defines model for SenderIdRejectionRequest.
+type SenderIdRejectionRequest struct {
+	// CustomerReason A reason written for the customer (G8-70), shown in the client portal and the organization's audit log.
+	// 10 to 500 characters, no control characters. Separate from the internal `reason`.
+	CustomerReason CustomerReason `json:"customer_reason"`
+
+	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
+	Reason Reason `json:"reason"`
+}
+
+// SenderIdRequestStatus defines model for SenderIdRequestStatus.
+type SenderIdRequestStatus string
+
+// SenderIdStatus defines model for SenderIdStatus.
+type SenderIdStatus string
+
+// SenderIdStatusChangeRequest defines model for SenderIdStatusChangeRequest.
+type SenderIdStatusChangeRequest struct {
+	// CustomerReason Required to suspend or revoke; optional to reinstate.
+	CustomerReason *CustomerReason `json:"customer_reason,omitempty"`
+
+	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
+	Reason Reason `json:"reason"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId SenderIdValue `json:"sender_id"`
+}
+
+// SenderIdValue A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+// documented limit, R7); sender IDs created before that rule may have up to 32.
+type SenderIdValue = string
+
 // Session defines model for Session.
 type Session struct {
 	// AdminUserId Opaque identifier.
@@ -915,6 +1254,9 @@ type RequestId = string
 
 // SecurityEventIdPath Opaque identifier.
 type SecurityEventIdPath = Id
+
+// SenderIdRequestIdPath Opaque identifier.
+type SenderIdRequestIdPath = Id
 
 // BadRequest RFC 9457 problem details; `detail` never contains internal error text.
 type BadRequest = Problem
@@ -1175,6 +1517,57 @@ type ReactivateOrganizationParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// ApproveSenderIdRequestParams defines parameters for ApproveSenderIdRequest.
+type ApproveSenderIdRequestParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// RejectSenderIdRequestParams defines parameters for RejectSenderIdRequest.
+type RejectSenderIdRequestParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetOrganizationSenderIdsParams defines parameters for GetOrganizationSenderIds.
+type GetOrganizationSenderIdsParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// ReinstateSenderIdParams defines parameters for ReinstateSenderId.
+type ReinstateSenderIdParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// RevokeSenderIdParams defines parameters for RevokeSenderId.
+type RevokeSenderIdParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// SuspendSenderIdParams defines parameters for SuspendSenderId.
+type SuspendSenderIdParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // SuspendOrganizationParams defines parameters for SuspendOrganization.
 type SuspendOrganizationParams struct {
 	// XRequestID Optional correlation identifier, handled as in the public API.
@@ -1238,6 +1631,15 @@ type RevealSecurityEventSourceIpParams struct {
 
 	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ListSenderIdQueueParams defines parameters for ListSenderIdQueue.
+type ListSenderIdQueueParams struct {
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
 // SignOutParams defines parameters for SignOut.
@@ -1363,6 +1765,21 @@ type ResetOrganizationRateLimitJSONRequestBody = ReasonRequest
 // ReactivateOrganizationJSONRequestBody defines body for ReactivateOrganization for application/json ContentType.
 type ReactivateOrganizationJSONRequestBody = ReasonRequest
 
+// ApproveSenderIdRequestJSONRequestBody defines body for ApproveSenderIdRequest for application/json ContentType.
+type ApproveSenderIdRequestJSONRequestBody = SenderIdApprovalRequest
+
+// RejectSenderIdRequestJSONRequestBody defines body for RejectSenderIdRequest for application/json ContentType.
+type RejectSenderIdRequestJSONRequestBody = SenderIdRejectionRequest
+
+// ReinstateSenderIdJSONRequestBody defines body for ReinstateSenderId for application/json ContentType.
+type ReinstateSenderIdJSONRequestBody = SenderIdStatusChangeRequest
+
+// RevokeSenderIdJSONRequestBody defines body for RevokeSenderId for application/json ContentType.
+type RevokeSenderIdJSONRequestBody = SenderIdStatusChangeRequest
+
+// SuspendSenderIdJSONRequestBody defines body for SuspendSenderId for application/json ContentType.
+type SuspendSenderIdJSONRequestBody = SenderIdStatusChangeRequest
+
 // SuspendOrganizationJSONRequestBody defines body for SuspendOrganization for application/json ContentType.
 type SuspendOrganizationJSONRequestBody = ReasonRequest
 
@@ -1470,6 +1887,24 @@ type ServerInterface interface {
 	// ReactivateOrganization Reactivate an organization
 	// (POST /admin/v1/organizations/{organization_id}/reactivate)
 	ReactivateOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params ReactivateOrganizationParams)
+	// ApproveSenderIdRequest Approve a sender ID request
+	// (POST /admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/approve)
+	ApproveSenderIdRequest(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, requestId SenderIdRequestIdPath, params ApproveSenderIdRequestParams)
+	// RejectSenderIdRequest Reject a sender ID request
+	// (POST /admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/reject)
+	RejectSenderIdRequest(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, requestId SenderIdRequestIdPath, params RejectSenderIdRequestParams)
+	// GetOrganizationSenderIds Get an organization's sender IDs, requests and history
+	// (GET /admin/v1/organizations/{organization_id}/sender-ids)
+	GetOrganizationSenderIds(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params GetOrganizationSenderIdsParams)
+	// ReinstateSenderId Reinstate a sender ID
+	// (POST /admin/v1/organizations/{organization_id}/sender-ids/reinstate)
+	ReinstateSenderId(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params ReinstateSenderIdParams)
+	// RevokeSenderId Revoke a sender ID
+	// (POST /admin/v1/organizations/{organization_id}/sender-ids/revoke)
+	RevokeSenderId(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params RevokeSenderIdParams)
+	// SuspendSenderId Suspend a sender ID
+	// (POST /admin/v1/organizations/{organization_id}/sender-ids/suspend)
+	SuspendSenderId(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params SuspendSenderIdParams)
 	// SuspendOrganization Suspend an organization
 	// (POST /admin/v1/organizations/{organization_id}/suspend)
 	SuspendOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params SuspendOrganizationParams)
@@ -1485,6 +1920,9 @@ type ServerInterface interface {
 	// RevealSecurityEventSourceIp Reveal one security event's full source address
 	// (POST /admin/v1/security-events/{security_event_id}/source-ip)
 	RevealSecurityEventSourceIp(w http.ResponseWriter, r *http.Request, securityEventId SecurityEventIdPath, params RevealSecurityEventSourceIpParams)
+	// ListSenderIdQueue List the sender ID review queue
+	// (GET /admin/v1/sender-id-requests)
+	ListSenderIdQueue(w http.ResponseWriter, r *http.Request, params ListSenderIdQueueParams)
 	// SignOut Sign out
 	// (DELETE /admin/v1/session)
 	SignOut(w http.ResponseWriter, r *http.Request, params SignOutParams)
@@ -1674,6 +2112,42 @@ func (_ Unimplemented) ReactivateOrganization(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ApproveSenderIdRequest Approve a sender ID request
+// (POST /admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/approve)
+func (_ Unimplemented) ApproveSenderIdRequest(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, requestId SenderIdRequestIdPath, params ApproveSenderIdRequestParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RejectSenderIdRequest Reject a sender ID request
+// (POST /admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/reject)
+func (_ Unimplemented) RejectSenderIdRequest(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, requestId SenderIdRequestIdPath, params RejectSenderIdRequestParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOrganizationSenderIds Get an organization's sender IDs, requests and history
+// (GET /admin/v1/organizations/{organization_id}/sender-ids)
+func (_ Unimplemented) GetOrganizationSenderIds(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params GetOrganizationSenderIdsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReinstateSenderId Reinstate a sender ID
+// (POST /admin/v1/organizations/{organization_id}/sender-ids/reinstate)
+func (_ Unimplemented) ReinstateSenderId(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params ReinstateSenderIdParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RevokeSenderId Revoke a sender ID
+// (POST /admin/v1/organizations/{organization_id}/sender-ids/revoke)
+func (_ Unimplemented) RevokeSenderId(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params RevokeSenderIdParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SuspendSenderId Suspend a sender ID
+// (POST /admin/v1/organizations/{organization_id}/sender-ids/suspend)
+func (_ Unimplemented) SuspendSenderId(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params SuspendSenderIdParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // SuspendOrganization Suspend an organization
 // (POST /admin/v1/organizations/{organization_id}/suspend)
 func (_ Unimplemented) SuspendOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params SuspendOrganizationParams) {
@@ -1701,6 +2175,12 @@ func (_ Unimplemented) ListSecurityEvents(w http.ResponseWriter, r *http.Request
 // RevealSecurityEventSourceIp Reveal one security event's full source address
 // (POST /admin/v1/security-events/{security_event_id}/source-ip)
 func (_ Unimplemented) RevealSecurityEventSourceIp(w http.ResponseWriter, r *http.Request, securityEventId SecurityEventIdPath, params RevealSecurityEventSourceIpParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSenderIdQueue List the sender ID review queue
+// (GET /admin/v1/sender-id-requests)
+func (_ Unimplemented) ListSenderIdQueue(w http.ResponseWriter, r *http.Request, params ListSenderIdQueueParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3538,6 +4018,439 @@ func (siw *ServerInterfaceWrapper) ReactivateOrganization(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// ApproveSenderIdRequest operation middleware
+func (siw *ServerInterfaceWrapper) ApproveSenderIdRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "request_id" -------------
+	var requestId SenderIdRequestIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "request_id", chi.URLParam(r, "request_id"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ApproveSenderIdRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApproveSenderIdRequest(w, r, organizationId, requestId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RejectSenderIdRequest operation middleware
+func (siw *ServerInterfaceWrapper) RejectSenderIdRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "request_id" -------------
+	var requestId SenderIdRequestIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "request_id", chi.URLParam(r, "request_id"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RejectSenderIdRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RejectSenderIdRequest(w, r, organizationId, requestId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrganizationSenderIds operation middleware
+func (siw *ServerInterfaceWrapper) GetOrganizationSenderIds(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOrganizationSenderIdsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrganizationSenderIds(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReinstateSenderId operation middleware
+func (siw *ServerInterfaceWrapper) ReinstateSenderId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReinstateSenderIdParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReinstateSenderId(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeSenderId operation middleware
+func (siw *ServerInterfaceWrapper) RevokeSenderId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeSenderIdParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeSenderId(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SuspendSenderId operation middleware
+func (siw *ServerInterfaceWrapper) SuspendSenderId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SuspendSenderIdParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SuspendSenderId(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SuspendOrganization operation middleware
 func (siw *ServerInterfaceWrapper) SuspendOrganization(w http.ResponseWriter, r *http.Request) {
 
@@ -4025,6 +4938,73 @@ func (siw *ServerInterfaceWrapper) RevealSecurityEventSourceIp(w http.ResponseWr
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevealSecurityEventSourceIp(w, r, securityEventId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSenderIdQueue operation middleware
+func (siw *ServerInterfaceWrapper) ListSenderIdQueue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSenderIdQueueParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSenderIdQueue(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4750,6 +5730,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/v1/organizations/{organization_id}/quotas", wrapper.SetOrganizationQuotas)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/v1/sender-id-requests", wrapper.ListSenderIdQueue)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/v1/organizations/{organization_id}/sender-ids", wrapper.GetOrganizationSenderIds)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/approve", wrapper.ApproveSenderIdRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/sender-id-requests/{request_id}/reject", wrapper.RejectSenderIdRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/sender-ids/suspend", wrapper.SuspendSenderId)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/sender-ids/reinstate", wrapper.ReinstateSenderId)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/sender-ids/revoke", wrapper.RevokeSenderId)
 	})
 
 	return r

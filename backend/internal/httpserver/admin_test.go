@@ -106,7 +106,9 @@ func TestAdminOperationsMatchContract(t *testing.T) {
 		"activateOrganization", "suspendOrganization", "reactivateOrganization", "setOrganizationRateLimit",
 		"resetOrganizationRateLimit", "setApiKeyRateLimit", "resetApiKeyRateLimit", "setOrganizationQuotas",
 		// Pull request 8.4: the source-address reveals (G8-76, TD-11, TD-14).
-		"revealSecurityEventSourceIp", "revealPlatformAuditSourceIp"}
+		"revealSecurityEventSourceIp", "revealPlatformAuditSourceIp",
+		// Pull request 8.5a: the sender ID decisions (G8-62).
+		"approveSenderIdRequest", "rejectSenderIdRequest", "suspendSenderId", "reinstateSenderId", "revokeSenderId"}
 	for id, op := range adminOperations {
 		if op.stepUp != slices.Contains(stepUp, id) {
 			t.Errorf("%s: x-step-up-required = %v", id, op.stepUp)

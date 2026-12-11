@@ -75,7 +75,7 @@ test('every state-changing operation of a session requires the CSRF token', () =
 
 test('every step-up operation needs a reason of 10 to 500 characters and documents step-up-required', () => {
   const stepUp = operations.filter(({ op }) => op['x-step-up-required'] === true);
-  assert.equal(stepUp.length, 20);
+  assert.equal(stepUp.length, 25);
   for (const { path, method, op } of stepUp) {
     const schema = resolve(op.requestBody.content['application/json'].schema);
     // A source-address reveal's reason is its investigation justification (G8-76, DG-5.2).
@@ -140,6 +140,31 @@ test('source-address reveals: their own permission, fresh MFA, and one record at
     assert.ok(op.responses['404'], `${path}: 404 documented`);
   }
   for (const action of ['security_events.list', 'security_events.reveal_source_ip', 'platform_audit.reveal_source_ip']) {
+    assert.ok(spec.components.schemas.AuditAction.enum.includes(action), action);
+  }
+});
+
+test('sender IDs: the queue reads pending requests, decisions need approve and fresh MFA (G8-25, G8-62, DG-10)', () => {
+  const queue = spec.paths['/admin/v1/sender-id-requests'].get;
+  assert.equal(queue['x-required-permission'], 'sender_ids:read');
+  assert.match(queue.description, /sms_admin_review/);
+  const view = spec.paths['/admin/v1/organizations/{organization_id}/sender-ids'].get;
+  assert.equal(view['x-required-permission'], 'sender_ids:read');
+  const decisions = operations.filter(({ path, method }) => method === 'post' && /sender-id/.test(path));
+  assert.deepEqual(decisions.map(({ path }) => path.split('/').pop()).sort(),
+    ['approve', 'reinstate', 'reject', 'revoke', 'suspend']);
+  for (const { path, op } of decisions) {
+    assert.equal(op['x-required-permission'], 'sender_ids:approve', path);
+    assert.equal(op['x-step-up-required'], true, path);
+    for (const status of ['409', '503']) assert.ok(op.responses[status], `${path}: ${status} documented`);
+  }
+  const approval = spec.components.schemas.SenderIdApprovalRequest;
+  assert.ok(approval.required.includes('provisioning_reference'), 'an approval records M360 provisioning (R7)');
+  assert.ok(spec.components.schemas.SenderIdRejectionRequest.required.includes('customer_reason'));
+  // No upload or document endpoint (G8-25).
+  assert.ok(!operations.some(({ path }) => /document|upload/.test(path)));
+  for (const action of ['sender_id_requests.list', 'sender_id.approve', 'sender_id.reject', 'sender_id.suspend',
+    'sender_id.reinstate', 'sender_id.revoke']) {
     assert.ok(spec.components.schemas.AuditAction.enum.includes(action), action);
   }
 });
