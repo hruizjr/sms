@@ -25,6 +25,8 @@ const MESSAGES: Record<string, string> = {
     'This setup link is not valid: it was already used, revoked or has expired. Ask a Super Admin for a new one.',
   'mfa-enrolment-required': 'Set up your authenticator first.',
   'mfa-required': 'Complete the sign-in with your authenticator code first.',
+  'sender-id-conflict':
+    'Another organization holds this sender ID or one that differs only in case or outer spaces. One organization at a time may hold a sender ID.',
 };
 
 /** A sentence describing why the request failed. */
