@@ -124,6 +124,7 @@ func (noMetrics) AdminAuditWriteFailure()   {}
 // Service is the platform administration service. It is safe for concurrent use.
 type Service struct {
 	db         *database.DB
+	review     *database.DB // sms_admin_review: the sender ID review queue only (WithReviewDB, G8-59)
 	keys       *MFAKeyRing
 	hasher     *passwordhash.Hasher
 	hashLimits passwordhash.Limits

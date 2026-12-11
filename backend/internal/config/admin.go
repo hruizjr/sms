@@ -22,6 +22,16 @@ const (
 	EnvAdminMFAEncryptionKey      = "ADMIN_MFA_ENCRYPTION_KEY"
 	EnvAdminMFAEncryptionVersion  = "ADMIN_MFA_ENCRYPTION_KEY_VERSION"
 	EnvAdminMFAEncryptionPrevious = "ADMIN_MFA_ENCRYPTION_PREVIOUS_KEYS"
+	// The sender ID reviewer pool (sms_admin_review, G8-59): its own credentials on the same database.
+	EnvAdminReviewDBUser     = "ADMIN_REVIEW_DB_USER"
+	EnvAdminReviewDBPassword = "ADMIN_REVIEW_DB_PASSWORD"
+)
+
+// DefaultAdminReviewDBUser is the reviewer role; AdminReviewDBMaxConns its pool size (DG-6.3: a small pool used
+// only by the review queue).
+const (
+	DefaultAdminReviewDBUser = "sms_admin_review"
+	AdminReviewDBMaxConns    = 2
 )
 
 // Admin process defaults: loopback listeners on ports distinct from the API's.
@@ -37,6 +47,9 @@ type AdminConfig struct {
 	Metrics         MetricsConfig
 	Log             LogConfig
 	Database        DatabaseConfig
+	// ReviewDatabase is the sms_admin_review pool of the sender ID review queue (G8-59): Database's host, port,
+	// name, TLS mode and timeouts with its own user and password, and at most AdminReviewDBMaxConns connections.
+	ReviewDatabase  DatabaseConfig
 	ShutdownTimeout time.Duration
 	PasswordHash    PasswordHashConfig
 	// Origin is the admin application's origin (scheme://host[:port]); state-changing requests must
@@ -85,6 +98,7 @@ func LoadAdmin(lookup LookupFunc) (AdminConfig, error) {
 	}
 	cfg.Log.Level = r.logLevel(EnvLogLevel, slog.LevelInfo)
 	cfg.Database = r.database(cfg.Env)
+	cfg.ReviewDatabase = r.reviewDatabase(cfg.Database)
 	cfg.HTTP.Proxies = r.trustedProxies()
 	cfg.PasswordHash = r.passwordHash()
 	cfg.Origin = r.adminOrigin(cfg.Env)
@@ -120,6 +134,26 @@ func LoadAdmin(lookup LookupFunc) (AdminConfig, error) {
 		return AdminConfig{}, ErrAdminTrustedProxiesRequired
 	}
 	return cfg, nil
+}
+
+// reviewDatabase reads the reviewer pool's credentials (G8-59, DG-6.3 consequence 3); everything else is db's.
+func (r *reader) reviewDatabase(db DatabaseConfig) DatabaseConfig {
+	review := db
+	review.User = r.str(EnvAdminReviewDBUser, DefaultAdminReviewDBUser)
+	review.Password = ""
+	review.MaxConns = AdminReviewDBMaxConns
+	review.MinConns = 0
+	// The password is read without trimming: leading or trailing spaces may be part of it.
+	if pw, ok := r.lookup(EnvAdminReviewDBPassword); ok && pw != "" {
+		review.Password = Secret(pw)
+	} else {
+		r.fail(EnvAdminReviewDBPassword, "is required (the sender ID reviewer role's password; secrets have no default)")
+	}
+	r.identifier(EnvAdminReviewDBUser, review.User)
+	if review.User == db.User {
+		r.fail(EnvAdminReviewDBUser, "must not be %s's user %q (the reviewer role has its own credentials)", EnvDBUser, db.User)
+	}
+	return review
 }
 
 // adminOrigin reads ADMIN_ORIGIN: scheme://host[:port] with no path, query or fragment; https outside

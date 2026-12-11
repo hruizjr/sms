@@ -65,6 +65,8 @@ var (
 	ErrInvalidCustomerReason        = errors.New("the reason for the customer is 10 to 500 characters, without control characters")
 	ErrCustomerReasonRequired       = errors.New("a reason for the customer is required")
 	ErrInvalidProvisioningReference = errors.New("the M360 provisioning reference is 1 to 128 characters, without control characters")
+	// ErrInvalidExistingSenderID is ValidateExisting's error; it wraps ErrInvalidSenderID.
+	ErrInvalidExistingSenderID = fmt.Errorf("%w (an existing sender ID may have up to %d)", ErrInvalidSenderID, MaxExistingLength)
 )
 
 // ValidateRequested checks a sender ID that a customer requests (R7).
@@ -76,7 +78,7 @@ func ValidateRequested(senderID string) error {
 // that refer to existing sender IDs.
 func ValidateExisting(senderID string) error {
 	if err := validateValue(senderID, MaxExistingLength); err != nil {
-		return fmt.Errorf("a sender ID is 1 to %d characters, without control characters or surrounding spaces", MaxExistingLength)
+		return ErrInvalidExistingSenderID
 	}
 	return nil
 }

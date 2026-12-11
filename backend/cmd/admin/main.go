@@ -165,6 +165,7 @@ func serve(lookup config.LookupFunc, environ []string) error {
 		"db_name", cfg.Database.Name,
 		"db_sslmode", string(cfg.Database.SSLMode),
 		"db_max_conns", cfg.Database.MaxConns,
+		"review_db_user", cfg.ReviewDatabase.User,
 		"trusted_proxies", len(cfg.HTTP.Proxies.Prefixes),
 		"trusted_proxies_set", cfg.HTTP.Proxies.Set,
 		"mfa_key_version", keys.CurrentVersion(),
@@ -190,9 +191,29 @@ func serve(lookup config.LookupFunc, environ []string) error {
 		logger.Warn("database not reachable at startup; /readyz will report not ready", "error", err.Error())
 	}
 
+	// The sender ID reviewer pool (sms_admin_review, G8-59): used only by the review queue.
+	review, err := database.Open(ctx, cfg.ReviewDatabase, "sms-admin-review", database.RequireReviewRole())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		review.Close()
+		logger.Info("review database pool closed")
+	}()
+	pingCtx, cancel = context.WithTimeout(ctx, cfg.ReviewDatabase.ConnectTimeout)
+	err = review.Ping(pingCtx)
+	cancel()
+	if errors.Is(err, database.ErrUnsafeRole) {
+		return err
+	}
+	if err != nil {
+		logger.Warn("review database not reachable at startup", "error", err.Error())
+	}
+
 	metrics := observability.NewMetrics()
 	adminMetrics := observability.NewAdminMetrics(metrics)
 	svc, err := admin.NewService(db, keys,
+		admin.WithReviewDB(review),
 		admin.WithHashLimits(passwordhash.Limits{Concurrency: cfg.PasswordHash.Concurrency,
 			Queue: cfg.PasswordHash.Queue, MaxWait: cfg.PasswordHash.MaxWait}),
 		admin.WithRestrictedMode(cfg.Env == config.EnvironmentProduction),

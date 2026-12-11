@@ -359,6 +359,127 @@ func (q *Queries) InsertSenderIDRequest(ctx context.Context, arg InsertSenderIDR
 	return i, err
 }
 
+const listPendingSenderIDRequestsForReview = `-- name: ListPendingSenderIDRequestsForReview :many
+
+SELECT r.id, r.tenant_id, t.display_name, t.status AS organization_status, r.sender_id, r.comparison_key, r.purpose,
+       r.customer_reference, r.created_at,
+       COALESCE((SELECT s.status FROM sender_ids s WHERE s.tenant_id = r.tenant_id AND s.sender_id = r.sender_id), '')::text
+           AS current_status
+FROM sender_id_requests r
+JOIN tenants t ON t.id = r.tenant_id
+WHERE r.status = 'pending'
+  AND ($1::timestamptz IS NULL
+       OR (r.created_at, r.id) > ($1::timestamptz, $2::uuid))
+ORDER BY r.created_at, r.id
+LIMIT $3
+`
+
+type ListPendingSenderIDRequestsForReviewParams struct {
+	CursorCreatedAt *time.Time
+	CursorID        pgtype.UUID
+	PageLimit       int32
+}
+
+type ListPendingSenderIDRequestsForReviewRow struct {
+	ID                 pgtype.UUID
+	TenantID           pgtype.UUID
+	DisplayName        string
+	OrganizationStatus string
+	SenderID           string
+	ComparisonKey      string
+	Purpose            string
+	CustomerReference  *string
+	CreatedAt          time.Time
+	CurrentStatus      string
+}
+
+// Review queue (sms_admin_review, no organization context; G8-59, G8-74) ----------------------------------------
+// Pending requests of every organization, oldest first, with the organization's name and its current status of
+// the same sender ID (” when it has none; revoked after an earlier approval, for example); keyset pagination on (created_at, id). Only
+// the columns granted to sms_admin_review are read.
+func (q *Queries) ListPendingSenderIDRequestsForReview(ctx context.Context, arg ListPendingSenderIDRequestsForReviewParams) ([]ListPendingSenderIDRequestsForReviewRow, error) {
+	rows, err := q.db.Query(ctx, listPendingSenderIDRequestsForReview, arg.CursorCreatedAt, arg.CursorID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingSenderIDRequestsForReviewRow{}
+	for rows.Next() {
+		var i ListPendingSenderIDRequestsForReviewRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.DisplayName,
+			&i.OrganizationStatus,
+			&i.SenderID,
+			&i.ComparisonKey,
+			&i.Purpose,
+			&i.CustomerReference,
+			&i.CreatedAt,
+			&i.CurrentStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSenderIDConflictsForReview = `-- name: ListSenderIDConflictsForReview :many
+SELECT h.comparison_key, h.target_tenant_id AS tenant_id, t.display_name, h.original_value AS sender_id,
+       h.status, NULL::uuid AS request_id
+FROM sender_id_holders h
+JOIN tenants t ON t.id = h.target_tenant_id
+WHERE h.comparison_key = ANY ($1::text[])
+UNION ALL
+SELECT r.comparison_key, r.tenant_id, t.display_name, r.sender_id, 'pending'::text, r.id
+FROM sender_id_requests r
+JOIN tenants t ON t.id = r.tenant_id
+WHERE r.status = 'pending' AND r.comparison_key = ANY ($1::text[])
+ORDER BY 1, 3, 4
+`
+
+type ListSenderIDConflictsForReviewRow struct {
+	ComparisonKey string
+	TenantID      pgtype.UUID
+	DisplayName   string
+	SenderID      string
+	Status        string
+	RequestID     pgtype.UUID
+}
+
+// The conflict indicator (DG-10.7): the current holders (approved or suspended) and the pending requests of the
+// given comparison keys, in every organization, with the organization names (G8-61).
+func (q *Queries) ListSenderIDConflictsForReview(ctx context.Context, comparisonKeys []string) ([]ListSenderIDConflictsForReviewRow, error) {
+	rows, err := q.db.Query(ctx, listSenderIDConflictsForReview, comparisonKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSenderIDConflictsForReviewRow{}
+	for rows.Next() {
+		var i ListSenderIDConflictsForReviewRow
+		if err := rows.Scan(
+			&i.ComparisonKey,
+			&i.TenantID,
+			&i.DisplayName,
+			&i.SenderID,
+			&i.Status,
+			&i.RequestID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSenderIDKeyHolders = `-- name: ListSenderIDKeyHolders :many
 SELECT target_tenant_id, original_value, approval_generation, status, mode
 FROM sender_id_holders
@@ -401,20 +522,22 @@ func (q *Queries) ListSenderIDKeyHolders(ctx context.Context, comparisonKey stri
 }
 
 const listSenderIDLifecycleEvents = `-- name: ListSenderIDLifecycleEvents :many
-SELECT id, request_id, event, status_before, status_after, approval_generation, actor_type, source, customer_reason,
-       provisioning_reference, occurred_at
+SELECT id, sender_id, request_id, event, status_before, status_after, approval_generation, actor_type, source,
+       customer_reason, provisioning_reference, occurred_at
 FROM sender_id_lifecycle_events
-WHERE tenant_id = $1 AND sender_id = $2
-ORDER BY occurred_at, id
+WHERE tenant_id = $1
+ORDER BY occurred_at DESC, id DESC
+LIMIT $2
 `
 
 type ListSenderIDLifecycleEventsParams struct {
-	TenantID pgtype.UUID
-	SenderID string
+	TenantID  pgtype.UUID
+	PageLimit int32
 }
 
 type ListSenderIDLifecycleEventsRow struct {
 	ID                    pgtype.UUID
+	SenderID              string
 	RequestID             pgtype.UUID
 	Event                 string
 	StatusBefore          *string
@@ -427,9 +550,10 @@ type ListSenderIDLifecycleEventsRow struct {
 	OccurredAt            time.Time
 }
 
-// The organization's history of one sender ID, oldest first (the admin view; customers see their audit log).
+// The organization's most recent lifecycle history, newest first (the admin view, sms_admin in the organization's
+// context; customers see their audit log instead, which never holds the provisioning reference).
 func (q *Queries) ListSenderIDLifecycleEvents(ctx context.Context, arg ListSenderIDLifecycleEventsParams) ([]ListSenderIDLifecycleEventsRow, error) {
-	rows, err := q.db.Query(ctx, listSenderIDLifecycleEvents, arg.TenantID, arg.SenderID)
+	rows, err := q.db.Query(ctx, listSenderIDLifecycleEvents, arg.TenantID, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -439,6 +563,7 @@ func (q *Queries) ListSenderIDLifecycleEvents(ctx context.Context, arg ListSende
 		var i ListSenderIDLifecycleEventsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.SenderID,
 			&i.RequestID,
 			&i.Event,
 			&i.StatusBefore,

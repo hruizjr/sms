@@ -168,9 +168,44 @@ INSERT INTO sender_id_lifecycle_events (tenant_id, sender_id, request_id, event,
 VALUES (@tenant_id, @sender_id, @request_id, @event, 'portal_user', @actor_id, 'portal');
 
 -- name: ListSenderIDLifecycleEvents :many
--- The organization's history of one sender ID, oldest first (the admin view; customers see their audit log).
-SELECT id, request_id, event, status_before, status_after, approval_generation, actor_type, source, customer_reason,
-       provisioning_reference, occurred_at
+-- The organization's most recent lifecycle history, newest first (the admin view, sms_admin in the organization's
+-- context; customers see their audit log instead, which never holds the provisioning reference).
+SELECT id, sender_id, request_id, event, status_before, status_after, approval_generation, actor_type, source,
+       customer_reason, provisioning_reference, occurred_at
 FROM sender_id_lifecycle_events
-WHERE tenant_id = @tenant_id AND sender_id = @sender_id
-ORDER BY occurred_at, id;
+WHERE tenant_id = @tenant_id
+ORDER BY occurred_at DESC, id DESC
+LIMIT @page_limit;
+
+-- Review queue (sms_admin_review, no organization context; G8-59, G8-74) ----------------------------------------
+
+-- name: ListPendingSenderIDRequestsForReview :many
+-- Pending requests of every organization, oldest first, with the organization's name and its current status of
+-- the same sender ID ('' when it has none; revoked after an earlier approval, for example); keyset pagination on (created_at, id). Only
+-- the columns granted to sms_admin_review are read.
+SELECT r.id, r.tenant_id, t.display_name, t.status AS organization_status, r.sender_id, r.comparison_key, r.purpose,
+       r.customer_reference, r.created_at,
+       COALESCE((SELECT s.status FROM sender_ids s WHERE s.tenant_id = r.tenant_id AND s.sender_id = r.sender_id), '')::text
+           AS current_status
+FROM sender_id_requests r
+JOIN tenants t ON t.id = r.tenant_id
+WHERE r.status = 'pending'
+  AND (sqlc.narg(cursor_created_at)::timestamptz IS NULL
+       OR (r.created_at, r.id) > (sqlc.narg(cursor_created_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
+ORDER BY r.created_at, r.id
+LIMIT @page_limit;
+
+-- name: ListSenderIDConflictsForReview :many
+-- The conflict indicator (DG-10.7): the current holders (approved or suspended) and the pending requests of the
+-- given comparison keys, in every organization, with the organization names (G8-61).
+SELECT h.comparison_key, h.target_tenant_id AS tenant_id, t.display_name, h.original_value AS sender_id,
+       h.status, NULL::uuid AS request_id
+FROM sender_id_holders h
+JOIN tenants t ON t.id = h.target_tenant_id
+WHERE h.comparison_key = ANY (@comparison_keys::text[])
+UNION ALL
+SELECT r.comparison_key, r.tenant_id, t.display_name, r.sender_id, 'pending'::text, r.id
+FROM sender_id_requests r
+JOIN tenants t ON t.id = r.tenant_id
+WHERE r.status = 'pending' AND r.comparison_key = ANY (@comparison_keys::text[])
+ORDER BY 1, 3, 4;

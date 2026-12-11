@@ -14,6 +14,7 @@ func adminEnv(vars map[string]string) LookupFunc {
 		EnvAdminOrigin:               "http://127.0.0.1:5174",
 		EnvAdminMFAEncryptionKey:     syntheticMFAKey,
 		EnvAdminMFAEncryptionVersion: "1",
+		EnvAdminReviewDBPassword:     "synthetic-review",
 	}
 	for k, v := range vars {
 		base[k] = v
@@ -110,5 +111,32 @@ func TestLoadAdminBootstrap(t *testing.T) {
 	}
 	if _, err := LoadAdminBootstrap(env(map[string]string{EnvAppEnv: "test", EnvAdminOrigin: "http://admin.example.com"})); err == nil {
 		t.Fatal("http origin outside development accepted")
+	}
+}
+
+func TestLoadAdminReviewDatabase(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadAdmin(adminEnv(map[string]string{EnvDBHost: "db.internal", EnvDBMaxConns: "8"}))
+	if err != nil {
+		t.Fatalf("LoadAdmin: %v", err)
+	}
+	r := cfg.ReviewDatabase
+	if r.User != DefaultAdminReviewDBUser || r.Host != "db.internal" || r.MaxConns != AdminReviewDBMaxConns || r.MinConns != 0 ||
+		r.Password.Reveal() != "synthetic-review" || cfg.Database.MaxConns != 8 {
+		t.Errorf("review database = %+v", r)
+	}
+	for name, vars := range map[string]map[string]string{
+		"no password":  {EnvAdminReviewDBPassword: ""},
+		"main user":    {EnvAdminReviewDBUser: DefaultDBUser},
+		"invalid user": {EnvAdminReviewDBUser: strings.Repeat("r", 64)},
+	} {
+		if _, err := LoadAdmin(adminEnv(vars)); err == nil {
+			t.Errorf("%s: LoadAdmin succeeded", name)
+		}
+	}
+	// The password never appears in an error.
+	_, err = LoadAdmin(adminEnv(map[string]string{EnvAdminReviewDBUser: DefaultDBUser}))
+	if err == nil || strings.Contains(err.Error(), "synthetic-review") {
+		t.Errorf("error = %v", err)
 	}
 }
