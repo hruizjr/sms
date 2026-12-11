@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { click, type } from '../../test/actions';
 import {
@@ -49,7 +49,9 @@ describe('administrators page', () => {
   it('lists administrators with role and status, without actions on one’s own row', async () => {
     renderApp('/administrators', handler());
     await screen.findAllByText('ops@example.invalid');
-    expect(document.title).toBe('Admin · Administrators');
+    await waitFor(() => {
+      expect(document.title).toBe('Admin · Administrators');
+    });
     expect(within(row('invited@example.invalid')).getByText('Invited')).toBeInTheDocument();
     expect(within(row('invited@example.invalid')).getByText('Never')).toBeInTheDocument();
     expect(within(row('super-admin@example.invalid')).getByText('You')).toBeInTheDocument();

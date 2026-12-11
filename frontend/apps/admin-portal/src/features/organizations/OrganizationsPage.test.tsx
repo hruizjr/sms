@@ -43,7 +43,9 @@ describe('organizations page', () => {
     );
     const link = await screen.findByRole('link', { name: 'Example Retail Co' });
     expect(link).toHaveAttribute('href', `/organizations/${ORG_ID}`);
-    expect(document.title).toBe('Admin · Organizations');
+    await waitFor(() => {
+      expect(document.title).toBe('Admin · Organizations');
+    });
     const row = screen.getByRole('link', { name: 'Example Logistics Inc' }).closest('tr');
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText('Pending')).toBeInTheDocument();
