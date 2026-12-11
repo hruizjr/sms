@@ -42,11 +42,11 @@ const (
 
 // AdminConfig is the configuration of cmd/admin.
 type AdminConfig struct {
-	Env             Environment
-	HTTP            HTTPConfig
-	Metrics         MetricsConfig
-	Log             LogConfig
-	Database        DatabaseConfig
+	Env      Environment
+	HTTP     HTTPConfig
+	Metrics  MetricsConfig
+	Log      LogConfig
+	Database DatabaseConfig
 	// ReviewDatabase is the sms_admin_review pool of the sender ID review queue (G8-59): Database's host, port,
 	// name, TLS mode and timeouts with its own user and password, and at most AdminReviewDBMaxConns connections.
 	ReviewDatabase  DatabaseConfig
