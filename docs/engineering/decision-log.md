@@ -2291,11 +2291,12 @@ On 2026-12-11 the owner approved moving the pinned Go toolchain of [§7.1](#71-t
 ("yes, open the Go 1.27.5 PR"). `govulncheck` (the CI "Go vulnerability check") reports four Go standard-library
 advisories in 1.27.4 that reach the platform's code, all fixed in 1.27.5: GO-2026-7052 (`net/http/internal/http2`),
 GO-2026-7051 and GO-2026-7049 (`net/http`), and GO-2026-7038 (`encoding/json`). The check failed on `main` and on every
-pull request once the advisories were published. This is an owner engineering decision; it changes no dependency, API,
-schema or behaviour.
+pull request once the advisories were published. This is an owner engineering decision; it changes no API, schema or behaviour,
+and no dependency of the API module (GO-4).
 
 | # | Decision |
 | - | -------- |
 | GO-1 | **Go 1.27.5.** The same exact pin everywhere: `toolchain go1.27.5` in `backend/go.mod` and `backend/tools/go.mod` (the `go 1.27` language line is unchanged), `GO_VERSION` in the backend and security CI workflows, and the Go builder image below. The rest of §7.1 stands: the same version locally and in CI, no substitution |
 | GO-2 | **Builder image.** `infra/docker/backend.Dockerfile` builds with `golang:1.27.5-trixie`, pinned by its index digest `sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001` (recorded 2026-12-11). It replaces the Go builder row of the image table in §7; the other images are unchanged |
 | GO-3 | **Records stay as they were.** Documents that record what was measured or decided with Go 1.27.4 (the RLS evaluation's evidence base, the load-test environment, §7.1 and the image table) are not rewritten |
+| GO-4 | **Tools module.** The same advisory GO-2026-7051 is reported in `golang.org/x/net` v0.62.0 of the code-generation tools module (`backend/tools`, reached through sqlc's WASM plugin fetcher), so it is raised to **v0.64.0**, with `golang.org/x/mod`, `sync`, `sys`, `text` and `tools` moved by minimum version selection, as the module already did for earlier advisories. These are existing indirect dependencies of the code generators, never linked into the platform's binaries; the generated code is unchanged. Owner confirmation requested in the pull request |
