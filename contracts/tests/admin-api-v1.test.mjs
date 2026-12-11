@@ -75,11 +75,13 @@ test('every state-changing operation of a session requires the CSRF token', () =
 
 test('every step-up operation needs a reason of 10 to 500 characters and documents step-up-required', () => {
   const stepUp = operations.filter(({ op }) => op['x-step-up-required'] === true);
-  assert.equal(stepUp.length, 18);
+  assert.equal(stepUp.length, 20);
   for (const { path, method, op } of stepUp) {
     const schema = resolve(op.requestBody.content['application/json'].schema);
-    assert.ok(schema.required.includes('reason'), `${method} ${path}`);
-    const reason = resolve(schema.properties.reason);
+    // A source-address reveal's reason is its investigation justification (G8-76, DG-5.2).
+    const field = path.endsWith('/source-ip') ? 'justification' : 'reason';
+    assert.ok(schema.required.includes(field), `${method} ${path}`);
+    const reason = resolve(schema.properties[field]);
     assert.equal(reason.minLength, 10);
     assert.equal(reason.maxLength, 500);
     assert.ok(op.responses['403'], `${method} ${path}: 403 documented`);
@@ -101,4 +103,43 @@ test('no response contains a password, and secrets appear only where they are is
 test('audit records show masked source addresses only (G8-76)', () => {
   const ip = spec.components.schemas.AuditEvent.properties.source_ip;
   assert.match(ip.description, /Masked \(IPv4 \/24, IPv6 \/48\)/);
+});
+
+test('security events: a required time range, capped pages, masked addresses, no export (DG-5, G8-76, TD-12, TD-13)', () => {
+  const list = spec.paths['/admin/v1/security-events'].get;
+  assert.equal(list['x-required-permission'], 'security_events:read');
+  const params = Object.fromEntries((list.parameters ?? []).map(resolve).map((p) => [p.name, p]));
+  assert.equal(params.from.required, true);
+  assert.equal(params.before.required, true);
+  assert.equal(params.limit.schema.maximum, 100);
+  assert.ok(params.source_prefix, 'masked-prefix filter');
+  assert.ok(!params.source_ip, 'no exact-address search (TD-12)');
+  const event = spec.components.schemas.SecurityEvent.properties;
+  assert.ok(!('source_ip' in event), 'a security event never carries a full address');
+  assert.match(event.source_ip_masked.description, /Masked \(IPv4 \/24, IPv6 \/48\)/);
+  assert.match(event.user_agent.description, /512/);
+  // Only the list and the reveal: no export or bulk download of security events.
+  const ops = operations.filter(({ path }) => path.startsWith('/admin/v1/security-events'));
+  assert.deepEqual(ops.map(({ method, path }) => `${method} ${path}`).sort(), [
+    'get /admin/v1/security-events',
+    'post /admin/v1/security-events/{security_event_id}/source-ip',
+  ]);
+});
+
+test('source-address reveals: their own permission, fresh MFA, and one record at a time (TD-11, TD-14)', () => {
+  const reveals = {
+    '/admin/v1/security-events/{security_event_id}/source-ip': 'security_events:reveal_source_ip',
+    '/admin/v1/platform-audit-events/{audit_event_id}/source-ip': 'platform_audit:reveal_source_ip',
+  };
+  for (const [path, permission] of Object.entries(reveals)) {
+    const op = spec.paths[path].post;
+    assert.equal(op['x-required-permission'], permission, path);
+    assert.equal(op['x-step-up-required'], true, path);
+    const result = resolve(op.responses['200'].content['application/json'].schema);
+    assert.deepEqual(Object.keys(result.properties), ['source_ip'], path);
+    assert.ok(op.responses['404'], `${path}: 404 documented`);
+  }
+  for (const action of ['security_events.list', 'security_events.reveal_source_ip', 'platform_audit.reveal_source_ip']) {
+    assert.ok(spec.components.schemas.AuditAction.enum.includes(action), action);
+  }
 });

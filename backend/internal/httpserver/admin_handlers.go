@@ -461,7 +461,7 @@ func (a *adminAPI) ListPlatformAuditEvents(w http.ResponseWriter, r *http.Reques
 			ActorEmail: optionalString(rec.ActorEmail), Action: rec.Action, Outcome: adminapi.AuditOutcome(rec.Outcome),
 			TargetType: optionalString(rec.TargetType), TargetId: optionalString(rec.TargetID), FreshMfa: rec.FreshMFA,
 			Reason: optionalString(rec.Reason), RequestId: optionalString(rec.RequestID), SourceIp: optionalString(rec.SourceIP),
-			UserAgent: optionalString(rec.UserAgent), Details: map[string]any{}}
+			UserAgent: optionalString(rec.UserAgent), UserAgentTruncated: &rec.UserAgentTruncated, Details: map[string]any{}}
 		if rec.ActorAdminID != nil {
 			id := adminapi.Id(*rec.ActorAdminID)
 			ev.ActorAdminId = &id

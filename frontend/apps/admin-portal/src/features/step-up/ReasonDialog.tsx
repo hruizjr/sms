@@ -25,6 +25,13 @@ export type ReasonDialogProps = {
   run: (reason: string) => Promise<void>;
   /** Called with a failed action's error, so that the caller can show its own field errors. */
   onError?: (error: unknown) => void;
+  /**
+   * The reason field's label, hint and request field (default: "Reason", the audit hint and "reason").
+   * A source-address reveal asks for its investigation justification instead (G8-76).
+   */
+  reasonLabel?: string;
+  reasonHint?: string;
+  reasonField?: string;
 };
 
 /**
@@ -43,6 +50,9 @@ export function ReasonDialog({
   validate,
   run,
   onError,
+  reasonLabel = 'Reason',
+  reasonHint = 'Why you are doing this, for the platform administration audit (10 to 500 characters).',
+  reasonField = 'reason',
 }: ReasonDialogProps) {
   const withFreshMfa = useFreshMfa();
   const [reason, setReason] = useState('');
@@ -77,7 +87,7 @@ export function ReasonDialog({
         setFailure('Not done: the action needs a current authenticator code.');
         return;
       }
-      setReasonError(fieldError(error, '/reason'));
+      setReasonError(fieldError(error, `/${reasonField}`));
       onError?.(error);
       setFailure(problemMessage(error, 'The action failed. Try again.'));
     }
@@ -110,8 +120,8 @@ export function ReasonDialog({
         )}
         {children}
         <TextAreaField
-          label="Reason"
-          name="reason"
+          label={reasonLabel}
+          name={reasonField}
           rows={3}
           maxLength={MAX_REASON}
           value={reason}
@@ -120,7 +130,7 @@ export function ReasonDialog({
             setReason(e.target.value.replace(/[\r\n\t]+/g, ' '));
           }}
           error={reasonError}
-          hint="Why you are doing this, for the platform administration audit (10 to 500 characters)."
+          hint={reasonHint}
           required
         />
       </form>

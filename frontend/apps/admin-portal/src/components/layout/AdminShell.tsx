@@ -29,8 +29,8 @@ type NavSection = { label: string; items: NavItem[] };
 
 /*
  * Pull request 8.2 has the administrators and the administrator's own account; 8.3 adds the
- * organizations, whose pages hold their rate limits and quotas; sender IDs and security events join in
- * 8.4 and 8.5 (G8-85). An item is shown only when the session has its permission; the server enforces
+ * organizations, whose pages hold their rate limits and quotas; 8.4 adds the security events and the
+ * platform audit; sender IDs join in 8.5 (G8-85). An item is shown only when the session has its permission; the server enforces
  * every permission regardless.
  */
 const NAV: NavSection[] = [
@@ -55,6 +55,20 @@ const NAV: NavSection[] = [
         icon: 'users',
         permission: 'admin_users:read',
         isCurrent: (p) => p.startsWith('/administrators'),
+      },
+      {
+        to: '/security-events',
+        label: 'Security events',
+        icon: 'shield',
+        permission: 'security_events:read',
+        isCurrent: (p) => p.startsWith('/security-events'),
+      },
+      {
+        to: '/platform-audit',
+        label: 'Platform audit',
+        icon: 'clock',
+        permission: 'platform_audit:read',
+        isCurrent: (p) => p.startsWith('/platform-audit'),
       },
     ],
   },

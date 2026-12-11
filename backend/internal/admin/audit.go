@@ -51,6 +51,13 @@ const (
 	// ActionTenantDataRead is an audited read of one organization's data, with the data area in the details
 	// (DG-4.6, DG-6.1 rule 4).
 	ActionTenantDataRead Action = "tenant_data.read"
+
+	// Platform security events and source-address reveals (pull request 8.4; DG-5, G8-76, TD-11 to TD-14).
+	// ActionSecurityEventsList is an audited read of the security events with its filters (DG-5.3); the
+	// reveals record one full source address shown to an administrator, never deduplicated (G8-76).
+	ActionSecurityEventsList           Action = "security_events.list"
+	ActionSecurityEventsRevealSourceIP Action = "security_events.reveal_source_ip"
+	ActionPlatformAuditRevealSourceIP  Action = "platform_audit.reveal_source_ip"
 )
 
 // Actions lists every action of this pull request (the audit page's filter and the tests).
@@ -61,6 +68,7 @@ var Actions = []Action{
 	ActionStepUp, ActionPlatformAuditList, ActionProductionEnabled,
 	ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionTenantDataRead,
+	ActionSecurityEventsList, ActionSecurityEventsRevealSourceIP, ActionPlatformAuditRevealSourceIP,
 }
 
 // StepUpActions are the actions that need a fresh-MFA window and a reason (G8-37). The table's CHECK
@@ -70,6 +78,7 @@ var StepUpActions = []Action{
 	ActionMFAReset, ActionSessionsRevoke, ActionRecoveryCodesRegenerate, ActionPasswordChange,
 	ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate,
+	ActionSecurityEventsRevealSourceIP, ActionPlatformAuditRevealSourceIP,
 }
 
 // OrganizationActions are the actions that affect one organization: a successful record names it in
@@ -120,6 +129,9 @@ const (
 	TargetTenant          = "tenant"
 	TargetRateLimitPolicy = "rate_limit_policy"
 	TargetQuota           = "quota"
+	// TargetSecurityEvent and TargetAuditEvent: the record whose full source address was revealed.
+	TargetSecurityEvent = "platform_security_event"
+	TargetAuditEvent    = "platform_audit_event"
 )
 
 // Details are the closed, non-secret details of a record (at most 4 KiB, G8-51). Never a password,

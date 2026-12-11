@@ -4,10 +4,10 @@ info:
   version: 0.1.0-draft
   summary: Session-authenticated API used only by the platform's own admin application.
   description: |
-    **Status: draft contract (Phase 4 Group 8, pull requests 8.1 and 8.2 of G8-85): internal administrator identity,
-    MFA, sessions, administrator management and the platform administration audit.** Design decisions G8-11
-    to G8-85 (decision log §25) apply. Tenant, sender ID, rate-limit, quota and security-event operations are
-    added by later pull requests.
+    **Status: draft contract (Phase 4 Group 8, pull requests 8.1 to 8.4 of G8-85): internal administrator identity,
+    MFA, sessions, administrator management, the platform administration audit, organizations, rate limits and
+    quotas, and platform security events.** Design decisions G8-11 to G8-85 (decision log §25) apply. Sender ID
+    operations are added by a later pull request.
 
     This API is served by `cmd/admin` only, under `/admin/v1`, on the admin origin (G8-18, G8-20). The client
     API process never serves it, and this process serves neither `/v1` nor `/portal/v1`. Production admin
@@ -86,6 +86,10 @@ tags:
     description: The organization registry; create, activate, suspend and reactivate organizations (G8-6).
   - name: Limits and quotas
     description: One organization's request-rate policies and usage quotas (G8-8, G7-5).
+  - name: Security events
+    description: |
+      Platform security events (G8-9, G8-57): events that identify no authenticated identity. Source addresses
+      are masked; one event's full address is revealed with fresh MFA and a justification, and audited (G8-76).
 security:
   - admin_session: []
 paths:
@@ -945,6 +949,173 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
+  /admin/v1/platform-audit-events/{audit_event_id}/source-ip:
+    post:
+      tags: [Platform audit]
+      operationId: revealPlatformAuditSourceIp
+      summary: Reveal one platform audit record's full source address
+      description: |
+        Super Admin only (TD-14). Needs fresh MFA and a `justification` of 10 to 500 characters (the reason of
+        the reveal). Every reveal is recorded as `platform_audit.reveal_source_ip` with the record's ID, the
+        justification and the fresh-MFA flag, never deduplicated, and the address is returned only after that
+        record is committed. A record without a source address receives `404`. The response is `no-store`; the
+        admin application keeps the address only while the record is open.
+      x-required-permission: platform_audit:reveal_source_ip
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AuditEventIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevealRequest'
+      responses:
+        '200':
+          description: The full source address.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevealedSourceAddress'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/security-events:
+    get:
+      tags: [Security events]
+      operationId: listSecurityEvents
+      summary: List platform security events
+      description: |
+        Newest first, within a required time range of at most 31 days (`400` otherwise). Filters: action,
+        outcome and a masked source prefix (an IPv4 prefix of at most /24 or an IPv6 prefix of at most /48, no
+        host bits; no exact-address search, TD-12). The read is recorded before any event is returned, with its
+        filters, once per administrator and filter set per five minutes; if it cannot be recorded the request
+        fails (`500`). Source addresses are masked (IPv4 /24, IPv6 /48; G8-76). User agents are display strings:
+        control, format, separator and private-use characters are escaped visibly and the text is cut at 512
+        characters (TD-13). There is no export.
+      x-required-permission: security_events:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: from
+          in: query
+          required: true
+          description: Events at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - name: before
+          in: query
+          required: true
+          description: Events before this time; at most 31 days after `from`.
+          schema:
+            type: string
+            format: date-time
+        - name: action
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SecurityEventAction'
+        - name: outcome
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SecurityEventOutcome'
+        - name: source_prefix
+          in: query
+          required: false
+          description: A masked prefix in CIDR notation, for example `203.0.113.0/24` or `2001:db8:1234::/48`.
+          schema:
+            type: string
+            minLength: 9
+            maxLength: 64
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: A page of events.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityEventList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/security-events/{security_event_id}/source-ip:
+    post:
+      tags: [Security events]
+      operationId: revealSecurityEventSourceIp
+      summary: Reveal one security event's full source address
+      description: |
+        Super Admin and Operations (TD-11). Needs fresh MFA and a `justification` of 10 to 500 characters.
+        Every reveal is recorded as `security_events.reveal_source_ip` with the event's ID, the justification
+        and the fresh-MFA flag, never deduplicated, and the address is returned only after that record is
+        committed (G8-76). An event without a source address receives `404`. The response is `no-store`; the
+        admin application keeps the address only while the event is open.
+      x-required-permission: security_events:reveal_source_ip
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/SecurityEventIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevealRequest'
+      responses:
+        '200':
+          description: The full source address.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevealedSourceAddress'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /admin/v1/organizations:
     get:
       tags: [Organizations]
@@ -1504,6 +1675,18 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Id'
+    AuditEventIdPath:
+      name: audit_event_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    SecurityEventIdPath:
+      name: security_event_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
     RateLimitOperationPath:
       name: operation
       in: path
@@ -1694,6 +1877,23 @@ components:
       properties:
         reason:
           $ref: '#/components/schemas/Reason'
+    RevealRequest:
+      type: object
+      additionalProperties: false
+      required: [justification]
+      properties:
+        justification:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Why the full address is needed (the investigation), 10–500 characters, no control characters.
+    RevealedSourceAddress:
+      type: object
+      required: [source_ip]
+      properties:
+        source_ip:
+          type: string
+          description: The full address of that one record (IPv4-mapped addresses as IPv4).
     SetupTokenRequest:
       type: object
       additionalProperties: false
@@ -2191,6 +2391,9 @@ components:
         - quota.update
         - platform_audit.list
         - tenant_data.read
+        - security_events.list
+        - security_events.reveal_source_ip
+        - platform_audit.reveal_source_ip
         - admin.production_enabled
     AuditOutcome:
       type: string
@@ -2235,6 +2438,10 @@ components:
           description: Masked (IPv4 /24, IPv6 /48).
         user_agent:
           type: string
+          description: A display string (TD-13); see `SecurityEvent.user_agent`.
+        user_agent_truncated:
+          type: boolean
+          description: The user agent was cut at 512 characters.
         details:
           type: object
           additionalProperties: true
@@ -2247,6 +2454,60 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AuditEvent'
+        next_cursor:
+          type: string
+    SecurityEventAction:
+      type: string
+      description: The actions of platform security events (G6-1, DG-5.1).
+      enum:
+        - portal.sign_in
+        - portal.sign_in_rate_limited
+        - opt_out.platform_add
+        - opt_out.platform_remove
+        - admin.sign_in
+        - admin.sign_in_throttled
+    SecurityEventOutcome:
+      type: string
+      enum: [success, failure, denied]
+    SecurityEvent:
+      type: object
+      required: [id, occurred_at, action, outcome, user_agent_truncated, details]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        occurred_at:
+          type: string
+          format: date-time
+        action:
+          type: string
+          description: A `SecurityEventAction`; later groups may add values, so clients must accept unknown ones.
+        outcome:
+          $ref: '#/components/schemas/SecurityEventOutcome'
+        request_id:
+          type: string
+        source_ip_masked:
+          type: string
+          description: Masked (IPv4 /24, IPv6 /48). Absent when the event has no source address.
+        user_agent:
+          type: string
+          description: |
+            A display string (TD-13): characters of the Unicode categories Cc, Cf, Zl, Zp and Co and invalid
+            UTF-8 bytes are escaped visibly (`\uXXXX`, `\UXXXXXXXX`, `\xXX`; a backslash as `\\`), at most 512
+            characters. Render it as text only.
+        user_agent_truncated:
+          type: boolean
+        details:
+          type: object
+          additionalProperties: true
+          description: Closed, non-secret details (at most 2 KiB), for example a masked phone number.
+    SecurityEventList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityEvent'
         next_cursor:
           type: string
     Problem:

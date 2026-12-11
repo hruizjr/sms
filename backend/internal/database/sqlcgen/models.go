@@ -5,6 +5,7 @@
 package sqlcgen
 
 import (
+	"net/netip"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -43,6 +44,17 @@ type AdminUser struct {
 type PlatformOptOut struct {
 	PhoneNumber string
 	CreatedAt   time.Time
+}
+
+type PlatformSecurityEvent struct {
+	ID         pgtype.UUID
+	OccurredAt time.Time
+	Action     string
+	Outcome    string
+	RequestID  *string
+	SourceIp   *netip.Addr
+	UserAgent  *string
+	Details    []byte
 }
 
 // Platform-owned tenant registry (no tenant_id, no RLS). Retention class: account; period undefined, subject to legal review.

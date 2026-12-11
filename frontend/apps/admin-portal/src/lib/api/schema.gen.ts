@@ -515,6 +515,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/platform-audit-events/{audit_event_id}/source-ip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal one platform audit record's full source address
+         * @description Super Admin only (TD-14). Needs fresh MFA and a `justification` of 10 to 500 characters (the reason of
+         *     the reveal). Every reveal is recorded as `platform_audit.reveal_source_ip` with the record's ID, the
+         *     justification and the fresh-MFA flag, never deduplicated, and the address is returned only after that
+         *     record is committed. A record without a source address receives `404`. The response is `no-store`; the
+         *     admin application keeps the address only while the record is open.
+         */
+        post: operations["revealPlatformAuditSourceIp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/security-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List platform security events
+         * @description Newest first, within a required time range of at most 31 days (`400` otherwise). Filters: action,
+         *     outcome and a masked source prefix (an IPv4 prefix of at most /24 or an IPv6 prefix of at most /48, no
+         *     host bits; no exact-address search, TD-12). The read is recorded before any event is returned, with its
+         *     filters, once per administrator and filter set per five minutes; if it cannot be recorded the request
+         *     fails (`500`). Source addresses are masked (IPv4 /24, IPv6 /48; G8-76). User agents are display strings:
+         *     control, format, separator and private-use characters are escaped visibly and the text is cut at 512
+         *     characters (TD-13). There is no export.
+         */
+        get: operations["listSecurityEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/security-events/{security_event_id}/source-ip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal one security event's full source address
+         * @description Super Admin and Operations (TD-11). Needs fresh MFA and a `justification` of 10 to 500 characters.
+         *     Every reveal is recorded as `security_events.reveal_source_ip` with the event's ID, the justification
+         *     and the fresh-MFA flag, never deduplicated, and the address is returned only after that record is
+         *     committed (G8-76). An event without a source address receives `404`. The response is `no-store`; the
+         *     admin application keeps the address only while the event is open.
+         */
+        post: operations["revealSecurityEventSourceIp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/session": {
         parameters: {
             query?: never;
@@ -720,7 +794,7 @@ export interface components {
             scopes: string[];
         };
         /** @enum {string} */
-        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "platform_audit.list" | "tenant_data.read" | "admin.production_enabled";
+        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "platform_audit.list" | "tenant_data.read" | "security_events.list" | "security_events.reveal_source_ip" | "platform_audit.reveal_source_ip" | "admin.production_enabled";
         AuditEvent: {
             /** @description An `AuditAction`; later pull requests add values, so clients must accept unknown ones. */
             action: string;
@@ -745,7 +819,10 @@ export interface components {
             target_id?: string;
             target_tenant_id?: components["schemas"]["Id"];
             target_type?: string;
+            /** @description A display string (TD-13); see `SecurityEvent.user_agent`. */
             user_agent?: string;
+            /** @description The user agent was cut at 512 characters. */
+            user_agent_truncated?: boolean;
         };
         AuditEventList: {
             data: components["schemas"]["AuditEvent"][];
@@ -911,6 +988,14 @@ export interface components {
         RecoveryCodeStatus: {
             remaining: number;
         };
+        RevealedSourceAddress: {
+            /** @description The full address of that one record (IPv4-mapped addresses as IPv4). */
+            source_ip: string;
+        };
+        RevealRequest: {
+            /** @description Why the full address is needed (the investigation), 10–500 characters, no control characters. */
+            justification: string;
+        };
         RoleChangeRequest: {
             reason: components["schemas"]["Reason"];
             role: components["schemas"]["AdminRole"];
@@ -920,6 +1005,39 @@ export interface components {
             recovery_code?: string;
             totp_code?: string;
         };
+        SecurityEvent: {
+            /** @description A `SecurityEventAction`; later groups may add values, so clients must accept unknown ones. */
+            action: string;
+            /** @description Closed, non-secret details (at most 2 KiB), for example a masked phone number. */
+            details: {
+                [key: string]: unknown;
+            };
+            id: components["schemas"]["Id"];
+            /** Format: date-time */
+            occurred_at: string;
+            outcome: components["schemas"]["SecurityEventOutcome"];
+            request_id?: string;
+            /** @description Masked (IPv4 /24, IPv6 /48). Absent when the event has no source address. */
+            source_ip_masked?: string;
+            /**
+             * @description A display string (TD-13): characters of the Unicode categories Cc, Cf, Zl, Zp and Co and invalid
+             *     UTF-8 bytes are escaped visibly (`\uXXXX`, `\UXXXXXXXX`, `\xXX`; a backslash as `\\`), at most 512
+             *     characters. Render it as text only.
+             */
+            user_agent?: string;
+            user_agent_truncated: boolean;
+        };
+        /**
+         * @description The actions of platform security events (G6-1, DG-5.1).
+         * @enum {string}
+         */
+        SecurityEventAction: "portal.sign_in" | "portal.sign_in_rate_limited" | "opt_out.platform_add" | "opt_out.platform_remove" | "admin.sign_in" | "admin.sign_in_throttled";
+        SecurityEventList: {
+            data: components["schemas"]["SecurityEvent"][];
+            next_cursor?: string;
+        };
+        /** @enum {string} */
+        SecurityEventOutcome: "success" | "failure" | "denied";
         Session: {
             admin_user_id: components["schemas"]["Id"];
             csrf_token: string;
@@ -1147,12 +1265,14 @@ export interface components {
     parameters: {
         AdminUserIdPath: components["schemas"]["Id"];
         ApiKeyIdPath: components["schemas"]["Id"];
+        AuditEventIdPath: components["schemas"]["Id"];
         /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
         CsrfToken: string;
         OrganizationIdPath: components["schemas"]["Id"];
         RateLimitOperationPath: components["schemas"]["RateLimitOperation"];
         /** @description Optional correlation identifier, handled as in the public API. */
         RequestId: string;
+        SecurityEventIdPath: components["schemas"]["Id"];
     };
     requestBodies: never;
     headers: {
@@ -2103,6 +2223,119 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    revealPlatformAuditSourceIp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                audit_event_id: components["parameters"]["AuditEventIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevealRequest"];
+            };
+        };
+        responses: {
+            /** @description The full source address. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevealedSourceAddress"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listSecurityEvents: {
+        parameters: {
+            query: {
+                action?: components["schemas"]["SecurityEventAction"];
+                /** @description Events before this time; at most 31 days after `from`. */
+                before: string;
+                cursor?: string;
+                /** @description Events at or after this time. */
+                from: string;
+                limit?: number;
+                outcome?: components["schemas"]["SecurityEventOutcome"];
+                /** @description A masked prefix in CIDR notation, for example `203.0.113.0/24` or `2001:db8:1234::/48`. */
+                source_prefix?: string;
+            };
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of events. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityEventList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    revealSecurityEventSourceIp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                security_event_id: components["parameters"]["SecurityEventIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevealRequest"];
+            };
+        };
+        responses: {
+            /** @description The full source address. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevealedSourceAddress"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
     };

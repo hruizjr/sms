@@ -93,8 +93,21 @@ Pull request 8.3 adds **Organizations** (under "Customers", `tenants:read`; the 
 
 The client portal's audit log shows these changes with the actor "Platform administrator", never a name or reason.
 
-Security events and sender IDs follow in pull requests 8.4 and 8.5; the platform audit page's pull request is an open
-owner question. Not here yet, each needing separate owner approval: billing administration; router, data-fetching, form or
+Pull request 8.4 adds, under "Platform":
+
+- **Security events** (`security_events:read`, Super Admins and Operations): sign-ins to both portals, their rate
+  limits and the platform opt-out list, newest first, for the last hour, 24 hours, 7 days or 31 days, filtered by
+  event, outcome and a masked source network (for example `203.0.113.0/24`; an exact address is refused); each search
+  is recorded in the platform audit;
+- **Platform audit** (`platform_audit:read`, Super Admins; owner decision G8-86): every administrative action,
+  sign-in and audited read, with the administrator, the reason, fresh MFA and the target, filtered by action, outcome
+  and period;
+- both show masked source addresses (IPv4 /24, IPv6 /48). **Reveal** (`security_events:reveal_source_ip`, or
+  `platform_audit:reveal_source_ip` for the audit) asks for a justification (10 to 500 characters) and fresh MFA, and
+  shows the full address in a dialog only; closing it forgets the address, which is never put in the list, the URL or
+  browser storage. User agents and details are rendered as text, never as markup (TD-13).
+
+Sender IDs follow in pull request 8.5. Not here yet, each needing separate owner approval: billing administration; router, data-fetching, form or
 headless UI libraries.
 
 ## Structure

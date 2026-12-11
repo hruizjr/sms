@@ -68,8 +68,10 @@ func (s *Service) Authorize(ctx context.Context, p Principal, perm Permission) e
 // where it has one in this pull request, otherwise the closest read.
 func actionForDenial(perm Permission) Action {
 	switch perm {
-	case PermPlatformAuditRead, PermPlatformAuditRevealSourceIP:
+	case PermPlatformAuditRead:
 		return ActionPlatformAuditList
+	case PermPlatformAuditRevealSourceIP:
+		return ActionPlatformAuditRevealSourceIP
 	case PermTenantsCreate:
 		return ActionTenantCreate
 	case PermRateLimitsRead, PermQuotasRead:
@@ -78,6 +80,10 @@ func actionForDenial(perm Permission) Action {
 		return ActionRateLimitUpdate
 	case PermQuotasManage:
 		return ActionQuotaUpdate
+	case PermSecurityEventsRead:
+		return ActionSecurityEventsList
+	case PermSecurityEventsRevealSourceIP:
+		return ActionSecurityEventsRevealSourceIP
 	default:
 		return ActionStepUp // recorded as a refused privileged request; the permission is in the details
 	}
@@ -659,7 +665,7 @@ type AuditFilter struct {
 }
 
 // AuditRecord is one platform audit record as shown in the admin application. The source address is
-// masked (the audited reveal is added with its endpoint in a later pull request).
+// masked (RevealAuditSourceIP reveals one, TD-14); the user agent is the sanitized display string (TD-13).
 type AuditRecord struct {
 	ID             [16]byte
 	OccurredAt     time.Time
@@ -677,7 +683,9 @@ type AuditRecord struct {
 	RequestID      string
 	SourceIP       string
 	UserAgent      string
-	Details        []byte
+	// UserAgentTruncated reports that UserAgent was cut by DisplayText.
+	UserAgentTruncated bool
+	Details            []byte
 }
 
 // Audit page sizes.
@@ -765,7 +773,8 @@ func (s *Service) ListAudit(ctx context.Context, p Principal, f AuditFilter) ([]
 			rec.TargetTenantID = ptr(r.TargetTenantID.Bytes)
 		}
 		rec.ActorEmail, rec.ActorRole, rec.TargetType = deref(r.ActorEmail), deref(r.ActorRole), deref(r.TargetType)
-		rec.TargetID, rec.Reason, rec.RequestID, rec.UserAgent = deref(r.TargetID), deref(r.Reason), deref(r.RequestID), deref(r.UserAgent)
+		rec.TargetID, rec.Reason, rec.RequestID = deref(r.TargetID), deref(r.Reason), deref(r.RequestID)
+		rec.UserAgent, rec.UserAgentTruncated = DisplayText(deref(r.UserAgent))
 		if r.SourceIp != nil {
 			rec.SourceIP = MaskSourceIP(*r.SourceIp)
 		}

@@ -42,7 +42,8 @@ const (
 	billingVersion   = 20261210230000 // migrations/20261210230000_create_billing.sql
 	fairVersion      = 20261210235000 // migrations/20261210235000_fair_sending.sql
 	adminVersion     = 20261211090000 // migrations/20261211090000_create_platform_administration.sql
-	latestVersion    = 20261212090000 // migrations/20261212090000_admin_organizations_and_limits.sql
+	orgsVersion      = 20261212090000 // migrations/20261212090000_admin_organizations_and_limits.sql
+	latestVersion    = 20261213090000 // migrations/20261213090000_admin_security_events.sql
 )
 
 func testContext(t *testing.T) context.Context {
@@ -177,13 +178,25 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		t.Errorf("second Up() = %d results, %v; want 0, nil", len(again), err)
 	}
 
-	// Down rolls back one migration at a time (local development and tests only): first the administration
-	// grants and audit constraints of pull request 8.3 (no table; sms_admin loses its access to the registry),
-	// then the platform administration tables, then the fair sending changes, then the billing tables, then the webhook tables, then
+	// Down rolls back one migration at a time (local development and tests only): first the security events
+	// grant and audit constraints of pull request 8.4 (no table; sms_admin can no longer read security
+	// events), then the administration grants and audit constraints of pull request 8.3 (no table; sms_admin
+	// loses its access to the registry), then the platform administration tables, then the fair sending changes, then the billing tables, then the webhook tables, then
 	// the opt-out tables, then the blast tables,
 	// then the API limits and usage tables, then the security audit and sign-in limit tables, then the portal
 	// tables, then the messaging tables, then the tenants table, then the baseline. Rolling back past
 	// zero is reported.
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("Down() error: %v", err)
+	}
+	assertVersion(t, ctx, runner, orgsVersion)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, want) {
+		t.Errorf("tables after rolling back the admin security events migration = %v, want %v", got, want)
+	}
+	var adminReadsEvents bool
+	if err := db.Pool().QueryRow(ctx, `SELECT has_table_privilege('sms_admin', 'platform_security_events', 'SELECT')`).Scan(&adminReadsEvents); err != nil || adminReadsEvents {
+		t.Errorf("sms_admin can still read platform security events after the rollback (%v)", err)
+	}
 	if _, err := runner.Down(ctx); err != nil {
 		t.Fatalf("Down() error: %v", err)
 	}
@@ -461,10 +474,14 @@ func TestIntegrationSecurityMigrationLockTimeout(t *testing.T) {
 			OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_platform_security_events__action'
 				AND pg_get_constraintdef(oid) LIKE '%admin.sign_in%')`,
 			"platform_security_events"},
-		{"admin organizations and limits migration", latestVersion, adminVersion, `SELECT EXISTS (SELECT 1 FROM pg_constraint
+		{"admin organizations and limits migration", orgsVersion, adminVersion, `SELECT EXISTS (SELECT 1 FROM pg_constraint
 			WHERE conname = 'ck_security_audit_events__actor' AND pg_get_constraintdef(oid) LIKE '%platform_operator%')
 			OR has_table_privilege('sms_admin', 'tenants', 'SELECT')`,
 			"security_audit_events"},
+		{"admin security events migration", latestVersion, orgsVersion, `SELECT EXISTS (SELECT 1 FROM pg_constraint
+			WHERE conname = 'ck_platform_admin_audit_events__action' AND pg_get_constraintdef(oid) LIKE '%security_events.list%')
+			OR has_table_privilege('sms_admin', 'platform_security_events', 'SELECT')`,
+			"platform_admin_audit_events"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
