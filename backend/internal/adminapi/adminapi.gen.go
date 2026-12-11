@@ -97,19 +97,19 @@ func (e AdminRole) Valid() bool {
 
 // Defines values for AdminStatus.
 const (
-	Active   AdminStatus = "active"
-	Disabled AdminStatus = "disabled"
-	Invited  AdminStatus = "invited"
+	AdminStatusActive   AdminStatus = "active"
+	AdminStatusDisabled AdminStatus = "disabled"
+	AdminStatusInvited  AdminStatus = "invited"
 )
 
 // Valid indicates whether the value is a known member of the AdminStatus enum.
 func (e AdminStatus) Valid() bool {
 	switch e {
-	case Active:
+	case AdminStatusActive:
 		return true
-	case Disabled:
+	case AdminStatusDisabled:
 		return true
-	case Invited:
+	case AdminStatusInvited:
 		return true
 	default:
 		return false
@@ -139,6 +139,14 @@ const (
 	AdminStepUp                  AuditAction = "admin.step_up"
 	AdminThrottled               AuditAction = "admin.throttled"
 	PlatformAuditList            AuditAction = "platform_audit.list"
+	QuotaUpdate                  AuditAction = "quota.update"
+	RateLimitReset               AuditAction = "rate_limit.reset"
+	RateLimitUpdate              AuditAction = "rate_limit.update"
+	TenantActivate               AuditAction = "tenant.activate"
+	TenantCreate                 AuditAction = "tenant.create"
+	TenantDataRead               AuditAction = "tenant_data.read"
+	TenantReactivate             AuditAction = "tenant.reactivate"
+	TenantSuspend                AuditAction = "tenant.suspend"
 )
 
 // Valid indicates whether the value is a known member of the AuditAction enum.
@@ -185,6 +193,22 @@ func (e AuditAction) Valid() bool {
 	case AdminThrottled:
 		return true
 	case PlatformAuditList:
+		return true
+	case QuotaUpdate:
+		return true
+	case RateLimitReset:
+		return true
+	case RateLimitUpdate:
+		return true
+	case TenantActivate:
+		return true
+	case TenantCreate:
+		return true
+	case TenantDataRead:
+		return true
+	case TenantReactivate:
+		return true
+	case TenantSuspend:
 		return true
 	default:
 		return false
@@ -233,6 +257,45 @@ func (e AuditOutcome) Valid() bool {
 	case Failure:
 		return true
 	case Success:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrganizationStatus.
+const (
+	OrganizationStatusActive    OrganizationStatus = "active"
+	OrganizationStatusPending   OrganizationStatus = "pending"
+	OrganizationStatusSuspended OrganizationStatus = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the OrganizationStatus enum.
+func (e OrganizationStatus) Valid() bool {
+	switch e {
+	case OrganizationStatusActive:
+		return true
+	case OrganizationStatusPending:
+		return true
+	case OrganizationStatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RateLimitOperation.
+const (
+	Read   RateLimitOperation = "read"
+	Submit RateLimitOperation = "submit"
+)
+
+// Valid indicates whether the value is a known member of the RateLimitOperation enum.
+func (e RateLimitOperation) Valid() bool {
+	switch e {
+	case Read:
+		return true
+	case Submit:
 		return true
 	default:
 		return false
@@ -328,6 +391,20 @@ type AdminUserList struct {
 	Data []AdminUser `json:"data"`
 }
 
+// ApiKeyRateLimits defines model for ApiKeyRateLimits.
+type ApiKeyRateLimits struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id Opaque identifier.
+	Id    Id     `json:"id"`
+	Label string `json:"label"`
+
+	// LastUsedAt Absent when the key was never used.
+	LastUsedAt *time.Time        `json:"last_used_at,omitempty"`
+	Policies   []RateLimitPolicy `json:"policies"`
+	Scopes     []string          `json:"scopes"`
+}
+
 // AuditAction defines model for AuditAction.
 type AuditAction string
 
@@ -392,6 +469,12 @@ type CompleteSetupRequest struct {
 	TotpCode string `json:"totp_code"`
 }
 
+// CreateOrganizationRequest defines model for CreateOrganizationRequest.
+type CreateOrganizationRequest struct {
+	// DisplayName 1–200 characters after trimming, no control characters. Names need not be unique.
+	DisplayName string `json:"display_name"`
+}
+
 // EnrolmentResult defines model for EnrolmentResult.
 type EnrolmentResult struct {
 	RecoveryCodes []string `json:"recovery_codes"`
@@ -424,6 +507,46 @@ type InviteRequest struct {
 	Role   AdminRole `json:"role"`
 }
 
+// Organization defines model for Organization.
+type Organization struct {
+	CreatedAt   time.Time `json:"created_at"`
+	DisplayName string    `json:"display_name"`
+
+	// Id Opaque identifier.
+	Id        Id                 `json:"id"`
+	Status    OrganizationStatus `json:"status"`
+	UpdatedAt time.Time          `json:"updated_at"`
+}
+
+// OrganizationList defines model for OrganizationList.
+type OrganizationList struct {
+	Data []Organization `json:"data"`
+
+	// NextCursor Pass as `cursor` for the next page; absent on the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// OrganizationQuotas defines model for OrganizationQuotas.
+type OrganizationQuotas struct {
+	// Quotas Quotas on accepted messages and segments per Asia/Manila day and month (G7-8). An absent field is no
+	// quota.
+	Quotas    Quotas      `json:"quotas"`
+	ThisMonth UsageTotals `json:"this_month"`
+	Today     UsageTotals `json:"today"`
+}
+
+// OrganizationRateLimits defines model for OrganizationRateLimits.
+type OrganizationRateLimits struct {
+	// ApiKeys The organization's active API keys, oldest first.
+	ApiKeys []ApiKeyRateLimits `json:"api_keys"`
+
+	// Organization One policy per operation.
+	Organization []RateLimitPolicy `json:"organization"`
+}
+
+// OrganizationStatus defines model for OrganizationStatus.
+type OrganizationStatus string
+
 // OwnSession defines model for OwnSession.
 type OwnSession struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -453,6 +576,70 @@ type Problem struct {
 	Status    int           `json:"status"`
 	Title     string        `json:"title"`
 	Type      string        `json:"type"`
+}
+
+// QuotaChange defines model for QuotaChange.
+type QuotaChange struct {
+	Changed bool `json:"changed"`
+
+	// Current Quotas on accepted messages and segments per Asia/Manila day and month (G7-8). An absent field is no
+	// quota.
+	Current Quotas `json:"current"`
+
+	// Previous Quotas on accepted messages and segments per Asia/Manila day and month (G7-8). An absent field is no
+	// quota.
+	Previous Quotas `json:"previous"`
+}
+
+// Quotas Quotas on accepted messages and segments per Asia/Manila day and month (G7-8). An absent field is no
+// quota.
+type Quotas struct {
+	DailyMessages   *int64 `json:"daily_messages,omitempty"`
+	DailySegments   *int64 `json:"daily_segments,omitempty"`
+	MonthlyMessages *int64 `json:"monthly_messages,omitempty"`
+	MonthlySegments *int64 `json:"monthly_segments,omitempty"`
+}
+
+// QuotasRequest The four quotas replace the current ones; an absent field removes that quota.
+type QuotasRequest struct {
+	DailyMessages   *int64 `json:"daily_messages,omitempty"`
+	DailySegments   *int64 `json:"daily_segments,omitempty"`
+	MonthlyMessages *int64 `json:"monthly_messages,omitempty"`
+	MonthlySegments *int64 `json:"monthly_segments,omitempty"`
+
+	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
+	Reason Reason `json:"reason"`
+}
+
+// RateLimitChange defines model for RateLimitChange.
+type RateLimitChange struct {
+	Changed  bool            `json:"changed"`
+	Current  RateLimitPolicy `json:"current"`
+	Previous RateLimitPolicy `json:"previous"`
+}
+
+// RateLimitOperation The class of request a token bucket limits (message submissions, or reads of messages).
+type RateLimitOperation string
+
+// RateLimitPolicy defines model for RateLimitPolicy.
+type RateLimitPolicy struct {
+	Capacity int `json:"capacity"`
+
+	// IsDefault True for the approved default (G7-1), false for an override.
+	IsDefault bool `json:"is_default"`
+
+	// Operation The class of request a token bucket limits (message submissions, or reads of messages).
+	Operation         RateLimitOperation `json:"operation"`
+	RequestsPerSecond int                `json:"requests_per_second"`
+}
+
+// RateLimitRequest defines model for RateLimitRequest.
+type RateLimitRequest struct {
+	Capacity int `json:"capacity"`
+
+	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
+	Reason            Reason `json:"reason"`
+	RequestsPerSecond int    `json:"requests_per_second"`
 }
 
 // Reason The internal reason, 10–500 characters, no control characters (G8-15).
@@ -583,11 +770,29 @@ type TotpEnrolment struct {
 	Secret string `json:"secret"`
 }
 
+// UsageTotals defines model for UsageTotals.
+type UsageTotals struct {
+	Messages int64 `json:"messages"`
+
+	// PeriodStart The period's first Asia/Manila date.
+	PeriodStart openapi_types.Date `json:"period_start"`
+	Segments    int64              `json:"segments"`
+}
+
 // AdminUserIdPath Opaque identifier.
 type AdminUserIdPath = Id
 
+// ApiKeyIdPath Opaque identifier.
+type ApiKeyIdPath = Id
+
 // CsrfToken defines model for CsrfToken.
 type CsrfToken = string
+
+// OrganizationIdPath Opaque identifier.
+type OrganizationIdPath = Id
+
+// RateLimitOperationPath The class of request a token bucket limits (message submissions, or reads of messages).
+type RateLimitOperationPath = RateLimitOperation
 
 // RequestId defines model for RequestId.
 type RequestId = string
@@ -748,6 +953,118 @@ type RevokeOwnSessionParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// ListOrganizationsParams defines parameters for ListOrganizations.
+type ListOrganizationsParams struct {
+	Status *OrganizationStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Q A case-insensitive part of the organization's name.
+	Q      *string `form:"q,omitempty" json:"q,omitempty"`
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// CreateOrganizationParams defines parameters for CreateOrganization.
+type CreateOrganizationParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetOrganizationParams defines parameters for GetOrganization.
+type GetOrganizationParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// ActivateOrganizationParams defines parameters for ActivateOrganization.
+type ActivateOrganizationParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// SetApiKeyRateLimitParams defines parameters for SetApiKeyRateLimit.
+type SetApiKeyRateLimitParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ResetApiKeyRateLimitParams defines parameters for ResetApiKeyRateLimit.
+type ResetApiKeyRateLimitParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetOrganizationQuotasParams defines parameters for GetOrganizationQuotas.
+type GetOrganizationQuotasParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// SetOrganizationQuotasParams defines parameters for SetOrganizationQuotas.
+type SetOrganizationQuotasParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetOrganizationRateLimitsParams defines parameters for GetOrganizationRateLimits.
+type GetOrganizationRateLimitsParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// SetOrganizationRateLimitParams defines parameters for SetOrganizationRateLimit.
+type SetOrganizationRateLimitParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ResetOrganizationRateLimitParams defines parameters for ResetOrganizationRateLimit.
+type ResetOrganizationRateLimitParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// ReactivateOrganizationParams defines parameters for ReactivateOrganization.
+type ReactivateOrganizationParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// SuspendOrganizationParams defines parameters for SuspendOrganization.
+type SuspendOrganizationParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // ListPlatformAuditEventsParams defines parameters for ListPlatformAuditEvents.
 type ListPlatformAuditEventsParams struct {
 	ActorAdminId   *Id           `form:"actor_admin_id,omitempty" json:"actor_admin_id,omitempty"`
@@ -866,6 +1183,33 @@ type ChangeOwnPasswordJSONRequestBody = ChangePasswordRequest
 // RegenerateRecoveryCodesJSONRequestBody defines body for RegenerateRecoveryCodes for application/json ContentType.
 type RegenerateRecoveryCodesJSONRequestBody = ReasonRequest
 
+// CreateOrganizationJSONRequestBody defines body for CreateOrganization for application/json ContentType.
+type CreateOrganizationJSONRequestBody = CreateOrganizationRequest
+
+// ActivateOrganizationJSONRequestBody defines body for ActivateOrganization for application/json ContentType.
+type ActivateOrganizationJSONRequestBody = ReasonRequest
+
+// SetApiKeyRateLimitJSONRequestBody defines body for SetApiKeyRateLimit for application/json ContentType.
+type SetApiKeyRateLimitJSONRequestBody = RateLimitRequest
+
+// ResetApiKeyRateLimitJSONRequestBody defines body for ResetApiKeyRateLimit for application/json ContentType.
+type ResetApiKeyRateLimitJSONRequestBody = ReasonRequest
+
+// SetOrganizationQuotasJSONRequestBody defines body for SetOrganizationQuotas for application/json ContentType.
+type SetOrganizationQuotasJSONRequestBody = QuotasRequest
+
+// SetOrganizationRateLimitJSONRequestBody defines body for SetOrganizationRateLimit for application/json ContentType.
+type SetOrganizationRateLimitJSONRequestBody = RateLimitRequest
+
+// ResetOrganizationRateLimitJSONRequestBody defines body for ResetOrganizationRateLimit for application/json ContentType.
+type ResetOrganizationRateLimitJSONRequestBody = ReasonRequest
+
+// ReactivateOrganizationJSONRequestBody defines body for ReactivateOrganization for application/json ContentType.
+type ReactivateOrganizationJSONRequestBody = ReasonRequest
+
+// SuspendOrganizationJSONRequestBody defines body for SuspendOrganization for application/json ContentType.
+type SuspendOrganizationJSONRequestBody = ReasonRequest
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
 
@@ -928,6 +1272,45 @@ type ServerInterface interface {
 	// RevokeOwnSession End one of my sessions
 	// (DELETE /admin/v1/me/sessions/{session_id})
 	RevokeOwnSession(w http.ResponseWriter, r *http.Request, sessionId Id, params RevokeOwnSessionParams)
+	// ListOrganizations List organizations
+	// (GET /admin/v1/organizations)
+	ListOrganizations(w http.ResponseWriter, r *http.Request, params ListOrganizationsParams)
+	// CreateOrganization Create an organization
+	// (POST /admin/v1/organizations)
+	CreateOrganization(w http.ResponseWriter, r *http.Request, params CreateOrganizationParams)
+	// GetOrganization Get an organization
+	// (GET /admin/v1/organizations/{organization_id})
+	GetOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params GetOrganizationParams)
+	// ActivateOrganization Activate an organization
+	// (POST /admin/v1/organizations/{organization_id}/activate)
+	ActivateOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params ActivateOrganizationParams)
+	// SetApiKeyRateLimit Set one active API key's rate-limit policy for one operation
+	// (PUT /admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation})
+	SetApiKeyRateLimit(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, apiKeyId ApiKeyIdPath, operation RateLimitOperationPath, params SetApiKeyRateLimitParams)
+	// ResetApiKeyRateLimit Reset one active API key's rate-limit policy for one operation to the default
+	// (POST /admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation}/reset)
+	ResetApiKeyRateLimit(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, apiKeyId ApiKeyIdPath, operation RateLimitOperationPath, params ResetApiKeyRateLimitParams)
+	// GetOrganizationQuotas Get an organization's quotas and current usage
+	// (GET /admin/v1/organizations/{organization_id}/quotas)
+	GetOrganizationQuotas(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params GetOrganizationQuotasParams)
+	// SetOrganizationQuotas Set an organization's quotas
+	// (PUT /admin/v1/organizations/{organization_id}/quotas)
+	SetOrganizationQuotas(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params SetOrganizationQuotasParams)
+	// GetOrganizationRateLimits Get an organization's rate-limit policies
+	// (GET /admin/v1/organizations/{organization_id}/rate-limits)
+	GetOrganizationRateLimits(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params GetOrganizationRateLimitsParams)
+	// SetOrganizationRateLimit Set the organization's rate-limit policy for one operation
+	// (PUT /admin/v1/organizations/{organization_id}/rate-limits/{operation})
+	SetOrganizationRateLimit(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, operation RateLimitOperationPath, params SetOrganizationRateLimitParams)
+	// ResetOrganizationRateLimit Reset the organization's rate-limit policy for one operation to the default
+	// (POST /admin/v1/organizations/{organization_id}/rate-limits/{operation}/reset)
+	ResetOrganizationRateLimit(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, operation RateLimitOperationPath, params ResetOrganizationRateLimitParams)
+	// ReactivateOrganization Reactivate an organization
+	// (POST /admin/v1/organizations/{organization_id}/reactivate)
+	ReactivateOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params ReactivateOrganizationParams)
+	// SuspendOrganization Suspend an organization
+	// (POST /admin/v1/organizations/{organization_id}/suspend)
+	SuspendOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params SuspendOrganizationParams)
 	// ListPlatformAuditEvents List platform administration audit records
 	// (GET /admin/v1/platform-audit-events)
 	ListPlatformAuditEvents(w http.ResponseWriter, r *http.Request, params ListPlatformAuditEventsParams)
@@ -1045,6 +1428,84 @@ func (_ Unimplemented) ListOwnSessions(w http.ResponseWriter, r *http.Request, p
 // RevokeOwnSession End one of my sessions
 // (DELETE /admin/v1/me/sessions/{session_id})
 func (_ Unimplemented) RevokeOwnSession(w http.ResponseWriter, r *http.Request, sessionId Id, params RevokeOwnSessionParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListOrganizations List organizations
+// (GET /admin/v1/organizations)
+func (_ Unimplemented) ListOrganizations(w http.ResponseWriter, r *http.Request, params ListOrganizationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateOrganization Create an organization
+// (POST /admin/v1/organizations)
+func (_ Unimplemented) CreateOrganization(w http.ResponseWriter, r *http.Request, params CreateOrganizationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOrganization Get an organization
+// (GET /admin/v1/organizations/{organization_id})
+func (_ Unimplemented) GetOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params GetOrganizationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ActivateOrganization Activate an organization
+// (POST /admin/v1/organizations/{organization_id}/activate)
+func (_ Unimplemented) ActivateOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params ActivateOrganizationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetApiKeyRateLimit Set one active API key's rate-limit policy for one operation
+// (PUT /admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation})
+func (_ Unimplemented) SetApiKeyRateLimit(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, apiKeyId ApiKeyIdPath, operation RateLimitOperationPath, params SetApiKeyRateLimitParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ResetApiKeyRateLimit Reset one active API key's rate-limit policy for one operation to the default
+// (POST /admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation}/reset)
+func (_ Unimplemented) ResetApiKeyRateLimit(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, apiKeyId ApiKeyIdPath, operation RateLimitOperationPath, params ResetApiKeyRateLimitParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOrganizationQuotas Get an organization's quotas and current usage
+// (GET /admin/v1/organizations/{organization_id}/quotas)
+func (_ Unimplemented) GetOrganizationQuotas(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params GetOrganizationQuotasParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetOrganizationQuotas Set an organization's quotas
+// (PUT /admin/v1/organizations/{organization_id}/quotas)
+func (_ Unimplemented) SetOrganizationQuotas(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params SetOrganizationQuotasParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOrganizationRateLimits Get an organization's rate-limit policies
+// (GET /admin/v1/organizations/{organization_id}/rate-limits)
+func (_ Unimplemented) GetOrganizationRateLimits(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params GetOrganizationRateLimitsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetOrganizationRateLimit Set the organization's rate-limit policy for one operation
+// (PUT /admin/v1/organizations/{organization_id}/rate-limits/{operation})
+func (_ Unimplemented) SetOrganizationRateLimit(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, operation RateLimitOperationPath, params SetOrganizationRateLimitParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ResetOrganizationRateLimit Reset the organization's rate-limit policy for one operation to the default
+// (POST /admin/v1/organizations/{organization_id}/rate-limits/{operation}/reset)
+func (_ Unimplemented) ResetOrganizationRateLimit(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, operation RateLimitOperationPath, params ResetOrganizationRateLimitParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReactivateOrganization Reactivate an organization
+// (POST /admin/v1/organizations/{organization_id}/reactivate)
+func (_ Unimplemented) ReactivateOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params ReactivateOrganizationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SuspendOrganization Suspend an organization
+// (POST /admin/v1/organizations/{organization_id}/suspend)
+func (_ Unimplemented) SuspendOrganization(w http.ResponseWriter, r *http.Request, organizationId OrganizationIdPath, params SuspendOrganizationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2016,6 +2477,951 @@ func (siw *ServerInterfaceWrapper) RevokeOwnSession(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListOrganizations operation middleware
+func (siw *ServerInterfaceWrapper) ListOrganizations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListOrganizationsParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOrganizations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateOrganization operation middleware
+func (siw *ServerInterfaceWrapper) CreateOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateOrganizationParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateOrganization(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrganization operation middleware
+func (siw *ServerInterfaceWrapper) GetOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOrganizationParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrganization(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ActivateOrganization operation middleware
+func (siw *ServerInterfaceWrapper) ActivateOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ActivateOrganizationParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ActivateOrganization(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetApiKeyRateLimit operation middleware
+func (siw *ServerInterfaceWrapper) SetApiKeyRateLimit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "api_key_id" -------------
+	var apiKeyId ApiKeyIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "api_key_id", chi.URLParam(r, "api_key_id"), &apiKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "api_key_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operation" -------------
+	var operation RateLimitOperationPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operation", chi.URLParam(r, "operation"), &operation, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetApiKeyRateLimitParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetApiKeyRateLimit(w, r, organizationId, apiKeyId, operation, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResetApiKeyRateLimit operation middleware
+func (siw *ServerInterfaceWrapper) ResetApiKeyRateLimit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "api_key_id" -------------
+	var apiKeyId ApiKeyIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "api_key_id", chi.URLParam(r, "api_key_id"), &apiKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "api_key_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operation" -------------
+	var operation RateLimitOperationPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operation", chi.URLParam(r, "operation"), &operation, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ResetApiKeyRateLimitParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResetApiKeyRateLimit(w, r, organizationId, apiKeyId, operation, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrganizationQuotas operation middleware
+func (siw *ServerInterfaceWrapper) GetOrganizationQuotas(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOrganizationQuotasParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrganizationQuotas(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetOrganizationQuotas operation middleware
+func (siw *ServerInterfaceWrapper) SetOrganizationQuotas(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetOrganizationQuotasParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetOrganizationQuotas(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrganizationRateLimits operation middleware
+func (siw *ServerInterfaceWrapper) GetOrganizationRateLimits(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOrganizationRateLimitsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrganizationRateLimits(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetOrganizationRateLimit operation middleware
+func (siw *ServerInterfaceWrapper) SetOrganizationRateLimit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operation" -------------
+	var operation RateLimitOperationPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operation", chi.URLParam(r, "operation"), &operation, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetOrganizationRateLimitParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetOrganizationRateLimit(w, r, organizationId, operation, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResetOrganizationRateLimit operation middleware
+func (siw *ServerInterfaceWrapper) ResetOrganizationRateLimit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "operation" -------------
+	var operation RateLimitOperationPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operation", chi.URLParam(r, "operation"), &operation, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ResetOrganizationRateLimitParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResetOrganizationRateLimit(w, r, organizationId, operation, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReactivateOrganization operation middleware
+func (siw *ServerInterfaceWrapper) ReactivateOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReactivateOrganizationParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReactivateOrganization(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SuspendOrganization operation middleware
+func (siw *ServerInterfaceWrapper) SuspendOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "organization_id" -------------
+	var organizationId OrganizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organization_id", chi.URLParam(r, "organization_id"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "organization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SuspendOrganizationParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SuspendOrganization(w, r, organizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListPlatformAuditEvents operation middleware
 func (siw *ServerInterfaceWrapper) ListPlatformAuditEvents(w http.ResponseWriter, r *http.Request) {
 
@@ -2829,6 +4235,45 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/v1/platform-audit-events", wrapper.ListPlatformAuditEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/v1/organizations", wrapper.ListOrganizations)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations", wrapper.CreateOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/v1/organizations/{organization_id}", wrapper.GetOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/activate", wrapper.ActivateOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/suspend", wrapper.SuspendOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/reactivate", wrapper.ReactivateOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/v1/organizations/{organization_id}/rate-limits", wrapper.GetOrganizationRateLimits)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/v1/organizations/{organization_id}/rate-limits/{operation}", wrapper.SetOrganizationRateLimit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/rate-limits/{operation}/reset", wrapper.ResetOrganizationRateLimit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation}", wrapper.SetApiKeyRateLimit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation}/reset", wrapper.ResetApiKeyRateLimit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/v1/organizations/{organization_id}/quotas", wrapper.GetOrganizationQuotas)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/v1/organizations/{organization_id}/quotas", wrapper.SetOrganizationQuotas)
 	})
 
 	return r

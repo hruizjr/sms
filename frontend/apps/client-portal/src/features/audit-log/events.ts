@@ -32,6 +32,10 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'billing.rate_set': 'Rate change',
   'billing.top_up': 'Credit top-up',
   'billing.adjust': 'Balance adjustment',
+  'tenant.create': 'Organization creation',
+  'tenant.activate': 'Organization activation',
+  'tenant.suspend': 'Organization suspension',
+  'tenant.reactivate': 'Organization reactivation',
 };
 
 export const ACTIONS = Object.keys(ACTION_LABELS) as AuditAction[];
@@ -128,6 +132,14 @@ export function eventTitle(event: AuditEvent): string {
       return 'Credit added';
     case 'billing.adjust':
       return 'Balance adjusted';
+    case 'tenant.create':
+      return 'Organization created';
+    case 'tenant.activate':
+      return 'Organization activated';
+    case 'tenant.suspend':
+      return 'Organization suspended';
+    case 'tenant.reactivate':
+      return 'Organization reactivated';
   }
 }
 
@@ -240,7 +252,7 @@ export function dedupIntervalText(seconds: number): string {
   return minutes === 1 ? '1 minute' : `${String(minutes)} minutes`;
 }
 
-/** Who acted: the user's email address, "Not signed in", "System", or an API key. */
+/** Who acted: the user's email address, "Not signed in", "System", "Platform administrator", or an API key. */
 export function actorText(event: AuditEvent): string {
   const { actor } = event;
   if (actor.email !== null) return actor.email;
@@ -248,6 +260,8 @@ export function actorText(event: AuditEvent): string {
   if (actor.type === 'system') {
     return event.details.via !== undefined ? `System (${event.details.via})` : 'System';
   }
+  // A platform administrator is never identified to the organization (G8-70).
+  if (actor.type === 'platform_operator') return 'Platform administrator';
   if (actor.type === 'api_key')
     return actor.id !== null ? `API key …${actor.id.slice(-8)}` : 'API key';
   return actor.id ?? 'Unknown user';

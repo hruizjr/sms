@@ -82,6 +82,10 @@ tags:
     description: Internal administrator management (Super Admin only).
   - name: Platform audit
     description: The platform administration audit.
+  - name: Organizations
+    description: The organization registry; create, activate, suspend and reactivate organizations (G8-6).
+  - name: Limits and quotas
+    description: One organization's request-rate policies and usage quotas (G8-8, G7-5).
 security:
   - admin_session: []
 paths:
@@ -941,6 +945,520 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations:
+    get:
+      tags: [Organizations]
+      operationId: listOrganizations
+      summary: List organizations
+      description: |
+        The organization registry, newest first (ID, name, status, timestamps; G8-6). The registry is platform
+        data, not an organization's data, so this read is not an audited organization read.
+      x-required-permission: tenants:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/OrganizationStatus'
+        - name: q
+          in: query
+          required: false
+          description: A case-insensitive part of the organization's name.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: A page of organizations.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Organizations]
+      operationId: createOrganization
+      summary: Create an organization
+      description: |
+        Registers an organization in the `pending` status. It has no users or API keys yet (client user
+        management is not part of the admin application, G8-10). Recorded in the new organization's audit log
+        (actor `platform_operator`) and in the platform audit, in one transaction.
+      x-required-permission: tenants:create
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrganizationRequest'
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}:
+    get:
+      tags: [Organizations]
+      operationId: getOrganization
+      summary: Get an organization
+      description: One organization of the registry (ID, name, status, timestamps).
+      x-required-permission: tenants:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      responses:
+        '200':
+          description: The organization.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/activate:
+    post:
+      tags: [Organizations]
+      operationId: activateOrganization
+      summary: Activate an organization
+      description: From `pending` to `active`; any other status receives `409 invalid-state`.
+      x-required-permission: tenants:change_status
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: The organization after the change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/suspend:
+    post:
+      tags: [Organizations]
+      operationId: suspendOrganization
+      summary: Suspend an organization
+      description: From `active` to `suspended`. Its portal users and API keys are then refused by the client portal and the public API until it is reactivated. Any other status receives `409 invalid-state`.
+      x-required-permission: tenants:change_status
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: The organization after the change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/reactivate:
+    post:
+      tags: [Organizations]
+      operationId: reactivateOrganization
+      summary: Reactivate an organization
+      description: From `suspended` to `active`; any other status receives `409 invalid-state`.
+      x-required-permission: tenants:change_status
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: The organization after the change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/rate-limits:
+    get:
+      tags: [Limits and quotas]
+      operationId: getOrganizationRateLimits
+      summary: Get an organization's rate-limit policies
+      description: |
+        The organization's effective request-rate policies and its active API keys' metadata (ID, label, scopes,
+        creation and last use; never the key or its hash) and policies (G8-8, DG-6.2). The read is recorded
+        first, once per administrator, organization and data area per five minutes; if it cannot be recorded
+        the request fails (`500`).
+      x-required-permission: rate_limits:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      responses:
+        '200':
+          description: The policies.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationRateLimits'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/rate-limits/{operation}:
+    put:
+      tags: [Limits and quotas]
+      operationId: setOrganizationRateLimit
+      summary: Set the organization's rate-limit policy for one operation
+      description: |
+        Sets an override of the approved default. Setting the policy that already applies changes and records
+        nothing (`changed: false`). Recorded in the organization's audit log (actor `platform_operator`) and in
+        the platform audit, in one transaction.
+      x-required-permission: rate_limits:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+        - $ref: '#/components/parameters/RateLimitOperationPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLimitRequest'
+      responses:
+        '200':
+          description: The policy before and after.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/rate-limits/{operation}/reset:
+    post:
+      tags: [Limits and quotas]
+      operationId: resetOrganizationRateLimit
+      summary: Reset the organization's rate-limit policy for one operation to the default
+      description: "Removes the override. Without an override it changes and records nothing (`changed` is false)."
+      x-required-permission: rate_limits:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+        - $ref: '#/components/parameters/RateLimitOperationPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: The policy before and after.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation}:
+    put:
+      tags: [Limits and quotas]
+      operationId: setApiKeyRateLimit
+      summary: Set one active API key's rate-limit policy for one operation
+      description: |
+        Sets an override of the approved default. Setting the policy that already applies changes and records
+        nothing (`changed: false`). Recorded in the organization's audit log (actor `platform_operator`) and in
+        the platform audit, in one transaction. An unknown or revoked key receives `404`.
+      x-required-permission: rate_limits:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+        - $ref: '#/components/parameters/ApiKeyIdPath'
+        - $ref: '#/components/parameters/RateLimitOperationPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLimitRequest'
+      responses:
+        '200':
+          description: The policy before and after.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/api-keys/{api_key_id}/rate-limits/{operation}/reset:
+    post:
+      tags: [Limits and quotas]
+      operationId: resetApiKeyRateLimit
+      summary: Reset one active API key's rate-limit policy for one operation to the default
+      description: "Removes the override. Without an override it changes and records nothing (`changed` is false)."
+      x-required-permission: rate_limits:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+        - $ref: '#/components/parameters/ApiKeyIdPath'
+        - $ref: '#/components/parameters/RateLimitOperationPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: The policy before and after.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/v1/organizations/{organization_id}/quotas:
+    get:
+      tags: [Limits and quotas]
+      operationId: getOrganizationQuotas
+      summary: Get an organization's quotas and current usage
+      description: |
+        The organization's quotas (an absent field: none) and its accepted messages and segments of the current
+        Asia/Manila day and month, from its usage counters (never individual usage records). The read is
+        recorded as for the rate limits.
+      x-required-permission: quotas:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      responses:
+        '200':
+          description: The quotas and current usage.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationQuotas'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [Limits and quotas]
+      operationId: setOrganizationQuotas
+      summary: Set an organization's quotas
+      description: |
+        Replaces the four quotas (an absent field: no quota). Setting the quotas that already apply changes and records
+        nothing (`changed: false`). Recorded in the organization's audit log (actor `platform_operator`) and in
+        the platform audit, in one transaction.
+      x-required-permission: quotas:manage
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/OrganizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuotasRequest'
+      responses:
+        '200':
+          description: The quotas before and after.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuotaChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     admin_session:
@@ -974,6 +1492,24 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Id'
+    OrganizationIdPath:
+      name: organization_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    ApiKeyIdPath:
+      name: api_key_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    RateLimitOperationPath:
+      name: operation
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/RateLimitOperation'
   headers:
     XRequestID:
       description: Request identifier for support and troubleshooting.
@@ -1043,7 +1579,8 @@ components:
             $ref: '#/components/schemas/Problem'
     Conflict:
       description: |
-        Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin` or `invalid-state`.
+        Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin` or `invalid-state`
+        (an administrator's or an organization's status does not allow the action).
       content:
         application/problem+json:
           schema:
@@ -1412,6 +1949,217 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OwnSession'
+    OrganizationStatus:
+      type: string
+      enum: [pending, active, suspended]
+    Organization:
+      type: object
+      required: [id, display_name, status, created_at, updated_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        display_name:
+          type: string
+        status:
+          $ref: '#/components/schemas/OrganizationStatus'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    OrganizationList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Organization'
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; absent on the last page.
+    CreateOrganizationRequest:
+      type: object
+      additionalProperties: false
+      required: [display_name]
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 1–200 characters after trimming, no control characters. Names need not be unique.
+    RateLimitOperation:
+      type: string
+      enum: [submit, read]
+      description: The class of request a token bucket limits (message submissions, or reads of messages).
+    RateLimitPolicy:
+      type: object
+      required: [operation, requests_per_second, capacity, is_default]
+      properties:
+        operation:
+          $ref: '#/components/schemas/RateLimitOperation'
+        requests_per_second:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 100000
+        is_default:
+          type: boolean
+          description: True for the approved default (G7-1), false for an override.
+    ApiKeyRateLimits:
+      type: object
+      required: [id, label, scopes, created_at, policies]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        label:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+          description: Absent when the key was never used.
+        policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/RateLimitPolicy'
+    OrganizationRateLimits:
+      type: object
+      required: [organization, api_keys]
+      properties:
+        organization:
+          type: array
+          description: One policy per operation.
+          items:
+            $ref: '#/components/schemas/RateLimitPolicy'
+        api_keys:
+          type: array
+          description: The organization's active API keys, oldest first.
+          items:
+            $ref: '#/components/schemas/ApiKeyRateLimits'
+    RateLimitRequest:
+      type: object
+      additionalProperties: false
+      required: [requests_per_second, capacity, reason]
+      properties:
+        requests_per_second:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 100000
+        reason:
+          $ref: '#/components/schemas/Reason'
+    RateLimitChange:
+      type: object
+      required: [changed, previous, current]
+      properties:
+        changed:
+          type: boolean
+        previous:
+          $ref: '#/components/schemas/RateLimitPolicy'
+        current:
+          $ref: '#/components/schemas/RateLimitPolicy'
+    Quotas:
+      type: object
+      description: |
+        Quotas on accepted messages and segments per Asia/Manila day and month (G7-8). An absent field is no
+        quota.
+      properties:
+        daily_messages:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000000
+        monthly_messages:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000000
+        daily_segments:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000000
+        monthly_segments:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000000
+    UsageTotals:
+      type: object
+      required: [period_start, messages, segments]
+      properties:
+        period_start:
+          type: string
+          format: date
+          description: The period's first Asia/Manila date.
+        messages:
+          type: integer
+          format: int64
+        segments:
+          type: integer
+          format: int64
+    OrganizationQuotas:
+      type: object
+      required: [quotas, today, this_month]
+      properties:
+        quotas:
+          $ref: '#/components/schemas/Quotas'
+        today:
+          $ref: '#/components/schemas/UsageTotals'
+        this_month:
+          $ref: '#/components/schemas/UsageTotals'
+    QuotasRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      description: The four quotas replace the current ones; an absent field removes that quota.
+      properties:
+        daily_messages:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000000
+        monthly_messages:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000000
+        daily_segments:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000000
+        monthly_segments:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000000
+        reason:
+          $ref: '#/components/schemas/Reason'
+    QuotaChange:
+      type: object
+      required: [changed, previous, current]
+      properties:
+        changed:
+          type: boolean
+        previous:
+          $ref: '#/components/schemas/Quotas'
+        current:
+          $ref: '#/components/schemas/Quotas'
     AuditAction:
       type: string
       enum:
@@ -1434,7 +2182,15 @@ components:
         - admin.password_change
         - admin.throttled
         - admin.step_up
+        - tenant.create
+        - tenant.activate
+        - tenant.suspend
+        - tenant.reactivate
+        - rate_limit.update
+        - rate_limit.reset
+        - quota.update
         - platform_audit.list
+        - tenant_data.read
         - admin.production_enabled
     AuditOutcome:
       type: string

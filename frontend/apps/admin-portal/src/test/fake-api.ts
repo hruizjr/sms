@@ -1,4 +1,11 @@
-import type { AdminPermission, AdminRole, AdminUser, Session, Transport } from '../lib/api/client';
+import type {
+  AdminPermission,
+  AdminRole,
+  AdminUser,
+  Organization,
+  Session,
+  Transport,
+} from '../lib/api/client';
 
 /*
  * A fake admin API for tests: a transport that answers from a handler function and records every
@@ -154,3 +161,17 @@ export function recoveryCodes(prefix = 'rc'): string[] {
 /** A synthetic TOTP key (not a real secret) and its otpauth URI. */
 export const TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 export const TOTP_URI = `otpauth://totp/SMS%20Platform:super-admin%40example.invalid?secret=${TOTP_SECRET}&issuer=SMS%20Platform`;
+
+export const ORG_ID = '01930000-0000-7000-8000-0000000000a1';
+
+/** A synthetic organization (active unless extra says otherwise). */
+export function organization(extra: Partial<Organization> = {}): Organization {
+  return {
+    id: ORG_ID,
+    display_name: 'Example Retail Co',
+    status: 'active',
+    created_at: '2026-12-01T01:00:00Z',
+    updated_at: '2026-12-02T01:00:00Z',
+    ...extra,
+  };
+}

@@ -8,6 +8,8 @@ import { EnrolmentPage } from '../features/auth/EnrolmentPage';
 import { SecondFactorPage } from '../features/auth/SecondFactorPage';
 import { SignInPage } from '../features/auth/SignInPage';
 import { SessionProvider, useSession } from '../features/auth/session';
+import { OrganizationPage } from '../features/organizations/OrganizationPage';
+import { OrganizationsPage } from '../features/organizations/OrganizationsPage';
 import { SetupPage } from '../features/setup/SetupPage';
 import { FreshMfaProvider } from '../features/step-up/FreshMfa';
 import { browserTransport, type Session, type Transport } from '../lib/api/client';
@@ -20,10 +22,12 @@ export type AppProps = {
 };
 
 /**
- * The admin portal (Phase 4 Group 8, pull request 8.2; DG-9): internal administrators sign in with a
- * password and an authenticator against cmd/admin's /admin/v1. Routes:
+ * The admin portal (Phase 4 Group 8, pull requests 8.2 and 8.3; DG-9): internal administrators sign in
+ * with a password and an authenticator against cmd/admin's /admin/v1. Routes:
  *
  *   /setup            account setup through a setup link (no session; the token is in the fragment)
+ *   /organizations    the organization registry (tenants:read; created with tenants:create)
+ *   /organizations/ID one organization: status changes, rate limits and quotas
  *   /administrators   internal administrators (admin_users:read; managed with admin_users:manage)
  *   /account          the administrator's own account: password, recovery codes, sessions
  *   /                 the first page the administrator may use
@@ -43,8 +47,11 @@ export function App({ transport = browserTransport }: AppProps) {
 }
 
 function homeFor(session: Session): string {
+  if (hasPermission(session, 'tenants:read')) return '/organizations';
   return hasPermission(session, 'admin_users:read') ? '/administrators' : '/account';
 }
+
+const ORGANIZATION_PATH = /^\/organizations\/([^/]+)$/;
 
 function AdminPortal() {
   const { state, signOut, retry } = useSession();
@@ -111,6 +118,13 @@ function AdminPortal() {
   if (path === '/') {
     page = <Skeleton lines={2} label="Opening…" />;
     routeKey = 'home';
+  } else if (path === '/organizations') {
+    page = <OrganizationsPage />;
+    routeKey = 'organizations';
+  } else if (ORGANIZATION_PATH.test(path)) {
+    const id = decodeURIComponent(ORGANIZATION_PATH.exec(path)?.[1] ?? '');
+    page = <OrganizationPage key={id} id={id} />;
+    routeKey = `organization-${id}`;
   } else if (path === '/administrators') {
     page = <AdministratorsPage />;
     routeKey = 'administrators';

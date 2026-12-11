@@ -23,6 +23,7 @@ function signedIn(session = sessionFor()) {
   return (r: FakeRequest): Response => {
     if (r.path === '/admin/v1/session' && r.method === 'GET') return json(200, session);
     if (r.path === '/admin/v1/admin-users') return json(200, { data: users });
+    if (r.path.startsWith('/admin/v1/organizations')) return json(200, { data: [] });
     if (r.path === '/admin/v1/me/recovery-codes') return json(200, { remaining: 10 });
     if (r.path === '/admin/v1/me/sessions') return json(200, { data: [] });
     if (r.path === '/admin/v1/session' && r.method === 'DELETE') return noContent();
@@ -49,7 +50,7 @@ describe('session states', () => {
     expect(await screen.findByText('Platform administration is not available')).toBeInTheDocument();
     fail = false;
     await click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'Administrators' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Organizations' })).toBeInTheDocument();
   });
 
   it('signs in with a password and an authenticator code', async () => {
@@ -78,8 +79,8 @@ describe('session states', () => {
     await type(screen.getByLabelText('Authenticator code'), '123456');
     await click(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(await screen.findByRole('heading', { name: 'Administrators' })).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/administrators');
+    expect(await screen.findByRole('heading', { name: 'Organizations' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/organizations');
     const second = transport.calls.find((c) => c.path === '/admin/v1/session/second-factor');
     expect(second?.body).toEqual({ totp_code: '123456' });
     expect(second?.headers['X-CSRF-Token']).toBe(CSRF);
@@ -126,7 +127,7 @@ describe('second factor', () => {
     ).toBeInTheDocument();
     await type(screen.getByLabelText('Recovery code'), 'rc01-abcd-efgh');
     await click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('heading', { name: 'Administrators' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Organizations' })).toBeInTheDocument();
     const bodies = transport.calls
       .filter((c) => c.path === '/admin/v1/session/second-factor')
       .map((c) => c.body);
@@ -200,7 +201,7 @@ describe('authenticator enrolment after an MFA reset', () => {
     await click(screen.getByRole('checkbox'));
     await click(screen.getByRole('button', { name: 'Continue to platform administration' }));
 
-    expect(await screen.findByRole('heading', { name: 'Administrators' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Organizations' })).toBeInTheDocument();
     expect(document.querySelector('[data-sensitive]')).toBeNull();
     expect(document.body.textContent).not.toContain(codes[0]);
   });
@@ -209,11 +210,23 @@ describe('authenticator enrolment after an MFA reset', () => {
 describe('shell', () => {
   it('shows the environment from the session and hides navigation without permission', async () => {
     renderApp('/', signedIn(sessionFor('finance', { environment: 'production' })));
-    expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/account');
+    expect(await screen.findByRole('heading', { name: 'Organizations' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/organizations');
     expect(screen.getAllByText('Production').length).toBeGreaterThan(0);
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(within(nav).queryByRole('link', { name: /Administrators/ })).toBeNull();
+    expect(within(nav).getByRole('link', { name: /Organizations/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('starts on the account page without any other page’s permission', async () => {
+    renderApp('/', signedIn(sessionFor('finance', { permissions: [] })));
+    expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/account');
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(within(nav).queryByRole('link', { name: /Organizations/ })).toBeNull();
     expect(within(nav).getByRole('link', { name: /Your account/ })).toHaveAttribute(
       'aria-current',
       'page',

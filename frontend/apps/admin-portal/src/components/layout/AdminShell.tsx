@@ -28,11 +28,24 @@ type NavItem = {
 type NavSection = { label: string; items: NavItem[] };
 
 /*
- * Pull request 8.2 has the administrators and the administrator's own account; tenants, sender IDs,
- * limits and security events join in 8.3 to 8.5 (G8-85). An item is shown only when the session has its
- * permission; the server enforces every permission regardless.
+ * Pull request 8.2 has the administrators and the administrator's own account; 8.3 adds the
+ * organizations, whose pages hold their rate limits and quotas; sender IDs and security events join in
+ * 8.4 and 8.5 (G8-85). An item is shown only when the session has its permission; the server enforces
+ * every permission regardless.
  */
 const NAV: NavSection[] = [
+  {
+    label: 'Customers',
+    items: [
+      {
+        to: '/organizations',
+        label: 'Organizations',
+        icon: 'building',
+        permission: 'tenants:read',
+        isCurrent: (p) => p.startsWith('/organizations'),
+      },
+    ],
+  },
   {
     label: 'Platform',
     items: [

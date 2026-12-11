@@ -116,6 +116,13 @@ const (
 	ActionBillingTopUp Action = "billing.top_up"
 	// ActionBillingAdjust: the local administration tool corrected the organization's balance, with a reason.
 	ActionBillingAdjust Action = "billing.adjust"
+	// ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend and ActionTenantReactivate: a platform
+	// administrator created, activated, suspended or reactivated the organization (Phase 4 Group 8, G8-6). The
+	// actor is the platform operator; the administrator and the internal reason stay in the platform audit.
+	ActionTenantCreate     Action = "tenant.create"
+	ActionTenantActivate   Action = "tenant.activate"
+	ActionTenantSuspend    Action = "tenant.suspend"
+	ActionTenantReactivate Action = "tenant.reactivate"
 )
 
 // Actions of platform events (platform_security_events): no organization can be identified.
@@ -141,6 +148,7 @@ var TenantActions = []Action{
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionOptOutAdd, ActionOptOutRemove,
 	ActionWebhookEndpointCreate, ActionWebhookEndpointUpdate, ActionWebhookEndpointDelete, ActionWebhookEndpointRotateSecret,
 	ActionBillingRateSet, ActionBillingTopUp, ActionBillingAdjust,
+	ActionTenantCreate, ActionTenantActivate, ActionTenantSuspend, ActionTenantReactivate,
 }
 
 // platformActions are the actions of platform events.
@@ -174,6 +182,9 @@ const (
 	ActorAnonymous  ActorType = "anonymous"   // an unauthenticated caller
 	ActorSystem     ActorType = "system"      // the platform itself, or the local administration tool
 	ActorAPIKey     ActorType = "api_key"     // an API key of the organization (ID: the key)
+	// ActorPlatformOperator is a platform administrator acting in the admin application (Phase 4 Group 8,
+	// G8-70). It has no ID: customers never see which administrator acted; the platform audit records that.
+	ActorPlatformOperator ActorType = "platform_operator"
 )
 
 // Actor is who performed the action.
@@ -193,6 +204,9 @@ var Anonymous = Actor{Type: ActorAnonymous}
 
 // System is the platform itself or the local administration tool (smsctl).
 var System = Actor{Type: ActorSystem}
+
+// PlatformOperator is a platform administrator, shown to the organization without an identity (G8-70).
+var PlatformOperator = Actor{Type: ActorPlatformOperator}
 
 // TargetType is the kind of resource an action concerned.
 type TargetType string
@@ -423,7 +437,17 @@ func Insert(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, ev Event) error
 		params.TargetType = &t
 		params.TargetID = pgtype.UUID{Bytes: ev.Target.ID, Valid: true}
 	}
-	if _, err := sqlcgen.New(tx).InsertSecurityAuditEvent(ctx, params); err != nil {
+	q := sqlcgen.New(tx)
+	if ev.DedupKey == "" {
+		// Always written: no ON CONFLICT clause, so a role that cannot read the log can write it.
+		err = q.InsertSecurityAuditEventWithoutDedup(ctx, sqlcgen.InsertSecurityAuditEventWithoutDedupParams{
+			TenantID: params.TenantID, Action: params.Action, Outcome: params.Outcome, ActorType: params.ActorType,
+			ActorID: params.ActorID, TargetType: params.TargetType, TargetID: params.TargetID, RequestID: params.RequestID,
+			SourceIp: params.SourceIp, UserAgent: params.UserAgent, Details: params.Details})
+	} else {
+		_, err = q.InsertSecurityAuditEvent(ctx, params)
+	}
+	if err != nil {
 		return fmt.Errorf("record audit event %s: %w", ev.Action, err)
 	}
 	return nil
@@ -499,7 +523,7 @@ func (ev Event) validate() error {
 		if ev.Actor.ID == ([16]byte{}) {
 			return fmt.Errorf("%w: %s actor without an ID", ErrInvalidEvent, ev.Actor.Type)
 		}
-	case ActorAnonymous, ActorSystem:
+	case ActorAnonymous, ActorSystem, ActorPlatformOperator:
 		if ev.Actor.ID != ([16]byte{}) {
 			return fmt.Errorf("%w: %s actor with an ID", ErrInvalidEvent, ev.Actor.Type)
 		}

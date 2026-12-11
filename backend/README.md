@@ -35,7 +35,8 @@ G8-85) adds the identity and audit foundation of platform administration: the se
 (`cmd/admin`, connected as `sms_admin`), internal administrator accounts with mandatory TOTP MFA, recovery codes,
 setup links and the one-time bootstrap, admin sessions with fresh-MFA step-up, admin sign-in throttling, the admin
 permission matrix and the platform administration audit (see
-[Platform administration](#platform-administration-phase-4-group-8-pull-request-81)). **Production admin
+[Platform administration](#platform-administration-phase-4-group-8-pull-request-81)). Pull request 8.2 adds the admin
+portal, and pull request 8.3 the administration of organizations, rate limits and quotas. **Production admin
 functionality stays disabled** (G8-24): `admin` refuses to start with `APP_ENV=production`.
 
 ## Layout
@@ -682,9 +683,38 @@ or the bootstrap with the runtime `sms_admin` credentials).
 
 **Pull request 8.2** adds the admin portal (`frontend/apps/admin-portal`, [frontend README](../frontend/README.md)) and one additive contract field: every `Session` reports the `environment` (`development`, `test` or `production`, from `APP_ENV`) so that the portal's header shows it (DG-9.3); `cmd/admin` refuses to build its router without a valid environment. The bootstrap's setup link is printed as `ADMIN_ORIGIN/setup#<token>`, the form the contract and the portal use (8.1 printed `#token=<token>`, which the portal does not read).
 
-**Not in pull requests 8.1 and 8.2:** tenant lifecycle (8.3), sender IDs and the reviewer role (8.4),
-rate-limit and quota administration and security events (8.5); the audit exporter, its store and the continuous head
-check (S-8, outside Group 8); the production warning while `sms_admin_bootstrap` can still log in (recommended in
+**Pull request 8.3** adds organizations, rate limits and quotas to the admin API (G8-6, G8-8, G7-5; DG-4.4, DG-4.6,
+DG-6.2) and one migration, `20261212090000_admin_organizations_and_limits.sql`:
+
+| Endpoint | Permission | Fresh MFA and reason |
+| -------- | ---------- | -------------------- |
+| `GET /admin/v1/organizations` (filter by `status`, name contains `q`; cursor pages) | `tenants:read` | No |
+| `POST /admin/v1/organizations` (display name only; status `pending`) | `tenants:create` | No |
+| `GET /admin/v1/organizations/{id}` | `tenants:read` | No |
+| `POST …/{id}/activate` (`pending` → `active`), `…/suspend` (`active` → `suspended`), `…/reactivate` (`suspended` → `active`) | `tenants:change_status` | Yes |
+| `GET …/{id}/rate-limits` (the organization's and each active API key's effective submit and read policies) | `rate_limits:read` | No |
+| `PUT` and `POST …/reset` of `…/{id}/rate-limits/{operation}` and `…/{id}/api-keys/{key}/rate-limits/{operation}` | `rate_limits:manage` | Yes |
+| `GET …/{id}/quotas` (the four quotas with today's and this month's counters, `Asia/Manila`) | `quotas:read` | No |
+| `PUT …/{id}/quotas` (replaces all four; absent means no quota) | `quotas:manage` | Yes |
+
+- **Audit.** Every change and its platform audit record commit in one transaction with the organization's own audit
+  record (DG-4.4). The organization's record names the actor `platform_operator`, never the administrator, and never
+  shows the reason (G8-55, G8-70). Reads of rate limits and quotas are audited as `tenant_data.read` with the data
+  area (one record per administrator, organization and area every 5 minutes); listing and opening the registry is not
+  audited. A change that changes nothing (the same values, or a reset of a default) records nothing. A refused status
+  change (`409 invalid-state`) is audited as refused.
+- **Access** (DG-6.2): `sms_admin` reads the registry, inserts a display name and changes the status; it reads and
+  changes rate-limit policies, active API key metadata (never `secret_hash`), quotas and counters only inside the
+  organization's transaction-local context (RLS applies); it may insert into, but never read, the organization's
+  audit log (that insert uses a query without `ON CONFLICT`, which would need `SELECT`). It has no privilege on
+  messages, message contents, usage records, portal users, sessions, billing, opt-outs or webhooks; the integration
+  test `TestIntegrationAdminRoleTableAccess` proves it.
+- Organizations created here have no users; the first owner is still provisioned with `smsctl`. As before, the
+  API keys and portal users of a pending or suspended organization are refused, and its queued messages wait in the
+  queue (they are not failed) until it is active again.
+
+**Not in pull requests 8.1 to 8.3:** security events (8.4), sender IDs and the reviewer role (8.5); the audit
+exporter, its store and the continuous head check (S-8, outside Group 8); the production warning while `sms_admin_bootstrap` can still log in (recommended in
 DG-8.3; production cannot start yet).
 
 ## Client portal API (Phase 4 Group 3)

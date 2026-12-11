@@ -80,3 +80,17 @@ describe('billing audit events', () => {
     expect(eventSummary(adjust)).toBe('−₱5.0000 · duplicate top-up');
   });
 });
+
+describe('organization lifecycle audit events', () => {
+  it('shows a platform administrator without identifying them (G8-70)', () => {
+    const event = auditEventFixture({
+      action: 'tenant.suspend',
+      actor: { type: 'platform_operator', id: null, email: null },
+      target: null,
+      details: {},
+    });
+    expect(eventTitle(event)).toBe('Organization suspended');
+    expect(actorText(event)).toBe('Platform administrator');
+    expect(eventSummary(event)).toBe('');
+  });
+});

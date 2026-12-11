@@ -2181,7 +2181,12 @@ components:
         endpoint and `details.webhook_host` its host); and, performed by the platform's administration
         tool, `billing.rate_set` (a new rate; `details.billing_rate` and `details.previous_billing_rate`),
         `billing.top_up` (`details.billing_amount` and `details.billing_reference`) and `billing.adjust`
-        (`details.billing_amount`, which may be negative, and `details.billing_reason`).
+        (`details.billing_amount`, which may be negative, and `details.billing_reason`); and, performed by
+        a platform administrator (actor `platform_operator`), `tenant.create`, `tenant.activate`,
+        `tenant.suspend` and `tenant.reactivate` (the organization was created, activated, suspended or
+        reactivated; no details, and the administrator's reason is not shown). A platform
+        administrator can also change the request-rate policies and quotas (`rate_limit.*`,
+        `quota.update`, actor `platform_operator`).
       enum:
         - portal.sign_in
         - portal.sign_out
@@ -2206,6 +2211,10 @@ components:
         - billing.rate_set
         - billing.top_up
         - billing.adjust
+        - tenant.create
+        - tenant.activate
+        - tenant.suspend
+        - tenant.reactivate
     AuditOutcome:
       type: string
       description: |
@@ -2222,10 +2231,11 @@ components:
         type:
           type: string
           description: |
-            Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
-            `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`,
-            `api_key` or `webhook_endpoint`.
-          enum: [portal_user, anonymous, system, portal_session, api_key, webhook_endpoint]
+            Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in),
+            `system` (the platform, or its local administration tool) or `platform_operator` (a platform
+            administrator; never identified, so `id` and `email` are `null`). Target: `portal_user`,
+            `portal_session`, `api_key` or `webhook_endpoint`.
+          enum: [portal_user, anonymous, system, platform_operator, portal_session, api_key, webhook_endpoint]
         id:
           description: The resource identifier (an API key's `id`; a UUID otherwise), or `null`.
           oneOf:

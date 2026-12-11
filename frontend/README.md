@@ -79,8 +79,22 @@ code into `@sms/ui` so that both applications share it (DG-9.2):
   is never mistaken for a test one); violet admin tokens (`data-app="admin"`) set it apart from the client portal;
   restricted mode (production with fewer than two Super Admins) and a low recovery-code count are shown on every page.
 
-Tenants, sender IDs, rate limits and quotas, security events and the platform audit page follow in pull requests 8.3 to
-8.5. Not here yet, each needing separate owner approval: billing administration; router, data-fetching, form or
+Pull request 8.3 adds **Organizations** (under "Customers", `tenants:read`; the start page of the roles that have it):
+
+- the organization list with a status filter, a name search and "Show more" (cursor pages), and **New organization**
+  (`tenants:create`; display name only, created as pending, then opened);
+- each organization's page: details, and **Activate**, **Suspend** or **Reactivate** (`tenants:change_status`) with a
+  reason and fresh MFA; if another administrator changed the status meanwhile, the page says so and reloads;
+- **Rate limits** (`rate_limits:read`), loaded only on request because reading them is audited: the organization's
+  and each active API key's submit and read limits, default or override, with **Change** and **Reset to default**
+  (`rate_limits:manage`, reason and fresh MFA);
+- **Quotas** (`quotas:read`), also loaded on request: the four quotas with today's and this month's usage, and
+  **Change quotas** (`quotas:manage`, reason and fresh MFA), which replaces all four (an empty field means no quota).
+
+The client portal's audit log shows these changes with the actor "Platform administrator", never a name or reason.
+
+Security events and sender IDs follow in pull requests 8.4 and 8.5; the platform audit page's pull request is an open
+owner question. Not here yet, each needing separate owner approval: billing administration; router, data-fetching, form or
 headless UI libraries.
 
 ## Structure

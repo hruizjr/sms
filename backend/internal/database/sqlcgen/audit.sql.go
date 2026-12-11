@@ -96,6 +96,50 @@ func (q *Queries) InsertSecurityAuditEvent(ctx context.Context, arg InsertSecuri
 	return result.RowsAffected(), nil
 }
 
+const insertSecurityAuditEventWithoutDedup = `-- name: InsertSecurityAuditEventWithoutDedup :exec
+INSERT INTO security_audit_events (
+    tenant_id, action, outcome, actor_type, actor_id, target_type, target_id,
+    request_id, source_ip, user_agent, details
+) VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10, $11
+)
+`
+
+type InsertSecurityAuditEventWithoutDedupParams struct {
+	TenantID   pgtype.UUID
+	Action     string
+	Outcome    string
+	ActorType  string
+	ActorID    pgtype.UUID
+	TargetType *string
+	TargetID   pgtype.UUID
+	RequestID  *string
+	SourceIp   *netip.Addr
+	UserAgent  *string
+	Details    []byte
+}
+
+// An event without a dedup_key is always written, so it needs no ON CONFLICT clause. ON CONFLICT needs
+// SELECT on the conflict columns, which the administration role (sms_admin, Phase 4 Group 8) does not
+// have: it can insert into an organization's audit log but never read it (DG-6.2).
+func (q *Queries) InsertSecurityAuditEventWithoutDedup(ctx context.Context, arg InsertSecurityAuditEventWithoutDedupParams) error {
+	_, err := q.db.Exec(ctx, insertSecurityAuditEventWithoutDedup,
+		arg.TenantID,
+		arg.Action,
+		arg.Outcome,
+		arg.ActorType,
+		arg.ActorID,
+		arg.TargetType,
+		arg.TargetID,
+		arg.RequestID,
+		arg.SourceIp,
+		arg.UserAgent,
+		arg.Details,
+	)
+	return err
+}
+
 const listSecurityAuditEvents = `-- name: ListSecurityAuditEvents :many
 SELECT e.id, e.occurred_at, e.action, e.outcome, e.actor_type, e.actor_id, e.target_type, e.target_id,
        e.request_id, e.source_ip, e.user_agent, e.details,

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { click, type } from '../../test/actions';
 import {
@@ -35,7 +35,9 @@ describe('account page', () => {
   it('shows the profile, the recovery code count and the sessions', async () => {
     renderApp('/account', base);
     expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
-    expect(document.title).toBe('Admin · Your account');
+    await waitFor(() => {
+      expect(document.title).toBe('Admin · Your account');
+    });
     expect(screen.getAllByText('super-admin@example.invalid').length).toBeGreaterThan(0);
     expect(await screen.findByText('7')).toBeInTheDocument();
     expect(await screen.findByText('Firefox on Linux')).toBeInTheDocument();

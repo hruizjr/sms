@@ -324,3 +324,15 @@ WHERE (sqlc.narg(actor_admin_id)::uuid IS NULL OR e.actor_admin_id = sqlc.narg(a
        OR (e.occurred_at, e.id) < (sqlc.narg(cursor_occurred_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
 ORDER BY e.occurred_at DESC, e.id DESC
 LIMIT @page_limit;
+
+-- name: ListTenantsForAdmin :many
+-- The organization registry for the admin application (tenants:read, Phase 4 Group 8 pull request 8.3):
+-- newest first (UUIDv7 IDs), optionally one status and a case-insensitive substring of the display name,
+-- keyset-paginated by ID. The registry is platform-owned, not tenant data (DG-6.2).
+SELECT id, display_name, status, created_at, updated_at
+FROM tenants
+WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
+  AND (sqlc.narg(name_query)::text IS NULL OR strpos(lower(display_name), lower(sqlc.narg(name_query)::text)) > 0)
+  AND (sqlc.narg(before_id)::uuid IS NULL OR id < sqlc.narg(before_id)::uuid)
+ORDER BY id DESC
+LIMIT @page_limit;

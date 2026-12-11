@@ -20,6 +20,8 @@ import (
 	"github.com/hruizjr/sms/backend/internal/admin"
 	"github.com/hruizjr/sms/backend/internal/adminapi"
 	"github.com/hruizjr/sms/backend/internal/middleware"
+	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
 // AdminSessionCookie is the admin session cookie (G8-33). The __Host- prefix makes browsers accept it
@@ -58,6 +60,15 @@ type AdminService interface {
 	RevokeInvitation(ctx context.Context, p admin.Principal, id [16]byte, reason string) error
 	RevokeSessions(ctx context.Context, p admin.Principal, id [16]byte, reason string) error
 	ListAudit(ctx context.Context, p admin.Principal, f admin.AuditFilter) ([]admin.AuditRecord, string, error)
+	ListOrganizations(ctx context.Context, p admin.Principal, f admin.OrganizationFilter) ([]admin.Organization, string, error)
+	GetOrganization(ctx context.Context, p admin.Principal, id [16]byte) (admin.Organization, error)
+	CreateOrganization(ctx context.Context, p admin.Principal, displayName string) (admin.Organization, error)
+	ChangeOrganizationStatus(ctx context.Context, p admin.Principal, id [16]byte, action admin.Action, reason string) (admin.Organization, error)
+	OrganizationRateLimits(ctx context.Context, p admin.Principal, id [16]byte) (admin.RateLimits, error)
+	SetRateLimit(ctx context.Context, p admin.Principal, id [16]byte, keyID *[16]byte, op ratelimit.Operation, policy ratelimit.Policy, reason string) (ratelimit.Change, error)
+	ResetRateLimit(ctx context.Context, p admin.Principal, id [16]byte, keyID *[16]byte, op ratelimit.Operation, reason string) (ratelimit.Change, error)
+	OrganizationQuotas(ctx context.Context, p admin.Principal, id [16]byte) (admin.Quotas, error)
+	SetQuotas(ctx context.Context, p admin.Principal, id [16]byte, quota usage.Quota, reason string) (usage.QuotaUpdate, error)
 }
 
 var _ AdminService = (*admin.Service)(nil)
@@ -99,30 +110,43 @@ type adminOperation struct {
 }
 
 var adminOperations = map[string]adminOperation{
-	"signIn":                    {admin.PermPublic, stageNone, false},
-	"getSession":                {admin.PermSelf, stageAny, false},
-	"signOut":                   {admin.PermSelf, stageAny, false},
-	"completeSignIn":            {admin.PermSelf, stagePreMFA, false},
-	"startMfaEnrolment":         {admin.PermSelf, stagePreMFA, false},
-	"confirmMfaEnrolment":       {admin.PermSelf, stagePreMFA, false},
-	"stepUp":                    {admin.PermSelf, stageFull, false},
-	"startSetup":                {admin.PermPublic, stageNone, false},
-	"completeSetup":             {admin.PermPublic, stageNone, false},
-	"listOwnSessions":           {admin.PermSelf, stageFull, false},
-	"revokeOwnSession":          {admin.PermSelf, stageFull, false},
-	"changeOwnPassword":         {admin.PermSelf, stageFull, true},
-	"getRecoveryCodeStatus":     {admin.PermSelf, stageFull, false},
-	"regenerateRecoveryCodes":   {admin.PermSelf, stageFull, true},
-	"listAdminUsers":            {admin.PermAdminUsersRead, stageFull, false},
-	"inviteAdminUser":           {admin.PermAdminUsersManage, stageFull, true},
-	"changeAdminUserRole":       {admin.PermAdminUsersManage, stageFull, true},
-	"disableAdminUser":          {admin.PermAdminUsersManage, stageFull, true},
-	"enableAdminUser":           {admin.PermAdminUsersManage, stageFull, true},
-	"resetAdminUserMfa":         {admin.PermAdminUsersManage, stageFull, true},
-	"resetAdminUserCredentials": {admin.PermAdminUsersManage, stageFull, true},
-	"revokeAdminUserInvitation": {admin.PermAdminUsersManage, stageFull, true},
-	"revokeAdminUserSessions":   {admin.PermAdminUsersManage, stageFull, true},
-	"listPlatformAuditEvents":   {admin.PermPlatformAuditRead, stageFull, false},
+	"signIn":                     {admin.PermPublic, stageNone, false},
+	"getSession":                 {admin.PermSelf, stageAny, false},
+	"signOut":                    {admin.PermSelf, stageAny, false},
+	"completeSignIn":             {admin.PermSelf, stagePreMFA, false},
+	"startMfaEnrolment":          {admin.PermSelf, stagePreMFA, false},
+	"confirmMfaEnrolment":        {admin.PermSelf, stagePreMFA, false},
+	"stepUp":                     {admin.PermSelf, stageFull, false},
+	"startSetup":                 {admin.PermPublic, stageNone, false},
+	"completeSetup":              {admin.PermPublic, stageNone, false},
+	"listOwnSessions":            {admin.PermSelf, stageFull, false},
+	"revokeOwnSession":           {admin.PermSelf, stageFull, false},
+	"changeOwnPassword":          {admin.PermSelf, stageFull, true},
+	"getRecoveryCodeStatus":      {admin.PermSelf, stageFull, false},
+	"regenerateRecoveryCodes":    {admin.PermSelf, stageFull, true},
+	"listAdminUsers":             {admin.PermAdminUsersRead, stageFull, false},
+	"inviteAdminUser":            {admin.PermAdminUsersManage, stageFull, true},
+	"changeAdminUserRole":        {admin.PermAdminUsersManage, stageFull, true},
+	"disableAdminUser":           {admin.PermAdminUsersManage, stageFull, true},
+	"enableAdminUser":            {admin.PermAdminUsersManage, stageFull, true},
+	"resetAdminUserMfa":          {admin.PermAdminUsersManage, stageFull, true},
+	"resetAdminUserCredentials":  {admin.PermAdminUsersManage, stageFull, true},
+	"revokeAdminUserInvitation":  {admin.PermAdminUsersManage, stageFull, true},
+	"revokeAdminUserSessions":    {admin.PermAdminUsersManage, stageFull, true},
+	"listPlatformAuditEvents":    {admin.PermPlatformAuditRead, stageFull, false},
+	"listOrganizations":          {admin.PermTenantsRead, stageFull, false},
+	"createOrganization":         {admin.PermTenantsCreate, stageFull, false},
+	"getOrganization":            {admin.PermTenantsRead, stageFull, false},
+	"activateOrganization":       {admin.PermTenantsChangeStatus, stageFull, true},
+	"suspendOrganization":        {admin.PermTenantsChangeStatus, stageFull, true},
+	"reactivateOrganization":     {admin.PermTenantsChangeStatus, stageFull, true},
+	"getOrganizationRateLimits":  {admin.PermRateLimitsRead, stageFull, false},
+	"setOrganizationRateLimit":   {admin.PermRateLimitsManage, stageFull, true},
+	"resetOrganizationRateLimit": {admin.PermRateLimitsManage, stageFull, true},
+	"setApiKeyRateLimit":         {admin.PermRateLimitsManage, stageFull, true},
+	"resetApiKeyRateLimit":       {admin.PermRateLimitsManage, stageFull, true},
+	"getOrganizationQuotas":      {admin.PermQuotasRead, stageFull, false},
+	"setOrganizationQuotas":      {admin.PermQuotasManage, stageFull, true},
 }
 
 // adminPublicRoutes need no session (stage "none").
@@ -322,6 +346,21 @@ func (a *adminAPI) fail(w http.ResponseWriter, r *http.Request, op string, err e
 	case errors.Is(err, admin.ErrLastSuperAdmin):
 		writeAdminProblem(w, r, http.StatusConflict, "last-super-admin", "Last active Super Admin",
 			"The last active Super Admin cannot be disabled, demoted or reset.", nil)
+	case errors.Is(err, admin.ErrOrganizationState):
+		writeAdminProblem(w, r, http.StatusConflict, "invalid-state", "Not allowed in the current state",
+			"The organization's current status does not allow this action. Reload it to see its status.", nil)
+	case errors.Is(err, admin.ErrInvalidDisplayName):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid fields.", []adminapi.FieldError{adminBodyError("/display_name", "invalid_display_name",
+				"Use 1 to 200 characters without control characters.")})
+	case errors.Is(err, admin.ErrInvalidRateLimit):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid fields.", []adminapi.FieldError{adminBodyError("", "invalid_rate_limit",
+				"Use 1 to 10,000 requests per second and a capacity of 1 to 100,000.")})
+	case errors.Is(err, admin.ErrInvalidQuota):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid fields.", []adminapi.FieldError{adminBodyError("", "invalid_quota",
+				"Each quota is a whole number from 1 to 1,000,000,000,000, or absent for no quota.")})
 	case errors.Is(err, admin.ErrInvalidState):
 		writeAdminProblem(w, r, http.StatusConflict, "invalid-state", "Not allowed in the current state",
 			"The administrator's current state does not allow this action.", nil)

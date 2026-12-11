@@ -31,6 +31,27 @@ export type SetupLink = Schemas['SetupLink'];
 export type Invitation = Schemas['Invitation'];
 export type OwnSession = Schemas['OwnSession'];
 export type StatusResult = Schemas['StatusResult'];
+export type Organization = Schemas['Organization'];
+export type OrganizationStatus = Schemas['OrganizationStatus'];
+export type OrganizationList = Schemas['OrganizationList'];
+export type OrganizationRateLimits = Schemas['OrganizationRateLimits'];
+export type ApiKeyRateLimits = Schemas['ApiKeyRateLimits'];
+export type RateLimitPolicy = Schemas['RateLimitPolicy'];
+export type RateLimitOperation = Schemas['RateLimitOperation'];
+export type RateLimitChange = Schemas['RateLimitChange'];
+export type Quotas = Schemas['Quotas'];
+export type OrganizationQuotas = Schemas['OrganizationQuotas'];
+export type QuotaChange = Schemas['QuotaChange'];
+
+/** The organization status changes (tenants:change_status; fresh MFA and a reason). */
+export type OrganizationAction = 'activate' | 'suspend' | 'reactivate';
+
+/** Filters of the organization registry; every field is optional. */
+export type OrganizationFilter = {
+  status?: OrganizationStatus;
+  q?: string;
+  cursor?: string;
+};
 
 /** The second factor of a sign-in: a TOTP code or one recovery code. */
 export type SecondFactor = { totpCode: string } | { recoveryCode: string };
@@ -66,6 +87,37 @@ export type AdminApiClient = {
   /** A new setup link, shown once. */
   resetAdminUserCredentials(id: string, reason: string): Promise<SetupLink>;
   adminUserAction(id: string, action: ReasonAction, reason: string): Promise<void>;
+  /** The organization registry, newest first (tenants:read). Not an audited read. */
+  listOrganizations(filter: OrganizationFilter): Promise<OrganizationList>;
+  /** A new organization, pending (tenants:create; no reason or fresh MFA). */
+  createOrganization(displayName: string): Promise<Organization>;
+  getOrganization(id: string): Promise<Organization>;
+  changeOrganizationStatus(
+    id: string,
+    action: OrganizationAction,
+    reason: string,
+  ): Promise<Organization>;
+  /** The organization's and its active API keys' rate limits; recorded in the platform audit. */
+  getRateLimits(id: string): Promise<OrganizationRateLimits>;
+  /** Sets the organization's policy (apiKeyId undefined) or one API key's. */
+  setRateLimit(
+    id: string,
+    apiKeyId: string | undefined,
+    operation: RateLimitOperation,
+    policy: { requests_per_second: number; capacity: number },
+    reason: string,
+  ): Promise<RateLimitChange>;
+  /** Removes an override: the approved default applies again. */
+  resetRateLimit(
+    id: string,
+    apiKeyId: string | undefined,
+    operation: RateLimitOperation,
+    reason: string,
+  ): Promise<RateLimitChange>;
+  /** The quotas and today's and this month's usage; recorded in the platform audit. */
+  getQuotas(id: string): Promise<OrganizationQuotas>;
+  /** Replaces the four quotas; an absent quota is removed. */
+  setQuotas(id: string, quotas: Quotas, reason: string): Promise<QuotaChange>;
 };
 
 export type AdminApiClientOptions = {
@@ -85,6 +137,11 @@ export function createAdminApiClient({
 }: AdminApiClientOptions): AdminApiClient {
   const request = createRequester({ transport, basePath: BASE, csrfToken, onUnauthenticated });
   const user = (id: string) => `/admin-users/${encodeURIComponent(id)}`;
+  const organization = (id: string) => `/organizations/${encodeURIComponent(id)}`;
+  const rateLimit = (id: string, apiKeyId: string | undefined, operation: RateLimitOperation) =>
+    apiKeyId === undefined
+      ? `${organization(id)}/rate-limits/${operation}`
+      : `${organization(id)}/api-keys/${encodeURIComponent(apiKeyId)}/rate-limits/${operation}`;
 
   return {
     async getSession() {
@@ -170,6 +227,56 @@ export function createAdminApiClient({
     },
     async adminUserAction(id, action, reason) {
       await request('POST', `${user(id)}/${action}`, { body: { reason } });
+    },
+    async listOrganizations(filter) {
+      const params = new URLSearchParams();
+      if (filter.status !== undefined) params.set('status', filter.status);
+      if (filter.q !== undefined && filter.q !== '') params.set('q', filter.q);
+      if (filter.cursor !== undefined) params.set('cursor', filter.cursor);
+      const query = params.toString();
+      const { data } = await request(
+        'GET',
+        query === '' ? '/organizations' : `/organizations?${query}`,
+      );
+      return data as OrganizationList;
+    },
+    async createOrganization(displayName) {
+      const { data } = await request('POST', '/organizations', {
+        body: { display_name: displayName },
+      });
+      return data as Organization;
+    },
+    async getOrganization(id) {
+      return (await request('GET', organization(id))).data as Organization;
+    },
+    async changeOrganizationStatus(id, action, reason) {
+      const { data } = await request('POST', `${organization(id)}/${action}`, { body: { reason } });
+      return data as Organization;
+    },
+    async getRateLimits(id) {
+      return (await request('GET', `${organization(id)}/rate-limits`))
+        .data as OrganizationRateLimits;
+    },
+    async setRateLimit(id, apiKeyId, operation, policy, reason) {
+      const { data } = await request('PUT', rateLimit(id, apiKeyId, operation), {
+        body: { ...policy, reason },
+      });
+      return data as RateLimitChange;
+    },
+    async resetRateLimit(id, apiKeyId, operation, reason) {
+      const { data } = await request('POST', `${rateLimit(id, apiKeyId, operation)}/reset`, {
+        body: { reason },
+      });
+      return data as RateLimitChange;
+    },
+    async getQuotas(id) {
+      return (await request('GET', `${organization(id)}/quotas`)).data as OrganizationQuotas;
+    },
+    async setQuotas(id, quotas, reason) {
+      const { data } = await request('PUT', `${organization(id)}/quotas`, {
+        body: { ...quotas, reason },
+      });
+      return data as QuotaChange;
     },
   };
 }

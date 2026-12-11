@@ -71,6 +71,10 @@ const (
 	AuditActionRateLimitReset              AuditAction = "rate_limit.reset"
 	AuditActionRateLimitUpdate             AuditAction = "rate_limit.update"
 	AuditActionSenderIdApprove             AuditAction = "sender_id.approve"
+	AuditActionTenantActivate              AuditAction = "tenant.activate"
+	AuditActionTenantCreate                AuditAction = "tenant.create"
+	AuditActionTenantReactivate            AuditAction = "tenant.reactivate"
+	AuditActionTenantSuspend               AuditAction = "tenant.suspend"
 	AuditActionWebhookEndpointCreate       AuditAction = "webhook_endpoint.create"
 	AuditActionWebhookEndpointDelete       AuditAction = "webhook_endpoint.delete"
 	AuditActionWebhookEndpointRotateSecret AuditAction = "webhook_endpoint.rotate_secret"
@@ -117,6 +121,14 @@ func (e AuditAction) Valid() bool {
 	case AuditActionRateLimitUpdate:
 		return true
 	case AuditActionSenderIdApprove:
+		return true
+	case AuditActionTenantActivate:
+		return true
+	case AuditActionTenantCreate:
+		return true
+	case AuditActionTenantReactivate:
+		return true
+	case AuditActionTenantSuspend:
 		return true
 	case AuditActionWebhookEndpointCreate:
 		return true
@@ -193,12 +205,13 @@ func (e AuditOutcome) Valid() bool {
 
 // Defines values for AuditPartyType.
 const (
-	AuditPartyTypeAnonymous       AuditPartyType = "anonymous"
-	AuditPartyTypeApiKey          AuditPartyType = "api_key"
-	AuditPartyTypePortalSession   AuditPartyType = "portal_session"
-	AuditPartyTypePortalUser      AuditPartyType = "portal_user"
-	AuditPartyTypeSystem          AuditPartyType = "system"
-	AuditPartyTypeWebhookEndpoint AuditPartyType = "webhook_endpoint"
+	AuditPartyTypeAnonymous        AuditPartyType = "anonymous"
+	AuditPartyTypeApiKey           AuditPartyType = "api_key"
+	AuditPartyTypePlatformOperator AuditPartyType = "platform_operator"
+	AuditPartyTypePortalSession    AuditPartyType = "portal_session"
+	AuditPartyTypePortalUser       AuditPartyType = "portal_user"
+	AuditPartyTypeSystem           AuditPartyType = "system"
+	AuditPartyTypeWebhookEndpoint  AuditPartyType = "webhook_endpoint"
 )
 
 // Valid indicates whether the value is a known member of the AuditPartyType enum.
@@ -207,6 +220,8 @@ func (e AuditPartyType) Valid() bool {
 	case AuditPartyTypeAnonymous:
 		return true
 	case AuditPartyTypeApiKey:
+		return true
+	case AuditPartyTypePlatformOperator:
 		return true
 	case AuditPartyTypePortalSession:
 		return true
@@ -671,7 +686,12 @@ type ApiKeyScope string
 // endpoint and `details.webhook_host` its host); and, performed by the platform's administration
 // tool, `billing.rate_set` (a new rate; `details.billing_rate` and `details.previous_billing_rate`),
 // `billing.top_up` (`details.billing_amount` and `details.billing_reference`) and `billing.adjust`
-// (`details.billing_amount`, which may be negative, and `details.billing_reason`).
+// (`details.billing_amount`, which may be negative, and `details.billing_reason`); and, performed by
+// a platform administrator (actor `platform_operator`), `tenant.create`, `tenant.activate`,
+// `tenant.suspend` and `tenant.reactivate` (the organization was created, activated, suspended or
+// reactivated; no details, and the administrator's reason is not shown). A platform
+// administrator can also change the request-rate policies and quotas (`rate_limit.*`,
+// `quota.update`, actor `platform_operator`).
 type AuditAction string
 
 // AuditDetails Structured, non-secret details. Only the fields that apply are present.
@@ -786,7 +806,12 @@ type AuditEvent struct {
 	// endpoint and `details.webhook_host` its host); and, performed by the platform's administration
 	// tool, `billing.rate_set` (a new rate; `details.billing_rate` and `details.previous_billing_rate`),
 	// `billing.top_up` (`details.billing_amount` and `details.billing_reference`) and `billing.adjust`
-	// (`details.billing_amount`, which may be negative, and `details.billing_reason`).
+	// (`details.billing_amount`, which may be negative, and `details.billing_reason`); and, performed by
+	// a platform administrator (actor `platform_operator`), `tenant.create`, `tenant.activate`,
+	// `tenant.suspend` and `tenant.reactivate` (the organization was created, activated, suspended or
+	// reactivated; no details, and the administrator's reason is not shown). A platform
+	// administrator can also change the request-rate policies and quotas (`rate_limit.*`,
+	// `quota.update`, actor `platform_operator`).
 	Action AuditAction `json:"action"`
 
 	// Actor The actor or target of an event.
@@ -837,15 +862,17 @@ type AuditParty struct {
 	// Id The resource identifier (an API key's `id`; a UUID otherwise), or `null`.
 	Id *string `json:"id"`
 
-	// Type Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
-	// `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`,
-	// `api_key` or `webhook_endpoint`.
+	// Type Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in),
+	// `system` (the platform, or its local administration tool) or `platform_operator` (a platform
+	// administrator; never identified, so `id` and `email` are `null`). Target: `portal_user`,
+	// `portal_session`, `api_key` or `webhook_endpoint`.
 	Type AuditPartyType `json:"type"`
 }
 
-// AuditPartyType Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in) or
-// `system` (the platform, or its local administration tool). Target: `portal_user`, `portal_session`,
-// `api_key` or `webhook_endpoint`.
+// AuditPartyType Actor: `portal_user`, `api_key` (an API key of the organization), `anonymous` (not signed in),
+// `system` (the platform, or its local administration tool) or `platform_operator` (a platform
+// administrator; never identified, so `id` and `email` are `null`). Target: `portal_user`,
+// `portal_session`, `api_key` or `webhook_endpoint`.
 type AuditPartyType string
 
 // AuditQuota The organization's usage quotas (after or before a `quota.update`); `null` is no quota.
