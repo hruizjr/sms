@@ -22,6 +22,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
 )
@@ -68,7 +69,6 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 	}
 	db := open()
 	instances := []http.Handler{router(db), router(open())}
-	msgs := messaging.NewService(db, sim.Capabilities())
 	keys := apikey.NewService(db)
 	accounts, err := portal.NewService(db)
 	if err != nil {
@@ -78,6 +78,10 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 	meter := usage.NewService(db)
 
 	tenants := tenancy.NewRepository(db.Pool())
+	// One organization per sender ID (G8-69): each tenant sends as its own; submit uses its key's.
+	platform := senderidtest.AdminDB(t, ctx, roles)
+	senderOf := map[tenancy.ID]string{}
+	tokenSender := map[string]string{}
 	newTenant := func(name string) tenancy.ID {
 		tn, err := tenants.Create(ctx, name)
 		if err != nil {
@@ -86,9 +90,12 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 		if _, err := tenants.Activate(ctx, tn.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := msgs.ApproveSenderID(ctx, tn.ID, "EXAMPLECO", "test"); err != nil {
-			t.Fatal(err)
+		sender := "EXAMPLECO"
+		if n := len(senderOf); n > 0 {
+			sender += strconv.Itoa(n + 1)
 		}
+		senderidtest.ApproveWith(t, ctx, platform, tn.ID, sender)
+		senderOf[tn.ID] = sender
 		billingtest.Fund(ctx, t, db, tn.ID)
 		return tn.ID
 	}
@@ -97,13 +104,18 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		tokenSender[token] = senderOf[tid]
 		return k, token
 	}
 	seq := 0
 	submit := func(h http.Handler, token string) (int, http.Header, []byte) {
 		t.Helper()
 		seq++
-		req := newRequest(t, http.MethodPost, "/v1/messages", `{"to":"+639000000001","sender_id":"EXAMPLECO","body":"Limits test."}`)
+		sender, ok := tokenSender[token]
+		if !ok {
+			sender = "EXAMPLECO" // an unknown key: refused before the sender ID matters
+		}
+		req := newRequest(t, http.MethodPost, "/v1/messages", `{"to":"+639000000001","sender_id":"`+sender+`","body":"Limits test."}`)
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Idempotency-Key", "limits-"+strconv.Itoa(seq))
 		rec, b := serve(h, req)
@@ -230,7 +242,7 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 	if code, b := senderC.signIn("sender@quota.example.invalid", portalTestPassword); code != http.StatusOK {
 		t.Fatalf("sign-in: %d %s", code, b)
 	}
-	code, hdr, b = senderC.send(http.MethodPost, "/portal/v1/messages", `{"to":"+639000000001","sender_id":"EXAMPLECO","body":"Over quota."}`,
+	code, hdr, b = senderC.send(http.MethodPost, "/portal/v1/messages", `{"to":"+639000000001","sender_id":"`+senderOf[tidC]+`","body":"Over quota."}`,
 		map[string]string{"Idempotency-Key": "portal-quota"})
 	if code != http.StatusTooManyRequests || problemType(t, b) != "quota-exceeded" || problemReason(t, b) != "quota_exhausted" ||
 		hdr.Get("Retry-After") == "" {
@@ -246,7 +258,7 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	threeSegments := strings.Repeat("a", 307) // GSM-7: 3 segments of 153 characters
-	req := newRequest(t, http.MethodPost, "/v1/messages", `{"to":"+639000000001","sender_id":"EXAMPLECO","body":"`+threeSegments+`"}`)
+	req := newRequest(t, http.MethodPost, "/v1/messages", `{"to":"+639000000001","sender_id":"`+senderOf[tidD]+`","body":"`+threeSegments+`"}`)
 	req.Header.Set("Authorization", "Bearer "+tokenD)
 	req.Header.Set("Idempotency-Key", "limits-oversized")
 	rec, b := serve(instances[0], req)
@@ -261,7 +273,7 @@ func TestIntegrationLimitsEndToEnd(t *testing.T) {
 	if code, b := senderD.signIn("sender@oversized.example.invalid", portalTestPassword); code != http.StatusOK {
 		t.Fatalf("sign-in: %d %s", code, b)
 	}
-	code, hdr, b = senderD.send(http.MethodPost, "/portal/v1/messages", `{"to":"+639000000001","sender_id":"EXAMPLECO","body":"`+threeSegments+`"}`,
+	code, hdr, b = senderD.send(http.MethodPost, "/portal/v1/messages", `{"to":"+639000000001","sender_id":"`+senderOf[tidD]+`","body":"`+threeSegments+`"}`,
 		map[string]string{"Idempotency-Key": "portal-oversized"})
 	if code != http.StatusTooManyRequests || problemReason(t, b) != "message_exceeds_quota" || hdr.Get("Retry-After") != "" {
 		t.Errorf("portal oversized message: %d %q %s", code, hdr.Get("Retry-After"), b)

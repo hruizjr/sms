@@ -247,7 +247,7 @@ func TestIntegrationProvisionedRoleAttributes(t *testing.T) {
 		"UPDATE": {"state", "settled_at"}})
 	want = append(want, "messages.accepted_at INSERT", "messages.blast_id INSERT", "idempotency_keys.blast_id INSERT",
 		"idempotency_keys.blast_id UPDATE", "messages.sender_id_generation INSERT", "blasts.sender_id_generation INSERT",
-		"dispatch_jobs.held_at UPDATE", "dispatch_jobs.held_sender_id_generation UPDATE")
+		"dispatch_jobs.held_at UPDATE", "dispatch_jobs.held_sender_id UPDATE", "dispatch_jobs.held_sender_id_generation UPDATE")
 	slices.Sort(want)
 	if !slices.Equal(privileges, want) {
 		t.Errorf("sms_app privileges = %v, want %v", privileges, want)

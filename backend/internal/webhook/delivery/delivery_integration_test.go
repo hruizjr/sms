@@ -24,6 +24,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/messaging"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider/simulator"
 	"github.com/hruizjr/sms/backend/internal/portal"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
 	"github.com/hruizjr/sms/backend/internal/webhook"
@@ -46,6 +47,7 @@ type env struct {
 	dispatch *messaging.Dispatcher
 	hooks    *webhook.Service
 	deliver  *Deliverer
+	platform *database.DB // sms_admin: sender ID approvals
 }
 
 func newEnv(t *testing.T) *env {
@@ -79,14 +81,15 @@ func newEnv(t *testing.T) *env {
 	}
 	return &env{
 		t: t, ctx: ctx, app: app, admin: admin, sim: sim, msgs: messaging.NewService(app, sim.Capabilities()), dispatch: d,
-		hooks: webhook.NewService(app, c, true), deliver: deliverer,
+		hooks: webhook.NewService(app, c, true), deliver: deliverer, platform: senderidtest.AdminDB(t, ctx, roles),
 	}
 }
 
 type org struct {
-	id    tenancy.ID
-	owner [16]byte
-	key   [16]byte
+	id     tenancy.ID
+	owner  [16]byte
+	key    [16]byte
+	sender string // the organization's own sender ID (one organization per sender ID, G8-69)
 }
 
 func (e *env) org(name string) org {
@@ -99,9 +102,15 @@ func (e *env) org(name string) org {
 	if _, err := repo.Activate(e.ctx, tn.ID); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := e.msgs.ApproveSenderID(e.ctx, tn.ID, senderID, "test"); err != nil {
+	var n int
+	if err := e.admin.Pool().QueryRow(e.ctx, "SELECT count(*) FROM sender_ids").Scan(&n); err != nil {
 		e.t.Fatal(err)
 	}
+	sender := senderID
+	if n > 0 {
+		sender += strconv.Itoa(n + 1)
+	}
+	senderidtest.ApproveWith(e.t, e.ctx, e.platform, tn.ID, sender)
 	billingtest.Fund(e.ctx, e.t, e.app, tn.ID)
 	accounts, err := portal.NewService(e.app)
 	if err != nil {
@@ -116,13 +125,13 @@ func (e *env) org(name string) org {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	return org{id: tn.ID, owner: user.ID, key: key.ID}
+	return org{id: tn.ID, owner: user.ID, key: key.ID, sender: sender}
 }
 
 func (e *env) accept(o org, to, idempotencyKey string) messaging.Message {
 	e.t.Helper()
 	res, err := e.msgs.Accept(e.ctx, o.id, messaging.AcceptRequest{
-		Destination: to, SenderID: senderID, Body: "Synthetic test message.", IdempotencyKey: idempotencyKey,
+		Destination: to, SenderID: o.sender, Body: "Synthetic test message.", IdempotencyKey: idempotencyKey,
 		Origin: usage.Origin{Channel: usage.ChannelAPI, APIKeyID: o.key},
 	})
 	if err != nil {
@@ -269,7 +278,7 @@ func TestIntegrationStatusCallbacksEndToEnd(t *testing.T) {
 			t.Errorf("callback envelope = %s", c.body)
 		}
 		d := data(c)
-		if d["message_id"] != m.ID.String() || d["to"] != "+639000000101" || d["sender_id"] != senderID || d["blast_id"] != nil {
+		if d["message_id"] != m.ID.String() || d["to"] != "+639000000101" || d["sender_id"] != o.sender || d["blast_id"] != nil {
 			t.Errorf("callback data = %s", c.body)
 		}
 		if strings.Contains(string(c.body), "Synthetic test message") {

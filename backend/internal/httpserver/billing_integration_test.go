@@ -21,6 +21,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/portal"
 	"github.com/hruizjr/sms/backend/internal/portalapi"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
 )
@@ -60,9 +61,7 @@ func TestIntegrationBillingEndToEnd(t *testing.T) {
 	if _, err := tenants.Activate(ctx, tid); err != nil {
 		t.Fatal(err)
 	}
-	if err := msgs.ApproveSenderID(ctx, tid, "EXAMPLECO", "test"); err != nil {
-		t.Fatal(err)
-	}
+	senderidtest.Approve(t, ctx, roles, tid, "EXAMPLECO")
 	_, token, err := keys.Create(ctx, tid, "billing", []apikey.Scope{apikey.ScopeMessagesSend, apikey.ScopeMessagesRead}, audit.System, "test")
 	if err != nil {
 		t.Fatal(err)

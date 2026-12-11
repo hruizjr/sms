@@ -12,14 +12,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const approveSenderID = `-- name: ApproveSenderID :execrows
+const acceptableSenderIDGeneration = `-- name: AcceptableSenderIDGeneration :one
 
-INSERT INTO sender_ids (tenant_id, sender_id)
-VALUES ($1, $2)
-ON CONFLICT (tenant_id, sender_id) DO NOTHING
+SELECT approval_generation
+FROM sender_ids
+WHERE tenant_id = $1 AND sender_id = $2 AND status = 'approved' AND authorized_until > clock_timestamp()
 `
 
-type ApproveSenderIDParams struct {
+type AcceptableSenderIDGenerationParams struct {
 	TenantID pgtype.UUID
 	SenderID string
 }
@@ -27,20 +27,21 @@ type ApproveSenderIDParams struct {
 // Messaging (internal/messaging, Phase 4 Group 2). Every query on tenant data runs inside the
 // tenant's transaction-local context (database.DB.InTenantTx) and also filters by tenant_id
 // explicitly; row-level security is the second line of defence. Times come from the database clock.
-// 1 row for a new approval, 0 when the sender ID was already approved.
-func (q *Queries) ApproveSenderID(ctx context.Context, arg ApproveSenderIDParams) (int64, error) {
-	result, err := q.db.Exec(ctx, approveSenderID, arg.TenantID, arg.SenderID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// The approval generation of an approved sender ID that is authorized now (closure specification §1); no row when
+// the sender ID is missing, suspended, revoked or past its authorization. The acceptance refusal is the same for all
+// of them (G8-62).
+func (q *Queries) AcceptableSenderIDGeneration(ctx context.Context, arg AcceptableSenderIDGenerationParams) (int32, error) {
+	row := q.db.QueryRow(ctx, acceptableSenderIDGeneration, arg.TenantID, arg.SenderID)
+	var approval_generation int32
+	err := row.Scan(&approval_generation)
+	return approval_generation, err
 }
 
 const claimDispatchJobs = `-- name: ClaimDispatchJobs :many
 WITH due AS (
     SELECT j.message_id
     FROM dispatch_jobs j
-    WHERE j.tenant_id = $2 AND j.completed_at IS NULL AND j.available_at <= now()
+    WHERE j.tenant_id = $2 AND j.completed_at IS NULL AND j.held_at IS NULL AND j.available_at <= now()
       AND (j.lease_expires_at IS NULL OR j.lease_expires_at <= now())
     ORDER BY j.is_blast, j.available_at
     LIMIT $3
@@ -61,7 +62,7 @@ type ClaimDispatchJobsParams struct {
 
 // Claims up to batch_size due jobs of the tenant with a lease: single messages before blast messages, then the oldest
 // due first (G14-3). SKIP LOCKED lets several dispatchers run at once; an expired lease (a crashed dispatcher) makes
-// a job claimable again.
+// a job claimable again. Held jobs (R6) are never claimed.
 func (q *Queries) ClaimDispatchJobs(ctx context.Context, arg ClaimDispatchJobsParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, claimDispatchJobs, arg.LeaseSeconds, arg.TenantID, arg.BatchSize)
 	if err != nil {
@@ -240,7 +241,7 @@ SELECT count(*)::integer AS due
 FROM (
     SELECT 1
     FROM dispatch_jobs j
-    WHERE j.tenant_id = $1 AND j.completed_at IS NULL AND j.available_at <= now()
+    WHERE j.tenant_id = $1 AND j.completed_at IS NULL AND j.held_at IS NULL AND j.available_at <= now()
       AND (j.lease_expires_at IS NULL OR j.lease_expires_at <= now())
     LIMIT $2
 ) AS d
@@ -390,6 +391,57 @@ func (q *Queries) GetMessage(ctx context.Context, arg GetMessageParams) (GetMess
 	return i, err
 }
 
+const hasQueuedMessagesOfGeneration = `-- name: HasQueuedMessagesOfGeneration :one
+SELECT EXISTS (
+    SELECT 1 FROM messages
+    WHERE tenant_id = $1 AND sender_id = $2 AND sender_id_generation = $3
+      AND status = 'queued'
+) AS found
+`
+
+type HasQueuedMessagesOfGenerationParams struct {
+	TenantID           pgtype.UUID
+	SenderID           string
+	SenderIDGeneration int32
+}
+
+func (q *Queries) HasQueuedMessagesOfGeneration(ctx context.Context, arg HasQueuedMessagesOfGenerationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasQueuedMessagesOfGeneration, arg.TenantID, arg.SenderID, arg.SenderIDGeneration)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
+const holdDispatchJob = `-- name: HoldDispatchJob :exec
+UPDATE dispatch_jobs
+SET held_at = now(), held_sender_id = $1::text,
+    held_sender_id_generation = $2::integer,
+    available_at = COALESCE($3::timestamptz, 'infinity'), lease_expires_at = NULL, updated_at = now()
+WHERE tenant_id = $4 AND message_id = $5
+`
+
+type HoldDispatchJobParams struct {
+	SenderID           string
+	SenderIDGeneration int32
+	ExpiresAt          *time.Time
+	TenantID           pgtype.UUID
+	MessageID          pgtype.UUID
+}
+
+// Marks the job held under its message's sender ID and generation (R6) and releases its lease. While held, the job
+// is never claimed; available_at is its message's expiry, when the expiry step releases it so that the boundary
+// fails it (no expiry: 'infinity').
+func (q *Queries) HoldDispatchJob(ctx context.Context, arg HoldDispatchJobParams) error {
+	_, err := q.db.Exec(ctx, holdDispatchJob,
+		arg.SenderID,
+		arg.SenderIDGeneration,
+		arg.ExpiresAt,
+		arg.TenantID,
+		arg.MessageID,
+	)
+	return err
+}
+
 const insertDispatchJob = `-- name: InsertDispatchJob :exec
 INSERT INTO dispatch_jobs (tenant_id, message_id) VALUES ($1, $2)
 `
@@ -405,19 +457,20 @@ func (q *Queries) InsertDispatchJob(ctx context.Context, arg InsertDispatchJobPa
 }
 
 const insertMessage = `-- name: InsertMessage :one
-INSERT INTO messages (tenant_id, client_reference, destination, sender_id, encoding, segment_count)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO messages (tenant_id, client_reference, destination, sender_id, sender_id_generation, encoding, segment_count)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id, tenant_id, client_reference, destination, sender_id, encoding, segment_count, status,
           status_reason, accepted_at, status_updated_at
 `
 
 type InsertMessageParams struct {
-	TenantID        pgtype.UUID
-	ClientReference *string
-	Destination     string
-	SenderID        string
-	Encoding        string
-	SegmentCount    int32
+	TenantID           pgtype.UUID
+	ClientReference    *string
+	Destination        string
+	SenderID           string
+	SenderIDGeneration int32
+	Encoding           string
+	SegmentCount       int32
 }
 
 type InsertMessageRow struct {
@@ -440,6 +493,7 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (I
 		arg.ClientReference,
 		arg.Destination,
 		arg.SenderID,
+		arg.SenderIDGeneration,
 		arg.Encoding,
 		arg.SegmentCount,
 	)
@@ -564,24 +618,6 @@ func (q *Queries) InsertStatusHistory(ctx context.Context, arg InsertStatusHisto
 		arg.ReceiptID,
 	)
 	return err
-}
-
-const isSenderIDApproved = `-- name: IsSenderIDApproved :one
-SELECT EXISTS (
-    SELECT 1 FROM sender_ids WHERE tenant_id = $1 AND sender_id = $2
-) AS approved
-`
-
-type IsSenderIDApprovedParams struct {
-	TenantID pgtype.UUID
-	SenderID string
-}
-
-func (q *Queries) IsSenderIDApproved(ctx context.Context, arg IsSenderIDApprovedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, isSenderIDApproved, arg.TenantID, arg.SenderID)
-	var approved bool
-	err := row.Scan(&approved)
-	return approved, err
 }
 
 const listMessageReceipts = `-- name: ListMessageReceipts :many
@@ -716,10 +752,11 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]L
 const listSenderIDs = `-- name: ListSenderIDs :many
 SELECT sender_id
 FROM sender_ids
-WHERE tenant_id = $1
+WHERE tenant_id = $1 AND status = 'approved' AND authorized_until > clock_timestamp()
 ORDER BY sender_id
 `
 
+// The sender IDs the organization can send with now, in order (the compose and blast forms).
 func (q *Queries) ListSenderIDs(ctx context.Context, tenantID pgtype.UUID) ([]string, error) {
 	rows, err := q.db.Query(ctx, listSenderIDs, tenantID)
 	if err != nil {
@@ -842,8 +879,41 @@ func (q *Queries) ListSubmissionAttempts(ctx context.Context, arg ListSubmission
 	return items, nil
 }
 
+const listUnfinalizedRevokedGenerations = `-- name: ListUnfinalizedRevokedGenerations :many
+SELECT sender_id, approval_generation
+FROM sender_id_generations
+WHERE tenant_id = $1 AND revoked_at IS NOT NULL AND finalized_at IS NULL
+ORDER BY revoked_at, sender_id, approval_generation
+`
+
+type ListUnfinalizedRevokedGenerationsRow struct {
+	SenderID           string
+	ApprovalGeneration int32
+}
+
+// The revoked approval generations whose queued messages may still need finalizing (TD-5).
+func (q *Queries) ListUnfinalizedRevokedGenerations(ctx context.Context, tenantID pgtype.UUID) ([]ListUnfinalizedRevokedGenerationsRow, error) {
+	rows, err := q.db.Query(ctx, listUnfinalizedRevokedGenerations, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnfinalizedRevokedGenerationsRow{}
+	for rows.Next() {
+		var i ListUnfinalizedRevokedGenerationsRow
+		if err := rows.Scan(&i.SenderID, &i.ApprovalGeneration); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockMessageForDispatch = `-- name: LockMessageForDispatch :one
-SELECT m.status, m.accepted_at, m.destination, m.sender_id, m.encoding, m.segment_count, b.body,
+SELECT m.status, m.accepted_at, m.destination, m.sender_id, m.sender_id_generation, m.encoding, m.segment_count, b.body,
        (SELECT count(*) FROM submission_attempts a WHERE a.tenant_id = m.tenant_id AND a.message_id = m.id)::integer AS attempts
 FROM messages m
 JOIN message_bodies b ON b.tenant_id = m.tenant_id AND b.message_id = m.id
@@ -857,14 +927,15 @@ type LockMessageForDispatchParams struct {
 }
 
 type LockMessageForDispatchRow struct {
-	Status       string
-	AcceptedAt   time.Time
-	Destination  string
-	SenderID     string
-	Encoding     string
-	SegmentCount int32
-	Body         string
-	Attempts     int32
+	Status             string
+	AcceptedAt         time.Time
+	Destination        string
+	SenderID           string
+	SenderIDGeneration int32
+	Encoding           string
+	SegmentCount       int32
+	Body               string
+	Attempts           int32
 }
 
 func (q *Queries) LockMessageForDispatch(ctx context.Context, arg LockMessageForDispatchParams) (LockMessageForDispatchRow, error) {
@@ -875,6 +946,7 @@ func (q *Queries) LockMessageForDispatch(ctx context.Context, arg LockMessageFor
 		&i.AcceptedAt,
 		&i.Destination,
 		&i.SenderID,
+		&i.SenderIDGeneration,
 		&i.Encoding,
 		&i.SegmentCount,
 		&i.Body,
@@ -917,6 +989,99 @@ func (q *Queries) LockProviderBucket(ctx context.Context, provider string) (Lock
 	var i LockProviderBucketRow
 	err := row.Scan(&i.Tokens, &i.RefilledAt, &i.Now)
 	return i, err
+}
+
+const lockQueuedMessagesOfGeneration = `-- name: LockQueuedMessagesOfGeneration :many
+SELECT id
+FROM messages
+WHERE tenant_id = $1 AND sender_id = $2 AND sender_id_generation = $3
+  AND status = 'queued'
+ORDER BY id
+LIMIT $4
+FOR UPDATE SKIP LOCKED
+`
+
+type LockQueuedMessagesOfGenerationParams struct {
+	TenantID           pgtype.UUID
+	SenderID           string
+	SenderIDGeneration int32
+	BatchSize          int32
+}
+
+// One finalization batch (TD-5): queued messages of a revoked generation, skipping messages another dispatcher
+// holds (the boundary rejects those itself).
+func (q *Queries) LockQueuedMessagesOfGeneration(ctx context.Context, arg LockQueuedMessagesOfGenerationParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockQueuedMessagesOfGeneration,
+		arg.TenantID,
+		arg.SenderID,
+		arg.SenderIDGeneration,
+		arg.BatchSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSenderIDForDispatch = `-- name: LockSenderIDForDispatch :one
+SELECT status, approval_generation
+FROM sender_ids
+WHERE tenant_id = $1 AND sender_id = $2
+FOR SHARE
+`
+
+type LockSenderIDForDispatchParams struct {
+	TenantID pgtype.UUID
+	SenderID string
+}
+
+type LockSenderIDForDispatchRow struct {
+	Status             string
+	ApprovalGeneration int32
+}
+
+// The dispatch boundary's projection lock (closure specification §1, G8-73), taken after the message lock: a status
+// change waits for the attempt's transaction, and the attempt waits for a status change already under way.
+func (q *Queries) LockSenderIDForDispatch(ctx context.Context, arg LockSenderIDForDispatchParams) (LockSenderIDForDispatchRow, error) {
+	row := q.db.QueryRow(ctx, lockSenderIDForDispatch, arg.TenantID, arg.SenderID)
+	var i LockSenderIDForDispatchRow
+	err := row.Scan(&i.Status, &i.ApprovalGeneration)
+	return i, err
+}
+
+const markGenerationFinalized = `-- name: MarkGenerationFinalized :execrows
+UPDATE sender_id_generations
+SET finalized_at = now()
+WHERE tenant_id = $1 AND sender_id = $2 AND approval_generation = $3
+  AND revoked_at IS NOT NULL AND finalized_at IS NULL
+`
+
+type MarkGenerationFinalizedParams struct {
+	TenantID           pgtype.UUID
+	SenderID           string
+	ApprovalGeneration int32
+}
+
+// A progress marker only (TD-5): messages of the generation created later (a blast expanded after the revocation)
+// are still rejected at the boundary.
+func (q *Queries) MarkGenerationFinalized(ctx context.Context, arg MarkGenerationFinalizedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markGenerationFinalized, arg.TenantID, arg.SenderID, arg.ApprovalGeneration)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markProviderReceiptMatched = `-- name: MarkProviderReceiptMatched :exec
@@ -988,6 +1153,74 @@ func (q *Queries) RecordIdempotencyKey(ctx context.Context, arg RecordIdempotenc
 	return message_id, err
 }
 
+const releaseExpiredHeldDispatchJobs = `-- name: ReleaseExpiredHeldDispatchJobs :execrows
+WITH expired AS (
+    SELECT j.message_id
+    FROM dispatch_jobs j
+    WHERE j.tenant_id = $1 AND j.held_at IS NOT NULL AND j.completed_at IS NULL AND j.available_at <= now()
+    ORDER BY j.available_at
+    LIMIT $2
+    FOR UPDATE OF j SKIP LOCKED
+)
+UPDATE dispatch_jobs AS j
+SET held_at = NULL, held_sender_id = NULL, held_sender_id_generation = NULL, updated_at = now()
+FROM expired
+WHERE j.tenant_id = $1 AND j.message_id = expired.message_id
+`
+
+type ReleaseExpiredHeldDispatchJobsParams struct {
+	TenantID  pgtype.UUID
+	BatchSize int32
+}
+
+// The expiry step (R6): clears the held marks of up to batch_size jobs whose message expired while held, so that
+// the boundary fails them (expired_before_submission).
+func (q *Queries) ReleaseExpiredHeldDispatchJobs(ctx context.Context, arg ReleaseExpiredHeldDispatchJobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseExpiredHeldDispatchJobs, arg.TenantID, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseHeldDispatchJobs = `-- name: ReleaseHeldDispatchJobs :execrows
+WITH projection AS (
+    SELECT s.sender_id,
+           CASE WHEN s.status = 'suspended' OR s.authorized_until <= now() THEN s.approval_generation
+                ELSE s.approval_generation + 1 END AS release_below
+    FROM sender_ids s
+    WHERE s.tenant_id = $1
+),
+releasable AS (
+    SELECT j.message_id
+    FROM dispatch_jobs j
+    JOIN projection p ON j.held_sender_id = p.sender_id AND j.held_sender_id_generation < p.release_below
+    WHERE j.tenant_id = $1 AND j.held_at IS NOT NULL AND j.completed_at IS NULL
+    LIMIT $2
+    FOR UPDATE OF j SKIP LOCKED
+)
+UPDATE dispatch_jobs AS j
+SET held_at = NULL, held_sender_id = NULL, held_sender_id_generation = NULL, available_at = now(), updated_at = now()
+FROM releasable
+WHERE j.tenant_id = $1 AND j.message_id = releasable.message_id
+`
+
+type ReleaseHeldDispatchJobsParams struct {
+	TenantID  pgtype.UUID
+	BatchSize int32
+}
+
+// The release step (R6): clears the held marks of up to batch_size jobs whose hold no longer applies, because their
+// sender ID is approved and authorized again, or it has a later generation (revoked and approved again), or it is
+// revoked. The boundary then decides each message again. The jobs become due at once.
+func (q *Queries) ReleaseHeldDispatchJobs(ctx context.Context, arg ReleaseHeldDispatchJobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseHeldDispatchJobs, arg.TenantID, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const rescheduleDispatchJob = `-- name: RescheduleDispatchJob :exec
 UPDATE dispatch_jobs
 SET available_at = now() + make_interval(secs => $1::double precision), lease_expires_at = NULL,
@@ -1022,6 +1255,31 @@ type ReturnProviderTokensParams struct {
 func (q *Queries) ReturnProviderTokens(ctx context.Context, arg ReturnProviderTokensParams) error {
 	_, err := q.db.Exec(ctx, returnProviderTokens, arg.Capacity, arg.Returned, arg.Provider)
 	return err
+}
+
+const senderIDBoundaryInstant = `-- name: SenderIDBoundaryInstant :one
+SELECT t.now::timestamptz AS now, COALESCE(s.authorized_until <= t.now, false)::boolean AS past_authorization
+FROM (SELECT clock_timestamp() AS now) AS t
+LEFT JOIN sender_ids s ON s.tenant_id = $1 AND s.sender_id = $2
+`
+
+type SenderIDBoundaryInstantParams struct {
+	TenantID pgtype.UUID
+	SenderID string
+}
+
+type SenderIDBoundaryInstantRow struct {
+	Now               time.Time
+	PastAuthorization bool
+}
+
+// The boundary's instant T, read in a statement after the locks were granted, and whether T is at or past the sender
+// ID's authorization (authorized_until may be 'infinity', so it is compared here, not in Go).
+func (q *Queries) SenderIDBoundaryInstant(ctx context.Context, arg SenderIDBoundaryInstantParams) (SenderIDBoundaryInstantRow, error) {
+	row := q.db.QueryRow(ctx, senderIDBoundaryInstant, arg.TenantID, arg.SenderID)
+	var i SenderIDBoundaryInstantRow
+	err := row.Scan(&i.Now, &i.PastAuthorization)
+	return i, err
 }
 
 const setProviderBucket = `-- name: SetProviderBucket :exec

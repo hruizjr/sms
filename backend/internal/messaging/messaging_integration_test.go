@@ -5,6 +5,7 @@ package messaging
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/database/sqlcgen"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider"
 	"github.com/hruizjr/sms/backend/internal/messaging/provider/simulator"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
 )
@@ -31,6 +33,8 @@ import (
 // application role sms_app with row-level security in force. Results are "verified against the
 // simulator" only (decision log §15, S7).
 
+// senderID is the first tenant's sender ID; later tenants of a test get their own (one organization per sender ID,
+// G8-69): see senderOf.
 const senderID = "EXAMPLECO"
 
 type env struct {
@@ -38,12 +42,15 @@ type env struct {
 	ctx   context.Context
 	app   *database.DB // sms_app: the role the API and the dispatcher use
 	admin *database.DB // bootstrap superuser: only to inspect or backdate rows in tests
-	svc   *Service
-	sim   *simulator.Simulator
-	d     *Dispatcher
-	sink  *InboxSink
-	cfg   DispatcherConfig
-	keys  map[tenancy.ID][16]byte // each tenant's API key (the origin of its requests)
+	// platform is an sms_admin pool: sender ID decisions (internal/senderid) run as the platform administration role.
+	platform *database.DB
+	senders  map[tenancy.ID]string // each tenant's approved sender ID
+	svc      *Service
+	sim      *simulator.Simulator
+	d        *Dispatcher
+	sink     *InboxSink
+	cfg      DispatcherConfig
+	keys     map[tenancy.ID][16]byte // each tenant's API key (the origin of its requests)
 }
 
 func testDispatcherConfig() DispatcherConfig {
@@ -74,7 +81,8 @@ func newEnv(t *testing.T, modify func(*DispatcherConfig)) *env {
 		modify(&cfg)
 	}
 	sim := simulator.New(simulator.Config{})
-	e := &env{t: t, ctx: ctx, app: app, admin: admin, svc: NewService(app, sim.Capabilities()), sim: sim, sink: NewInboxSink(app), cfg: cfg, keys: map[tenancy.ID][16]byte{}}
+	e := &env{t: t, ctx: ctx, app: app, admin: admin, svc: NewService(app, sim.Capabilities()), sim: sim, sink: NewInboxSink(app), cfg: cfg,
+		keys: map[tenancy.ID][16]byte{}, platform: senderidtest.AdminDB(t, ctx, roles), senders: map[tenancy.ID]string{}}
 	e.d = e.dispatcher(sim)
 	return e
 }
@@ -107,9 +115,12 @@ func (e *env) unfundedTenant(name string) tenancy.ID {
 	if _, err := repo.Activate(e.ctx, t.ID); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := e.svc.ApproveSenderID(e.ctx, t.ID, senderID, "test"); err != nil {
-		e.t.Fatal(err)
+	sender := senderID
+	if n := len(e.senders); n > 0 {
+		sender = fmt.Sprintf("%s%d", senderID, n+1)
 	}
+	senderidtest.ApproveWith(e.t, e.ctx, e.platform, t.ID, sender)
+	e.senders[t.ID] = sender
 	key, _, err := apikey.NewService(e.app).Create(e.ctx, t.ID, "messaging test", []apikey.Scope{apikey.ScopeMessagesSend}, audit.System, "test")
 	if err != nil {
 		e.t.Fatal(err)
@@ -125,8 +136,18 @@ func (e *env) request(tenantID tenancy.ID, to, key string) AcceptRequest {
 	if !ok {
 		e.t.Fatalf("tenant %s has no API key", tenantID)
 	}
-	return AcceptRequest{Destination: to, SenderID: senderID, Body: "Your verification code is 000000.", IdempotencyKey: key,
+	return AcceptRequest{Destination: to, SenderID: e.senderOf(tenantID), Body: "Your verification code is 000000.", IdempotencyKey: key,
 		Origin: usage.Origin{Channel: usage.ChannelAPI, APIKeyID: keyID}}
+}
+
+// senderOf returns the tenant's approved sender ID.
+func (e *env) senderOf(tenantID tenancy.ID) string {
+	e.t.Helper()
+	s, ok := e.senders[tenantID]
+	if !ok {
+		e.t.Fatalf("tenant %s has no sender ID", tenantID)
+	}
+	return s
 }
 
 func (e *env) accept(tenantID tenancy.ID, to, key string) Message {
@@ -238,9 +259,7 @@ func TestIntegrationAcceptRules(t *testing.T) {
 		t.Errorf("unapproved sender ID: %v", err)
 	}
 	// Rejections are not recorded: after approval, the same key is accepted.
-	if err := e.svc.ApproveSenderID(e.ctx, tenantID, "NOTAPPROVED", "test"); err != nil {
-		t.Fatal(err)
-	}
+	senderidtest.ApproveWith(t, e.ctx, e.platform, tenantID, "NOTAPPROVED")
 	if res, err := e.svc.Accept(e.ctx, tenantID, req); err != nil || res.Replayed {
 		t.Errorf("after approval: %+v, %v", res, err)
 	}

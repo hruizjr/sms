@@ -67,6 +67,9 @@ type Dispatcher struct {
 	// blastChunk and blastChunks bound blast expansion (BlastChunkSize, BlastChunksPerCycle); replaceable in
 	// tests.
 	blastChunk, blastChunks int
+	// sweepBatch and sweepBatches bound the sender ID steps (SenderIDSweepBatch, SenderIDSweepBatches); replaceable
+	// in tests.
+	sweepBatch, sweepBatches int
 	// rate is the provider's shared throughput limit (G14-2); turn rotates fair-share remainders (G14-3). Both
 	// are used only by the goroutine that runs the cycles.
 	rate *throughput
@@ -90,7 +93,7 @@ func NewDispatcher(db *database.DB, p provider.Provider, cfg DispatcherConfig, l
 	}
 	return &Dispatcher{db: db, provider: p, cfg: cfg, logger: logger, jitter: func() float64 {
 		return 0.5 + rand.Float64()/2 //nolint:gosec // G404: backoff jitter, not security
-	}, blastChunk: BlastChunkSize, blastChunks: BlastChunksPerCycle,
+	}, blastChunk: BlastChunkSize, blastChunks: BlastChunksPerCycle, sweepBatch: SenderIDSweepBatch, sweepBatches: SenderIDSweepBatches,
 		rate: &throughput{db: db, provider: p.ID(), rate: cfg.MaxRate, capacity: capacity}}, nil
 }
 
@@ -135,15 +138,18 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 	}
 }
 
-// CycleStats counts what one cycle did. Held counts due messages that the throughput limit left waiting.
+// CycleStats counts what one cycle did. Held counts due messages that the throughput limit left waiting;
+// Released counts held jobs whose sender ID hold ended or whose message expired (R6); Finalized counts queued
+// messages of revoked sender IDs that were rejected (TD-5).
 type CycleStats struct {
-	Recovered, Expanded, Dispatched, Receipts, Overdue, Held int
+	Recovered, Expanded, Dispatched, Receipts, Overdue, Held, Released, Finalized int
 }
 
 // RunOnce runs one cycle over every tenant (decision log §32, G14-4):
 //
 //  1. per tenant: recover abandoned attempts, create the messages of accepted blasts (a bounded number of
-//     chunks) and, for active tenants, count the due jobs (at most BatchSize);
+//     chunks), reject the queued messages of revoked sender IDs and release held jobs (bounded batches), and, for
+//     active tenants, count the due jobs (at most BatchSize);
 //  2. take up to the total demand from the provider's throughput bucket and divide it fairly (fairShares);
 //  3. per tenant: claim its share of due jobs, singles first, and return unused tokens;
 //  4. hand the claimed messages of all tenants to the provider interleaved, through one pool of Concurrency
@@ -220,6 +226,18 @@ func (d *Dispatcher) prepareTenant(ctx context.Context, t tenancy.Tenant, stats 
 	if err != nil && ctx.Err() == nil {
 		d.logger.ErrorContext(ctx, "blast expansion failed", slog.String("tenant_id", t.ID.String()), slog.String("error", err.Error()))
 	}
+	// The sender ID steps: a revocation's queued messages are rejected and held jobs whose hold ended are
+	// released, before the due count, so released jobs compete in this cycle.
+	n, err = d.finalizeRevoked(ctx, t.ID)
+	stats.Finalized += n
+	if err != nil {
+		return 0, fmt.Errorf("finalize revoked sender IDs: %w", err)
+	}
+	n, err = d.releaseHeld(ctx, t.ID)
+	stats.Released += n
+	if err != nil {
+		return 0, fmt.Errorf("release held jobs: %w", err)
+	}
 	// Messages of a pending or suspended tenant stay queued; they are not failed.
 	if t.Status != tenancy.StatusActive {
 		return 0, nil
@@ -292,14 +310,22 @@ func (d *Dispatcher) dispatchFair(ctx context.Context, waiting []tenantDemand, s
 		used += len(ids)
 	}
 	// Tokens for jobs that another dispatcher claimed first (or that were not claimed after an error) are
-	// returned. A failure to return them only under-uses the rate.
-	if unused := tokens - used; unused > 0 {
-		if err := d.rate.giveBack(ctx, unused); err != nil && ctx.Err() == nil {
-			d.logger.WarnContext(ctx, "could not return unused throughput tokens", slog.Int("tokens", unused), slog.String("error", err.Error()))
-		}
-	}
-	dispatchErr := d.handOff(ctx, interleave(waiting, claimed))
+	// returned before the hand-off, and the tokens of claimed jobs that started no attempt (held, rejected,
+	// expired or opted out at the boundary) after it: tokens are counted per hand-off (R6). A failure to return
+	// them only under-uses the rate.
+	d.giveBack(ctx, tokens-used)
+	started, dispatchErr := d.handOff(ctx, interleave(waiting, claimed))
+	d.giveBack(ctx, used-started)
 	return used, errors.Join(claimErr, dispatchErr)
+}
+
+func (d *Dispatcher) giveBack(ctx context.Context, unused int) {
+	if unused <= 0 {
+		return
+	}
+	if err := d.rate.giveBack(ctx, unused); err != nil && ctx.Err() == nil {
+		d.logger.WarnContext(ctx, "could not return unused throughput tokens", slog.Int("tokens", unused), slog.String("error", err.Error()))
+	}
 }
 
 // claim claims up to limit due jobs of the tenant with a lease, single messages first.
@@ -338,29 +364,33 @@ func interleave(waiting []tenantDemand, claimed [][]pgtype.UUID) []handOffJob {
 	}
 }
 
-// handOff hands the jobs to the provider in order with at most Concurrency in flight, and waits for all of them.
-func (d *Dispatcher) handOff(ctx context.Context, jobs []handOffJob) error {
+// handOff hands the jobs to the provider in order with at most Concurrency in flight, waits for all of them, and
+// returns how many started an attempt (the hand-offs that used a throughput token, R6).
+func (d *Dispatcher) handOff(ctx context.Context, jobs []handOffJob) (int, error) {
 	sem := make(chan struct{}, d.cfg.Concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var firstErr error
+	started := 0
 	for _, j := range jobs {
 		sem <- struct{}{}
 		wg.Add(1)
 		go func(j handOffJob) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if err := d.dispatchOne(ctx, j.tenantID, j.id); err != nil {
-				mu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				mu.Unlock()
+			ok, err := d.dispatchOne(ctx, j.tenantID, j.id)
+			mu.Lock()
+			defer mu.Unlock()
+			if ok {
+				started++
+			}
+			if err != nil && firstErr == nil {
+				firstErr = err
 			}
 		}(j)
 	}
 	wg.Wait()
-	return firstErr
+	return started, firstErr
 }
 
 // attemptStart is what the first transaction of a dispatch hands to the provider call.
@@ -378,16 +408,17 @@ type attemptStart struct {
 //  3. transaction: record the classified outcome on the attempt, transition the message, and
 //     complete or reschedule the job.
 //
-// A crash between 1 and 3 leaves the attempt in progress; recoverAbandoned then marks it uncertain.
-func (d *Dispatcher) dispatchOne(ctx context.Context, tenantID tenancy.ID, id MessageID) error {
+// A crash between 1 and 3 leaves the attempt in progress; recoverAbandoned then marks it uncertain. It reports
+// whether an attempt started.
+func (d *Dispatcher) dispatchOne(ctx context.Context, tenantID tenancy.ID, id MessageID) (bool, error) {
 	start, err := d.startAttempt(ctx, tenantID, id)
 	if err != nil || start == nil {
-		return err
+		return false, err
 	}
 	submitCtx, cancel := context.WithTimeout(ctx, d.cfg.SubmitTimeout)
 	result := d.safeSubmit(submitCtx, start.sub)
 	cancel()
-	return d.finishAttempt(ctx, tenantID, id, start, result)
+	return true, d.finishAttempt(ctx, tenantID, id, start, result)
 }
 
 func (d *Dispatcher) safeSubmit(ctx context.Context, sub provider.Submission) (result provider.SubmitResult) {
@@ -419,7 +450,42 @@ func (d *Dispatcher) startAttempt(ctx context.Context, tenantID tenancy.ID, id M
 			// Already handed over or final: nothing left to do for this job.
 			return q.CompleteDispatchJob(ctx, sqlcgen.CompleteDispatchJobParams{TenantID: tid, MessageID: mid})
 		}
-		if d.cfg.MaxMessageAge > 0 && time.Since(m.AcceptedAt) > d.cfg.MaxMessageAge {
+		// The sender ID boundary (closure specification §1, G8-73, R2): the projection is locked after the message,
+		// then one database-clock instant T decides, in a later statement.
+		sender, err := q.LockSenderIDForDispatch(ctx, sqlcgen.LockSenderIDForDispatchParams{TenantID: tid, SenderID: m.SenderID})
+		missing := errors.Is(err, pgx.ErrNoRows)
+		if err != nil && !missing {
+			return err
+		}
+		instant, err := q.SenderIDBoundaryInstant(ctx, sqlcgen.SenderIDBoundaryInstantParams{TenantID: tid, SenderID: m.SenderID})
+		if err != nil {
+			return err
+		}
+		expired := d.cfg.MaxMessageAge > 0 && instant.Now.Sub(m.AcceptedAt) > d.cfg.MaxMessageAge
+		switch {
+		case missing || sender.Status == "revoked" || sender.ApprovalGeneration != m.SenderIDGeneration:
+			// The approval the message was accepted under has ended (TD-5): rejected, its reservation released and
+			// its status callback sent through transition (R3, R4).
+			if err := transition(ctx, q, tid, mid, StateQueued, StateRejected, reasonPtr(ReasonPolicyViolation), "dispatcher", pgtype.UUID{}, pgtype.UUID{}, nil); err != nil {
+				return err
+			}
+			return q.CompleteDispatchJob(ctx, sqlcgen.CompleteDispatchJobParams{TenantID: tid, MessageID: mid})
+		case sender.Status == "suspended" || instant.PastAuthorization:
+			if expired {
+				break // fails below
+			}
+			// Held (R6): no status change, no callback, the reservation kept (R3, R4); released when the sender ID is
+			// approved and authorized again, or when the message expires.
+			var expiresAt *time.Time
+			if d.cfg.MaxMessageAge > 0 {
+				at := m.AcceptedAt.Add(d.cfg.MaxMessageAge)
+				expiresAt = &at
+			}
+			return q.HoldDispatchJob(ctx, sqlcgen.HoldDispatchJobParams{
+				SenderID: m.SenderID, SenderIDGeneration: m.SenderIDGeneration, ExpiresAt: expiresAt, TenantID: tid, MessageID: mid,
+			})
+		}
+		if expired {
 			if err := transition(ctx, q, tid, mid, StateQueued, StateFailed, reasonPtr(ReasonExpiredBeforeSubmission), "dispatcher", pgtype.UUID{}, pgtype.UUID{}, nil); err != nil {
 				return err
 			}

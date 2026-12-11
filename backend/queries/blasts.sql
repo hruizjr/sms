@@ -22,9 +22,9 @@ WHERE idempotency_keys.expires_at <= now()
 RETURNING blast_id;
 
 -- name: InsertBlast :one
-INSERT INTO blasts (tenant_id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count,
-                    opted_out_count, channel, api_key_id, portal_user_id, idempotency_reference, request_id)
-VALUES (@tenant_id, @client_reference, @sender_id, @encoding, @segment_count, @recipient_count, @duplicate_count,
+INSERT INTO blasts (tenant_id, client_reference, sender_id, sender_id_generation, encoding, segment_count, recipient_count,
+                    duplicate_count, opted_out_count, channel, api_key_id, portal_user_id, idempotency_reference, request_id)
+VALUES (@tenant_id, @client_reference, @sender_id, @sender_id_generation, @encoding, @segment_count, @recipient_count, @duplicate_count,
         @opted_out_count, @channel, @api_key_id, @portal_user_id, @idempotency_reference, @request_id)
 RETURNING id, accepted_at;
 
@@ -88,7 +88,7 @@ LIMIT @page_limit;
 -- The oldest blast whose messages are not all created, locked for one chunk. Its progress (messages_created)
 -- is read under the lock, so two dispatchers never create the same chunk: a blast locked by another
 -- dispatcher is skipped.
-SELECT b.id, b.sender_id, b.encoding, b.segment_count, b.recipient_count, b.channel, b.api_key_id, b.portal_user_id,
+SELECT b.id, b.sender_id, b.sender_id_generation, b.encoding, b.segment_count, b.recipient_count, b.channel, b.api_key_id, b.portal_user_id,
        b.idempotency_reference, b.request_id, b.accepted_at, b.messages_created, bb.body
 FROM blasts b
 JOIN blast_bodies bb ON bb.tenant_id = b.tenant_id AND bb.blast_id = b.id
@@ -109,8 +109,8 @@ WITH chunk AS (
       AND r.position BETWEEN @first_position::integer AND @last_position::integer
 ),
 created AS (
-    INSERT INTO messages (tenant_id, destination, sender_id, encoding, segment_count, accepted_at, blast_id)
-    SELECT @tenant_id::uuid, c.destination, @sender_id::text, @encoding::text, @segment_count::integer, @accepted_at::timestamptz, @blast_id::uuid
+    INSERT INTO messages (tenant_id, destination, sender_id, sender_id_generation, encoding, segment_count, accepted_at, blast_id)
+    SELECT @tenant_id::uuid, c.destination, @sender_id::text, @sender_id_generation::integer, @encoding::text, @segment_count::integer, @accepted_at::timestamptz, @blast_id::uuid
     FROM chunk c
     ORDER BY c.position
     RETURNING id, destination

@@ -24,6 +24,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/portalapi"
 	"github.com/hruizjr/sms/backend/internal/publicapi"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid/senderidtest"
 	"github.com/hruizjr/sms/backend/internal/tenancy"
 	"github.com/hruizjr/sms/backend/internal/usage"
 )
@@ -57,7 +58,8 @@ func TestIntegrationOptOutsEndToEnd(t *testing.T) {
 	h := NewRouter(deps)
 
 	tenants := tenancy.NewRepository(db.Pool())
-	newTenant := func(name string) tenancy.ID {
+	platform := senderidtest.AdminDB(t, ctx, roles)
+	newTenant := func(name, sender string) tenancy.ID {
 		tn, err := tenants.Create(ctx, name)
 		if err != nil {
 			t.Fatal(err)
@@ -65,9 +67,7 @@ func TestIntegrationOptOutsEndToEnd(t *testing.T) {
 		if _, err := tenants.Activate(ctx, tn.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := msgs.ApproveSenderID(ctx, tn.ID, "ACOMPANY", "test"); err != nil {
-			t.Fatal(err)
-		}
+		senderidtest.ApproveWith(t, ctx, platform, tn.ID, sender)
 		billingtest.Fund(ctx, t, db, tn.ID)
 		return tn.ID
 	}
@@ -92,7 +92,7 @@ func TestIntegrationOptOutsEndToEnd(t *testing.T) {
 		return rec.Code, rec.Body.Bytes()
 	}
 
-	tenantA, tenantB := newTenant("Opt-out Tenant A"), newTenant("Opt-out Tenant B")
+	tenantA, tenantB := newTenant("Opt-out Tenant A", "ACOMPANY"), newTenant("Opt-out Tenant B", "BCOMPANY")
 	keyA, tokenA := newKey(tenantA, apikey.ScopeMessagesSend, apikey.ScopeMessagesRead)
 	_, readOnlyA := newKey(tenantA, apikey.ScopeMessagesRead)
 	_, tokenB := newKey(tenantB, apikey.ScopeMessagesSend, apikey.ScopeMessagesRead)
@@ -137,7 +137,7 @@ func TestIntegrationOptOutsEndToEnd(t *testing.T) {
 		!strings.Contains(string(b), "/recipient-opted-out") {
 		t.Errorf("message to an opted-out number: %d %s", code, b)
 	}
-	if code, b := api(http.MethodPost, "/v1/messages", tokenB, msg, map[string]string{"Idempotency-Key": "m-1"}); code != http.StatusAccepted {
+	if code, b := api(http.MethodPost, "/v1/messages", tokenB, strings.Replace(msg, "ACOMPANY", "BCOMPANY", 1), map[string]string{"Idempotency-Key": "m-1"}); code != http.StatusAccepted {
 		t.Errorf("tenant B's message to the number on A's list: %d %s", code, b)
 	}
 	blast := `{"sender_id":"ACOMPANY","body":"Advisory: office closed tomorrow.","recipients":["+639000000001","+639000000003"]}`

@@ -30,10 +30,10 @@
 --   messages.sender_id_generation and blasts.sender_id_generation (R5): the approval generation a message or
 --   blast was accepted under. Phase 1 keeps the default 1; the foreign keys follow the back-fill (§4 step 2b).
 --
---   dispatch_jobs.held_at and held_sender_id_generation (R6): the held marker. A job whose sender ID is suspended
---   or past its authorization is marked held instead of being rescheduled; the claim and the due count skip held
---   jobs; the dispatcher clears the mark when the hold no longer applies. Its index is created concurrently in
---   20261214090200.
+--   dispatch_jobs.held_at, held_sender_id and held_sender_id_generation (R6): the held marker. A job whose sender
+--   ID is suspended or past its authorization is marked held instead of being rescheduled; the claim and the due
+--   count skip held jobs; the dispatcher clears the mark when the hold no longer applies or the message expires.
+--   Its indexes are created concurrently in 20261214090200.
 --
 --   the audit lists: the organization's log gains the customer actions sender_id.request and
 --   sender_id.request_withdraw, the platform operator's decisions (G8-70), the revocation finalization summary
@@ -469,13 +469,15 @@ ALTER TABLE messages ADD CONSTRAINT ck_messages__sender_id_generation CHECK (sen
 ALTER TABLE blasts ADD COLUMN sender_id_generation integer NOT NULL DEFAULT 1;
 ALTER TABLE blasts ADD CONSTRAINT ck_blasts__sender_id_generation CHECK (sender_id_generation >= 1) NOT VALID;
 
--- R6: a held job carries the generation it was held under; the dispatcher clears the mark when the hold no
--- longer applies to that generation.
+-- R6: a held job carries the sender ID and generation it was held under; the dispatcher clears the mark when the
+-- hold no longer applies to that generation. While a job is held, available_at is its message's expiry
+-- (acceptance plus MaxMessageAge), so the expiry step finds expired held jobs by index.
 ALTER TABLE dispatch_jobs
     ADD COLUMN held_at                   timestamptz,
+    ADD COLUMN held_sender_id            text,
     ADD COLUMN held_sender_id_generation integer;
 ALTER TABLE dispatch_jobs ADD CONSTRAINT ck_dispatch_jobs__held CHECK (
-    (held_at IS NULL) = (held_sender_id_generation IS NULL)
+    (held_at IS NULL) = (held_sender_id IS NULL) AND (held_at IS NULL) = (held_sender_id_generation IS NULL)
     AND (held_sender_id_generation IS NULL OR held_sender_id_generation >= 1)) NOT VALID;
 
 -- ===== Triggers (§3). SECURITY INVOKER: current_user is the role that changes the row. =====
@@ -785,7 +787,7 @@ GRANT INSERT (tenant_id, sender_id, request_id, event, actor_type, actor_id, sou
     ON sender_id_lifecycle_events TO sms_app;
 GRANT INSERT (sender_id_generation) ON messages TO sms_app;
 GRANT INSERT (sender_id_generation) ON blasts TO sms_app;
-GRANT UPDATE (held_at, held_sender_id_generation) ON dispatch_jobs TO sms_app;
+GRANT UPDATE (held_at, held_sender_id, held_sender_id_generation) ON dispatch_jobs TO sms_app;
 
 -- sms_admin_review (G8-59, G8-74): column-limited SELECT only, for the review queue and the conflict indicator.
 GRANT SELECT (id, tenant_id, sender_id, comparison_key, purpose, customer_reference, status, created_at)
@@ -809,7 +811,7 @@ REVOKE UPDATE (status_changed_at) ON sender_ids FROM sms_app;
 GRANT INSERT ON sender_ids TO sms_app;
 REVOKE INSERT (sender_id_generation) ON messages FROM sms_app;
 REVOKE INSERT (sender_id_generation) ON blasts FROM sms_app;
-REVOKE UPDATE (held_at, held_sender_id_generation) ON dispatch_jobs FROM sms_app;
+REVOKE UPDATE (held_at, held_sender_id, held_sender_id_generation) ON dispatch_jobs FROM sms_app;
 
 ALTER TABLE platform_admin_audit_events DROP CONSTRAINT ck_platform_admin_audit_events__target;
 ALTER TABLE platform_admin_audit_events ADD CONSTRAINT ck_platform_admin_audit_events__target CHECK (
@@ -869,7 +871,7 @@ ALTER TABLE security_audit_events ADD CONSTRAINT ck_security_audit_events__actio
 
 DROP TRIGGER sender_ids_guard ON sender_ids;
 ALTER TABLE dispatch_jobs DROP CONSTRAINT ck_dispatch_jobs__held;
-ALTER TABLE dispatch_jobs DROP COLUMN held_sender_id_generation, DROP COLUMN held_at;
+ALTER TABLE dispatch_jobs DROP COLUMN held_sender_id_generation, DROP COLUMN held_sender_id, DROP COLUMN held_at;
 ALTER TABLE blasts DROP CONSTRAINT ck_blasts__sender_id_generation;
 ALTER TABLE blasts DROP COLUMN sender_id_generation;
 ALTER TABLE messages DROP CONSTRAINT ck_messages__sender_id_generation;

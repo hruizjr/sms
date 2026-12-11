@@ -7,8 +7,10 @@
 --       (G8-82 item 2a: every foreign key is indexed, AGENTS.md §10.5); it also serves the revocation
 --       finalization sweep (TD-5), which finds the queued messages of one revoked generation;
 --   ix_blasts__tenant_id_sender_id_sender_id_generation     the columns of fk_blasts__sender_id_generation (R5);
---   ix_dispatch_jobs__tenant_id_held_at                      the held jobs of an organization (R6), read by the
---       dispatcher's release and expiry steps.
+--   ix_dispatch_jobs__tenant_id_held_sender_id_held_sender_id_generation   the held jobs of an organization by
+--       sender ID and generation (R6), read by the dispatcher's release step;
+--   ix_dispatch_jobs__tenant_id_available_at__held           the held jobs of an organization by expiry (R6), read
+--       by the dispatcher's expiry step.
 --
 -- If a CREATE INDEX CONCURRENTLY fails, it leaves an INVALID index behind; the IF NOT EXISTS below would then
 -- skip it, so drop the invalid index before running the migration again.
@@ -24,11 +26,16 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_messages__tenant_id_sender_id_sender_
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_blasts__tenant_id_sender_id_sender_id_generation
     ON blasts (tenant_id, sender_id, sender_id_generation);
 
-CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_dispatch_jobs__tenant_id_held_at
-    ON dispatch_jobs (tenant_id, held_at) WHERE held_at IS NOT NULL AND completed_at IS NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_dispatch_jobs__tenant_id_held_sender_id_held_sender_id_generation
+    ON dispatch_jobs (tenant_id, held_sender_id, held_sender_id_generation) WHERE held_at IS NOT NULL AND completed_at IS NULL;
+
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_dispatch_jobs__tenant_id_available_at__held
+    ON dispatch_jobs (tenant_id, available_at) WHERE held_at IS NOT NULL AND completed_at IS NULL;
 
 -- +goose Down
-DROP INDEX CONCURRENTLY IF EXISTS ix_dispatch_jobs__tenant_id_held_at;
+DROP INDEX CONCURRENTLY IF EXISTS ix_dispatch_jobs__tenant_id_available_at__held;
+
+DROP INDEX CONCURRENTLY IF EXISTS ix_dispatch_jobs__tenant_id_held_sender_id_held_sender_id_generation;
 
 DROP INDEX CONCURRENTLY IF EXISTS ix_blasts__tenant_id_sender_id_sender_id_generation;
 

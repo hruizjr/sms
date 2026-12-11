@@ -32,7 +32,7 @@ func (q *Queries) AdvanceBlastExpansion(ctx context.Context, arg AdvanceBlastExp
 }
 
 const claimExpandingBlast = `-- name: ClaimExpandingBlast :one
-SELECT b.id, b.sender_id, b.encoding, b.segment_count, b.recipient_count, b.channel, b.api_key_id, b.portal_user_id,
+SELECT b.id, b.sender_id, b.sender_id_generation, b.encoding, b.segment_count, b.recipient_count, b.channel, b.api_key_id, b.portal_user_id,
        b.idempotency_reference, b.request_id, b.accepted_at, b.messages_created, bb.body
 FROM blasts b
 JOIN blast_bodies bb ON bb.tenant_id = b.tenant_id AND bb.blast_id = b.id
@@ -45,6 +45,7 @@ FOR NO KEY UPDATE OF b SKIP LOCKED
 type ClaimExpandingBlastRow struct {
 	ID                   pgtype.UUID
 	SenderID             string
+	SenderIDGeneration   int32
 	Encoding             string
 	SegmentCount         int32
 	RecipientCount       int32
@@ -67,6 +68,7 @@ func (q *Queries) ClaimExpandingBlast(ctx context.Context, tenantID pgtype.UUID)
 	err := row.Scan(
 		&i.ID,
 		&i.SenderID,
+		&i.SenderIDGeneration,
 		&i.Encoding,
 		&i.SegmentCount,
 		&i.RecipientCount,
@@ -128,15 +130,15 @@ WITH chunk AS (
       AND r.position BETWEEN $3::integer AND $4::integer
 ),
 created AS (
-    INSERT INTO messages (tenant_id, destination, sender_id, encoding, segment_count, accepted_at, blast_id)
-    SELECT $1::uuid, c.destination, $5::text, $6::text, $7::integer, $8::timestamptz, $2::uuid
+    INSERT INTO messages (tenant_id, destination, sender_id, sender_id_generation, encoding, segment_count, accepted_at, blast_id)
+    SELECT $1::uuid, c.destination, $5::text, $6::integer, $7::text, $8::integer, $9::timestamptz, $2::uuid
     FROM chunk c
     ORDER BY c.position
     RETURNING id, destination
 ),
 bodies AS (
     INSERT INTO message_bodies (tenant_id, message_id, body)
-    SELECT $1::uuid, created.id, $9::text FROM created
+    SELECT $1::uuid, created.id, $10::text FROM created
 ),
 jobs AS (
     INSERT INTO dispatch_jobs (tenant_id, message_id, is_blast)
@@ -149,8 +151,8 @@ history AS (
 metered AS (
     INSERT INTO message_usage (tenant_id, message_id, channel, api_key_id, portal_user_id, accepted_at, usage_date,
                                encoding, segment_count, idempotency_reference, request_id)
-    SELECT $1::uuid, created.id, $10::text, $11::uuid, $12::uuid,
-           $8::timestamptz, $13::date, $6::text, $7::integer, $14::bytea, $15::text
+    SELECT $1::uuid, created.id, $11::text, $12::uuid, $13::uuid,
+           $9::timestamptz, $14::date, $7::text, $8::integer, $15::bytea, $16::text
     FROM created
 ),
 linked AS (
@@ -168,6 +170,7 @@ type ExpandBlastChunkParams struct {
 	FirstPosition        int32
 	LastPosition         int32
 	SenderID             string
+	SenderIDGeneration   int32
 	Encoding             string
 	SegmentCount         int32
 	AcceptedAt           time.Time
@@ -191,6 +194,7 @@ func (q *Queries) ExpandBlastChunk(ctx context.Context, arg ExpandBlastChunkPara
 		arg.FirstPosition,
 		arg.LastPosition,
 		arg.SenderID,
+		arg.SenderIDGeneration,
 		arg.Encoding,
 		arg.SegmentCount,
 		arg.AcceptedAt,
@@ -303,10 +307,10 @@ func (q *Queries) HasBlastMessagesInStates(ctx context.Context, arg HasBlastMess
 }
 
 const insertBlast = `-- name: InsertBlast :one
-INSERT INTO blasts (tenant_id, client_reference, sender_id, encoding, segment_count, recipient_count, duplicate_count,
-                    opted_out_count, channel, api_key_id, portal_user_id, idempotency_reference, request_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $12, $13)
+INSERT INTO blasts (tenant_id, client_reference, sender_id, sender_id_generation, encoding, segment_count, recipient_count,
+                    duplicate_count, opted_out_count, channel, api_key_id, portal_user_id, idempotency_reference, request_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12, $13, $14)
 RETURNING id, accepted_at
 `
 
@@ -314,6 +318,7 @@ type InsertBlastParams struct {
 	TenantID             pgtype.UUID
 	ClientReference      *string
 	SenderID             string
+	SenderIDGeneration   int32
 	Encoding             string
 	SegmentCount         int32
 	RecipientCount       int32
@@ -336,6 +341,7 @@ func (q *Queries) InsertBlast(ctx context.Context, arg InsertBlastParams) (Inser
 		arg.TenantID,
 		arg.ClientReference,
 		arg.SenderID,
+		arg.SenderIDGeneration,
 		arg.Encoding,
 		arg.SegmentCount,
 		arg.RecipientCount,
