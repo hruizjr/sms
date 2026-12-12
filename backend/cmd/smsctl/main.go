@@ -137,8 +137,18 @@ const usageText = `usage:
 `
 
 func main() {
+	// In development and test, settings missing from the environment come from backend/.env (as sms_app; the
+	// sender ID fixtures also read DB_ADMIN_PASSWORD from it).
+	lookup, fromFile, err := config.WithLocalFile(os.LookupEnv, config.LocalFileName, config.LocalRoleApp)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "smsctl:", err)
+		os.Exit(exitError)
+	}
+	if fromFile {
+		fmt.Fprintln(os.Stderr, "smsctl: settings read from", config.LocalFileName)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.LookupEnv, os.Stdin, os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], lookup, os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }

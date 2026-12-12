@@ -52,8 +52,17 @@ const (
 )
 
 func main() {
+	// In development and test, settings missing from the environment come from backend/.env (as sms_migrator).
+	lookup, fromFile, err := config.WithLocalFile(os.LookupEnv, config.LocalFileName, config.LocalRoleMigrator)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "migrate:", err)
+		os.Exit(exitError)
+	}
+	if fromFile {
+		fmt.Fprintln(os.Stderr, "migrate: settings read from", config.LocalFileName)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], lookup, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }

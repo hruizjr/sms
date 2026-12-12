@@ -224,6 +224,17 @@ listeners and the database host are on `127.0.0.1`). Invalid values stop the pro
 error naming each offending variable; the error never contains the database password. See also
 [`.env.example`](.env.example).
 
+**Local settings file `backend/.env`** (owner decision ENV-1 to ENV-4,
+[decision log §34](../docs/engineering/decision-log.md#34-owner-decision--local-settings-file-backendenv-for-native-development-2026-12-12)).
+In development and test, `api`, `dispatcher`, `migrate`, `smsctl` and `admin` also read `.env` from the directory they
+run in (`backend/` with `go run`); create it from [`.env.example`](.env.example). It is never opened when `APP_ENV` in
+the environment is anything other than `development` or `test`, and a variable set in the environment always wins over
+the file. The file holds one password per role, and each command connects as its own role (`migrate` as
+`sms_migrator`; `api`, `dispatcher` and `smsctl` as `sms_app`; `admin` as `sms_admin`, `admin bootstrap` as
+`sms_admin_bootstrap`) unless `DB_USER` or `DB_PASSWORD` is set in the environment. The file's own `DB_USER` and
+`DB_PASSWORD` are the bootstrap superuser's, used only by the integration tests (which do not read the file). Each
+command prints `settings read from .env` when it used the file.
+
 | Variable | Default | Rules |
 | -------- | ------- | ----- |
 | `APP_ENV` | `development` | `development`, `test`, or `production` |
@@ -1160,7 +1171,70 @@ default `GOTOOLCHAIN=auto`, the `go` command downloads and verifies Go 1.27.5 au
 you run it in `backend/`. To install 1.27.5 directly instead, use the installer from
 <https://go.dev/dl/>. You also need Docker Desktop for the local database.
 
-### Windows (PowerShell), step by step
+### Windows (PowerShell) without Docker
+
+Needs PostgreSQL 18 installed on Windows (listening on `127.0.0.1:5432`; add `C:\Program Files\PostgreSQL\18\bin` to
+`PATH` for `psql`), Go, and for the portals Node.js and pnpm ([`frontend/README.md`](../frontend/README.md)).
+
+**1. Settings file** (once, from `backend/`): copy the example and replace every `local-dev-only-change-me...` value
+with your own local password, `ADMIN_MFA_ENCRYPTION_KEY` with 64 hexadecimal characters, and keep `ADMIN_ORIGIN`:
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+A key for `ADMIN_MFA_ENCRYPTION_KEY` in PowerShell (Windows has no `openssl`):
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
+```
+
+**2. Database and roles** (once, from the repository root, as your PostgreSQL superuser `postgres`). Create the
+database as that superuser (the role script refuses a database owned by an application role), run the role script, then
+set the five role passwords from the file (read by `psql` from the environment, never shown or typed on a command line):
+
+```powershell
+psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE sms"
+psql -h 127.0.0.1 -U postgres -d sms -v ON_ERROR_STOP=1 -f backend/internal/database/dbroles/provision.sql
+```
+
+```powershell
+Get-Content backend/.env | Where-Object { $_ -match '^\s*DB_[A-Z_]*PASSWORD=' } | ForEach-Object { $n, $v = $_ -split '=', 2; Set-Item "Env:$($n.Trim())" $v.Trim() }
+@'
+\getenv p1 DB_MIGRATOR_PASSWORD
+\getenv p2 DB_APP_PASSWORD
+\getenv p3 DB_ADMIN_PASSWORD
+\getenv p4 DB_ADMIN_BOOTSTRAP_PASSWORD
+\getenv p5 DB_ADMIN_REVIEW_PASSWORD
+ALTER ROLE sms_migrator PASSWORD :'p1';
+ALTER ROLE sms_app PASSWORD :'p2';
+ALTER ROLE sms_admin PASSWORD :'p3';
+ALTER ROLE sms_admin_bootstrap PASSWORD :'p4';
+ALTER ROLE sms_admin_review PASSWORD :'p5';
+\echo all five role passwords set
+'@ | psql -h 127.0.0.1 -U postgres -d sms -v ON_ERROR_STOP=1
+```
+
+Run the two `psql` steps again after pulling a change that adds a role (both are idempotent and keep your data), and
+the password step after changing a password in `.env`. Close that window afterwards: the commands below must not
+inherit its variables (the environment wins over the file).
+
+**3. Run** (from `backend/`, each long-running process in its own window; nothing to set first):
+
+```powershell
+go run ./cmd/migrate up
+go run ./cmd/api
+go run ./cmd/dispatcher
+go run ./cmd/admin serve
+go run ./cmd/smsctl bootstrap --name "Demo Co" --sender-id EXAMPLECO
+go run ./cmd/admin bootstrap --email you@example.invalid
+```
+
+`admin bootstrap` prints a single-use setup link; treat it as a password. The portals start from `frontend/` with
+`pnpm dev` (http://localhost:5173) and `pnpm dev:admin` (http://127.0.0.1:5174, exactly).
+
+### Windows (PowerShell) with Docker for PostgreSQL, step by step
 
 Run from the **repository root** unless a step says otherwise.
 

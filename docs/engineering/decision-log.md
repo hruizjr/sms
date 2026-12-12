@@ -2323,3 +2323,17 @@ and no dependency of the API module (GO-4).
 | GO-2 | **Builder image.** `infra/docker/backend.Dockerfile` builds with `golang:1.27.5-trixie`, pinned by its index digest `sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001` (recorded 2026-12-11). It replaces the Go builder row of the image table in §7; the other images are unchanged |
 | GO-3 | **Records stay as they were.** Documents that record what was measured or decided with Go 1.27.4 (the RLS evaluation's evidence base, the load-test environment, §7.1 and the image table) are not rewritten |
 | GO-4 | **Tools module.** The same advisory GO-2026-7051 is reported in `golang.org/x/net` v0.62.0 of the code-generation tools module (`backend/tools`, reached through sqlc's WASM plugin fetcher), so it is raised to **v0.64.0**, with `golang.org/x/mod`, `sync`, `sys`, `text` and `tools` moved by minimum version selection, as the module already did for earlier advisories. These are existing indirect dependencies of the code generators, never linked into the platform's binaries; the generated code is unchanged. **Approved by the owner on 2026-12-11** ("yes, approve the x/net bump") |
+
+## 34. Owner decision — local settings file `backend/.env` for native development (2026-12-12)
+
+On 2026-12-12 the owner decided that the backend commands read the local settings file `backend/.env` themselves when
+run natively (`go run ./cmd/...`), so that developers on Windows without Docker need not load the file into each
+terminal ("Go reads it, dev only"). This is an owner engineering decision on local development tooling; it changes no
+API, schema or production behaviour, and adds no dependency (the file is parsed with the standard library).
+
+| # | Decision |
+| - | -------- |
+| ENV-1 | **Which commands and when.** `api`, `dispatcher`, `migrate`, `smsctl` and `admin` read `.env` from their working directory (`backend/` with `go run`) only when the environment sets `APP_ENV` to `development` or `test`, or does not set it. With any other `APP_ENV` the file is never opened, so a production process never reads it; a file that sets `APP_ENV` to anything but `development` or `test` is refused. A missing file changes nothing. `m360sim`, `smsload` and the integration tests do not read it |
+| ENV-2 | **The environment wins.** A variable set in the environment is never replaced by the file, so the Docker Compose stack, CI and anything set in a terminal behave as before |
+| ENV-3 | **One file, every role.** The file holds one password per database role (`DB_MIGRATOR_PASSWORD`, `DB_APP_PASSWORD`, `DB_ADMIN_PASSWORD`, `DB_ADMIN_BOOTSTRAP_PASSWORD`, `DB_ADMIN_REVIEW_PASSWORD`). Unless the environment sets `DB_USER` or `DB_PASSWORD`, each command connects as its own role (RLS-4): `migrate` as `sms_migrator`; `api`, `dispatcher` and `smsctl` as `sms_app`; `admin serve` and `admin mfa-rekey` as `sms_admin`, with the reviewer role's password from `DB_ADMIN_REVIEW_PASSWORD`; `admin bootstrap` as `sms_admin_bootstrap`. The file's own `DB_USER` and `DB_PASSWORD` stay the bootstrap superuser's, for the integration tests only, and no command uses them |
+| ENV-4 | **Format and errors.** `KEY=VALUE` lines, `#` comments, an optional `export ` prefix, Windows line endings and a byte order mark; unquoted values are trimmed, quoted values are taken as written; no inline comments; a key may appear once; at most 64 KiB. Errors name the file, line and key, never a value. Each command says when it read the file |
