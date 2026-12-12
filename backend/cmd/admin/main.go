@@ -73,7 +73,22 @@ const (
 )
 
 func main() {
-	if err := run(os.Args[1:], os.LookupEnv, os.Environ(), os.Stdout, os.Stderr); err != nil {
+	// In development and test, settings missing from the environment come from backend/.env, as the role of the
+	// subcommand (sms_admin_bootstrap for bootstrap, sms_admin otherwise). The file is never read in production,
+	// so it can never supply an attestation variable there.
+	role := config.LocalRoleAdmin
+	if len(os.Args) > 1 && os.Args[1] == "bootstrap" {
+		role = config.LocalRoleAdminBootstrap
+	}
+	lookup, fromFile, err := config.WithLocalFile(os.LookupEnv, config.LocalFileName, role)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "admin:", err)
+		os.Exit(1)
+	}
+	if fromFile {
+		fmt.Fprintln(os.Stderr, "admin: settings read from", config.LocalFileName)
+	}
+	if err := run(os.Args[1:], lookup, os.Environ(), os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "admin:", err)
 		os.Exit(1)
 	}

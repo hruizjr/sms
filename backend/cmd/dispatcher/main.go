@@ -36,11 +36,19 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.Load(os.LookupEnv)
+	// In development and test, settings missing from the environment come from backend/.env (as sms_app).
+	lookup, fromFile, err := config.WithLocalFile(os.LookupEnv, config.LocalFileName, config.LocalRoleApp)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(lookup)
 	if err != nil {
 		return err
 	}
 	logger := observability.NewLogger(os.Stdout, cfg.Log, "dispatcher")
+	if fromFile {
+		logger.Info("settings read from the local file", "file", config.LocalFileName)
+	}
 
 	p, err := providers.New(cfg.Provider, logger)
 	if err != nil {
