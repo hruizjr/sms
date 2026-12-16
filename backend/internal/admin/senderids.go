@@ -163,6 +163,8 @@ type OrganizationSenderID struct {
 	ApprovalGeneration int
 	StatusChangedAt    time.Time
 	Dispatchable       bool // approved and within its authorization: messages can be sent with it now
+	Shared             bool // held under a sharing authorization (TD-17)
+	AuthorizedUntil    *time.Time
 }
 
 // OrganizationSenderIDRequest is one of an organization's requests.
@@ -222,7 +224,8 @@ func (s *Service) OrganizationSenderIDs(ctx context.Context, p Principal, id [16
 		out.SenderIDs = make([]OrganizationSenderID, 0, len(ids))
 		for _, r := range ids {
 			out.SenderIDs = append(out.SenderIDs, OrganizationSenderID{SenderID: r.SenderID, Status: r.Status,
-				ApprovalGeneration: int(r.ApprovalGeneration), StatusChangedAt: r.StatusChangedAt.UTC(), Dispatchable: r.Dispatchable})
+				ApprovalGeneration: int(r.ApprovalGeneration), StatusChangedAt: r.StatusChangedAt.UTC(), Dispatchable: r.Dispatchable,
+				Shared: r.IsShared, AuthorizedUntil: finite(r.AuthorizedUntil)})
 		}
 		requests, err := q.ListSenderIDRequests(ctx, sqlcgen.ListSenderIDRequestsParams{TenantID: uuid(id), PageLimit: OrganizationSenderIDRequests})
 		if err != nil {

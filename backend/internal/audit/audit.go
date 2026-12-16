@@ -106,6 +106,11 @@ const (
 	ActionSenderIDRevoke Action = "sender_id.revoke"
 	// ActionSenderIDFinalize: the dispatcher rejected a batch of queued messages of a revoked sender ID (TD-5).
 	ActionSenderIDFinalize Action = "sender_id.finalize"
+	// ActionSenderIDShare: the organization holds the sender ID under a sharing authorization, or under its renewed
+	// terms (pull request 8.5b); the customer reason is the authorization's note, never other organizations' names.
+	ActionSenderIDShare Action = "sender_id.share"
+	// ActionSenderIDUnshare: the sharing authorization ended and the organization keeps the sender ID alone.
+	ActionSenderIDUnshare Action = "sender_id.unshare"
 	// ActionRateLimitUpdate: the local administration tool set an organization's or an API key's
 	// request-rate policy for one operation (Phase 4 Group 7, G7-5).
 	ActionRateLimitUpdate Action = "rate_limit.update"
@@ -162,6 +167,7 @@ var TenantActions = []Action{
 	ActionPortalUserCreate, ActionPortalUserUnlock, ActionPortalUserSessionsRevoke,
 	ActionSenderIDRequest, ActionSenderIDRequestWithdraw, ActionSenderIDApprove, ActionSenderIDReject,
 	ActionSenderIDSuspend, ActionSenderIDReinstate, ActionSenderIDRevoke, ActionSenderIDFinalize,
+	ActionSenderIDShare, ActionSenderIDUnshare,
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate, ActionOptOutAdd, ActionOptOutRemove,
 	ActionWebhookEndpointCreate, ActionWebhookEndpointUpdate, ActionWebhookEndpointDelete, ActionWebhookEndpointRotateSecret,
 	ActionBillingRateSet, ActionBillingTopUp, ActionBillingAdjust,
@@ -172,12 +178,13 @@ var TenantActions = []Action{
 var senderIDActions = map[Action]bool{
 	ActionSenderIDRequest: true, ActionSenderIDRequestWithdraw: true, ActionSenderIDApprove: true, ActionSenderIDReject: true,
 	ActionSenderIDSuspend: true, ActionSenderIDReinstate: true, ActionSenderIDRevoke: true, ActionSenderIDFinalize: true,
+	ActionSenderIDShare: true, ActionSenderIDUnshare: true,
 }
 
 // senderIDDecisions are the platform operator's decisions, which may carry a customer reason (G8-70).
 var senderIDDecisions = map[Action]bool{
 	ActionSenderIDApprove: true, ActionSenderIDReject: true, ActionSenderIDSuspend: true, ActionSenderIDReinstate: true,
-	ActionSenderIDRevoke: true,
+	ActionSenderIDRevoke: true, ActionSenderIDShare: true, ActionSenderIDUnshare: true,
 }
 
 // platformActions are the actions of platform events.

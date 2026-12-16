@@ -18,11 +18,14 @@ VALUES (@comparison_key, @comparison_rule_version)
 ON CONFLICT (comparison_key) DO NOTHING;
 
 -- name: LockSenderIDKey :one
--- The lock row serializes every change of one sender ID across organizations (restrict-first ordering, §1).
-SELECT mode FROM sender_id_keys WHERE comparison_key = @comparison_key FOR UPDATE;
+-- The lock row serializes every change of one sender ID across organizations (restrict-first ordering, §1). A
+-- shared sender ID names its active authorization (8.5b).
+SELECT mode, active_authorization_id FROM sender_id_keys WHERE comparison_key = @comparison_key FOR UPDATE;
 
 -- name: ListSenderIDKeyHolders :many
-SELECT target_tenant_id, original_value, approval_generation, status, mode
+-- authorized_until and expires_at are pgtype.Timestamptz: they may be 'infinity' (sqlc.yaml).
+SELECT target_tenant_id, original_value, approval_generation, status, mode, authorization_id, terms_id,
+       authorized_until, (authorized_until <= clock_timestamp())::boolean AS expired
 FROM sender_id_holders
 WHERE comparison_key = @comparison_key
 ORDER BY target_tenant_id;
@@ -44,7 +47,8 @@ DELETE FROM sender_id_holders WHERE comparison_key = @comparison_key AND target_
 -- Projection and generations (sms_admin, in the organization's context) --------------------------------------
 
 -- name: LockSenderIDProjection :one
-SELECT status, approval_generation, comparison_key
+SELECT status, approval_generation, comparison_key, is_shared,
+       authorized_until
 FROM sender_ids
 WHERE tenant_id = @tenant_id AND sender_id = @sender_id
 FOR UPDATE;
@@ -60,15 +64,18 @@ WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND approval_generation 
   AND state_ref = 'open';
 
 -- name: InsertApprovedSenderID :exec
+-- authorized_until is 'infinity' for an exclusive holder and the terms' expiry for a shared one (8.5b).
 INSERT INTO sender_ids (tenant_id, sender_id, status, dispatch_ref, approval_generation, generation_ref, comparison_key,
-                        authorized_until)
-VALUES (@tenant_id, @sender_id, 'approved', 'approved', @approval_generation, 'open', @comparison_key, 'infinity');
+                        authorized_until, is_shared)
+VALUES (@tenant_id, @sender_id, 'approved', 'approved', @approval_generation, 'open', @comparison_key,
+        COALESCE(sqlc.narg(authorized_until)::timestamptz, 'infinity'), @is_shared);
 
 -- name: ReapproveSenderID :execrows
 -- A new approval generation of a revoked sender ID (G8-62: revoked is terminal for one generation).
 UPDATE sender_ids
 SET status = 'approved', dispatch_ref = 'approved', approval_generation = @approval_generation, generation_ref = 'open',
-    comparison_key = @comparison_key, authorized_until = 'infinity', status_changed_at = now()
+    comparison_key = @comparison_key, authorized_until = COALESCE(sqlc.narg(authorized_until)::timestamptz, 'infinity'),
+    is_shared = @is_shared, status_changed_at = now()
 WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND status = 'revoked';
 
 -- name: SetSenderIDStatus :execrows
@@ -79,7 +86,8 @@ WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND status = @from_statu
 
 -- name: RevokeSenderIDProjection :execrows
 UPDATE sender_ids
-SET status = 'revoked', dispatch_ref = NULL, generation_ref = 'revoked', comparison_key = NULL, status_changed_at = now()
+SET status = 'revoked', dispatch_ref = NULL, generation_ref = 'revoked', comparison_key = NULL, is_shared = false,
+    status_changed_at = now()
 WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND status IN ('approved', 'suspended');
 
 -- Requests ------------------------------------------------------------------------------------------------------
@@ -147,7 +155,8 @@ LIMIT @page_limit;
 -- The organization's sender IDs with their status (the portal and admin lists), whether messages can be sent
 -- with each now (approved and within its authorization), and the reason for the customer of its latest status
 -- change ('' when the operator gave none, G8-70).
-SELECT s.sender_id, s.status, s.approval_generation, s.status_changed_at,
+SELECT s.sender_id, s.status, s.approval_generation, s.status_changed_at, s.is_shared,
+       s.authorized_until,
        (s.status = 'approved' AND s.authorized_until > clock_timestamp())::boolean AS dispatchable,
        COALESCE((SELECT e.customer_reason
                  FROM sender_id_lifecycle_events e
@@ -215,3 +224,206 @@ FROM sender_id_requests r
 JOIN tenants t ON t.id = r.tenant_id
 WHERE r.status = 'pending' AND r.comparison_key = ANY (@comparison_keys::text[])
 ORDER BY 1, 3, 4;
+
+-- Sharing authorizations (sms_admin; pull request 8.5b; closure specification §1.1, TD-3, TD-17) ----------------
+-- The authorization, its terms and members, the registry operations and their steps are platform records. Each
+-- step of an operation runs in one organization's transaction (database.DB.InTenantTx) and changes only that
+-- organization's holder and rows, with the shared platform records of the same sender ID.
+
+-- name: InsertSenderIDSharingAuthorization :one
+INSERT INTO sender_id_sharing_authorizations (comparison_key) VALUES (@comparison_key) RETURNING id;
+
+-- name: GetSenderIDSharingAuthorization :one
+SELECT id, comparison_key, state FROM sender_id_sharing_authorizations WHERE id = @id;
+
+-- name: ActivateSenderIDSharingAuthorization :execrows
+UPDATE sender_id_sharing_authorizations SET state = 'active', activated_at = now() WHERE id = @id AND state = 'preparing';
+
+-- name: EndSenderIDSharingAuthorization :execrows
+UPDATE sender_id_sharing_authorizations SET state = 'ended', ended_at = now() WHERE id = @id AND state = 'active';
+
+-- name: AbandonSenderIDSharingAuthorization :execrows
+UPDATE sender_id_sharing_authorizations SET state = 'abandoned', abandoned_at = now() WHERE id = @id AND state = 'preparing';
+
+-- name: SetSenderIDKeyShared :execrows
+UPDATE sender_id_keys
+SET mode = 'shared', active_authorization_id = @authorization_id, active_authorization_state = 'active', updated_at = now()
+WHERE comparison_key = @comparison_key;
+
+-- name: SetSenderIDKeyExclusive :execrows
+UPDATE sender_id_keys
+SET mode = 'exclusive', active_authorization_id = NULL, active_authorization_state = NULL, updated_at = now()
+WHERE comparison_key = @comparison_key;
+
+-- name: InsertSenderIDSharingTerms :one
+-- The database trigger serializes on the lock row, requires an active authorization for a renewal and refuses
+-- terms shorter than any earlier ones.
+INSERT INTO sender_id_sharing_terms (authorization_id, comparison_key, document_reference, document_description,
+                                     document_date, approval_party, approval_reference, approval_date, customer_note,
+                                     expires_at, recorded_by_admin_id)
+VALUES (@authorization_id, @comparison_key, @document_reference, @document_description, @document_date, @approval_party,
+        @approval_reference, @approval_date, @customer_note, COALESCE(sqlc.narg(expires_at)::timestamptz, 'infinity'),
+        @recorded_by_admin_id)
+RETURNING id;
+
+-- name: SupersedeSenderIDSharingTerms :execrows
+UPDATE sender_id_sharing_terms SET superseded_at = now() WHERE authorization_id = @authorization_id AND superseded_at IS NULL;
+
+-- name: GetCurrentSenderIDSharingTerms :one
+SELECT id, customer_note, expires_at, (expires_at <= clock_timestamp())::boolean AS expired
+FROM sender_id_sharing_terms
+WHERE authorization_id = @authorization_id AND superseded_at IS NULL;
+
+-- name: InsertSenderIDSharingMember :exec
+INSERT INTO sender_id_sharing_members (terms_id, authorization_id, comparison_key, target_tenant_id)
+VALUES (@terms_id, @authorization_id, @comparison_key, @target_tenant_id);
+
+-- name: GetSenderIDSharingMember :one
+SELECT id FROM sender_id_sharing_members WHERE terms_id = @terms_id AND target_tenant_id = @target_tenant_id;
+
+-- name: InsertSharedSenderIDHolder :exec
+INSERT INTO sender_id_holders (comparison_key, target_tenant_id, original_value, approval_generation, status,
+                               dispatch_ref, mode, authorization_id, terms_id, member_id, authorized_until)
+VALUES (@comparison_key, @target_tenant_id, @original_value, @approval_generation, 'approved', 'approved', 'shared',
+        @authorization_id, @terms_id, @member_id, COALESCE(sqlc.narg(authorized_until)::timestamptz, 'infinity'));
+
+-- name: LinkSenderIDHolder :execrows
+-- Links one organization's holder to an authorization's terms (linking at activation, or re-linking to renewed
+-- terms); its status is kept.
+UPDATE sender_id_holders
+SET mode = 'shared', authorization_id = @authorization_id, terms_id = @terms_id, member_id = @member_id,
+    authorized_until = COALESCE(sqlc.narg(authorized_until)::timestamptz, 'infinity'), updated_at = now()
+WHERE comparison_key = @comparison_key AND target_tenant_id = @target_tenant_id;
+
+-- name: ConvertSenderIDHolderToExclusive :execrows
+UPDATE sender_id_holders
+SET mode = 'exclusive', authorization_id = NULL, terms_id = NULL, member_id = NULL, authorized_until = 'infinity',
+    updated_at = now()
+WHERE comparison_key = @comparison_key AND target_tenant_id = @target_tenant_id;
+
+-- name: SetSenderIDAuthorization :execrows
+-- The projection follows its holder's authorization in the same transaction (P2).
+UPDATE sender_ids SET authorized_until = COALESCE(sqlc.narg(authorized_until)::timestamptz, 'infinity'), is_shared = @is_shared
+WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND status <> 'revoked';
+
+-- name: InsertSenderIDRegistryOperation :one
+INSERT INTO sender_id_registry_operations (comparison_key, authorization_id, kind, initiated_by_actor_type,
+                                           initiated_by_admin_id, initiating_audit_event_id, customer_reason,
+                                           provisioning_reference)
+VALUES (@comparison_key, @authorization_id, @kind, @initiated_by_actor_type, sqlc.narg(initiated_by_admin_id)::uuid,
+        @initiating_audit_event_id, sqlc.narg(customer_reason)::text, sqlc.narg(provisioning_reference)::text)
+RETURNING id;
+
+-- name: InsertSenderIDRegistryOperationStep :exec
+INSERT INTO sender_id_registry_operation_steps (operation_id, step_number, target_tenant_id, action)
+VALUES (@operation_id, @step_number, @target_tenant_id, @action);
+
+-- name: HasSenderIDOperationInProgress :one
+SELECT EXISTS (SELECT 1 FROM sender_id_registry_operations WHERE comparison_key = @comparison_key AND state = 'in_progress')
+    AS in_progress;
+
+-- name: ListSenderIDOperationsInProgress :many
+SELECT id FROM sender_id_registry_operations WHERE state = 'in_progress' ORDER BY created_at, id LIMIT @page_limit;
+
+-- name: LockSenderIDOperation :one
+-- One runner at a time per operation; another runner skips it.
+SELECT id, comparison_key, authorization_id, kind, state, customer_reason, provisioning_reference
+FROM sender_id_registry_operations
+WHERE id = @id
+FOR UPDATE SKIP LOCKED;
+
+-- name: NextSenderIDOperationStep :one
+SELECT step_number, target_tenant_id, action
+FROM sender_id_registry_operation_steps
+WHERE operation_id = @operation_id AND completed_at IS NULL
+ORDER BY step_number
+LIMIT 1;
+
+-- name: CompleteSenderIDOperationStep :execrows
+UPDATE sender_id_registry_operation_steps SET completed_at = now()
+WHERE operation_id = @operation_id AND step_number = @step_number AND completed_at IS NULL;
+
+-- name: FinishSenderIDOperation :execrows
+-- Completes or abandons an operation in progress.
+UPDATE sender_id_registry_operations SET state = @state, completed_at = now()
+WHERE id = @id AND state = 'in_progress';
+
+-- name: GetSenderIDOperationInProgress :one
+SELECT id, kind, authorization_id FROM sender_id_registry_operations
+WHERE comparison_key = @comparison_key AND state = 'in_progress'
+FOR UPDATE;
+
+-- name: ListExpiredSharedSenderIDHolders :many
+-- Approved shared holders past their authorization (the expiry sweep, TD-3), of sender IDs without an operation in
+-- progress.
+SELECT h.comparison_key, h.authorization_id, h.target_tenant_id
+FROM sender_id_holders h
+WHERE h.mode = 'shared' AND h.status = 'approved' AND h.authorized_until <= clock_timestamp()
+  AND NOT EXISTS (SELECT 1 FROM sender_id_registry_operations o
+                  WHERE o.comparison_key = h.comparison_key AND o.state = 'in_progress')
+ORDER BY h.comparison_key, h.target_tenant_id
+LIMIT @page_limit;
+
+-- name: CountStalledSenderIDOperations :one
+-- Operations in progress without progress since @before (the alert after 1 hour, closure §1.1).
+SELECT count(*)::bigint AS stalled
+FROM sender_id_registry_operations o
+WHERE o.state = 'in_progress'
+  AND GREATEST(o.created_at, COALESCE((SELECT max(s.completed_at) FROM sender_id_registry_operation_steps s
+                                       WHERE s.operation_id = o.id), o.created_at)) < @before;
+
+-- name: CountSenderIDSharingAuthorizationsExpiringSoon :one
+-- Active authorizations whose current terms end within the alert window (14 days, TD-3) and have not ended yet.
+SELECT count(*)::bigint AS expiring
+FROM sender_id_sharing_authorizations a
+JOIN sender_id_sharing_terms t ON t.authorization_id = a.id AND t.superseded_at IS NULL
+WHERE a.state = 'active' AND t.expires_at > clock_timestamp() AND t.expires_at <= @until::timestamptz;
+
+-- name: ListSenderIDSharingAuthorizations :many
+-- The authorizations, newest first, with their current (or last) terms.
+SELECT a.id, a.comparison_key, a.state, a.created_at, a.activated_at, a.ended_at, a.abandoned_at,
+       t.id AS terms_id, t.document_reference, t.document_description, t.document_date, t.approval_party,
+       t.approval_reference, t.approval_date, t.customer_note,
+       t.expires_at, t.created_at AS terms_recorded_at
+FROM sender_id_sharing_authorizations a
+JOIN LATERAL (SELECT * FROM sender_id_sharing_terms st WHERE st.authorization_id = a.id
+              ORDER BY st.created_at DESC, st.id DESC LIMIT 1) t ON true
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT @page_limit;
+
+-- name: ListSenderIDSharingMembers :many
+SELECT m.terms_id, m.target_tenant_id, tn.display_name
+FROM sender_id_sharing_members m
+JOIN tenants tn ON tn.id = m.target_tenant_id
+WHERE m.terms_id = ANY (@terms_ids::uuid[])
+ORDER BY m.terms_id, tn.display_name, m.target_tenant_id;
+
+-- name: ListSenderIDHoldersOfKeys :many
+SELECT h.comparison_key, h.target_tenant_id, tn.display_name, h.original_value, h.status, h.mode, h.authorization_id,
+       h.authorized_until
+FROM sender_id_holders h
+JOIN tenants tn ON tn.id = h.target_tenant_id
+WHERE h.comparison_key = ANY (@comparison_keys::text[])
+ORDER BY h.comparison_key, tn.display_name, h.target_tenant_id;
+
+-- name: ListSenderIDOperationsOfAuthorizations :many
+SELECT o.id, o.authorization_id, o.kind, o.state, o.initiated_by_actor_type, o.created_at, o.completed_at,
+       (SELECT count(*) FROM sender_id_registry_operation_steps s WHERE s.operation_id = o.id)::integer AS steps,
+       (SELECT count(*) FROM sender_id_registry_operation_steps s
+        WHERE s.operation_id = o.id AND s.completed_at IS NOT NULL)::integer AS steps_completed
+FROM sender_id_registry_operations o
+WHERE o.authorization_id = ANY (@authorization_ids::uuid[])
+ORDER BY o.created_at DESC, o.id DESC;
+
+-- name: FindPendingSenderIDRequestByKey :one
+-- An organization's pending request of a sender ID, compared by key (sms_admin in the organization's context).
+SELECT id FROM sender_id_requests
+WHERE tenant_id = @tenant_id AND comparison_key = @comparison_key AND status = 'pending';
+
+-- name: LatestSenderIDStatusEvent :one
+-- The latest status change of an organization's sender ID: whether a suspension was the expiry sweep's.
+SELECT event, actor_type, source
+FROM sender_id_lifecycle_events
+WHERE tenant_id = @tenant_id AND sender_id = @sender_id AND status_after IS NOT NULL
+ORDER BY occurred_at DESC, id DESC
+LIMIT 1;

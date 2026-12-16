@@ -38,6 +38,8 @@ const EVENT_LABELS: Record<string, string | undefined> = {
   suspended: 'Suspended',
   reinstated: 'Reinstated',
   revoked: 'Revoked',
+  shared: 'Shared under an authorization',
+  unshared: 'No longer shared',
 };
 
 export function eventLabel(event: string): string {

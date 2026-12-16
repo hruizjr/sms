@@ -567,6 +567,10 @@ organization's page shows its sender IDs, requests and history. `smsctl bootstra
 approve a sender ID directly as a development fixture (G8-67); they connect as `sms_admin`, so `DB_ADMIN_PASSWORD` must
 be set in `infra/local/.env` (the Compose `smsctl` service passes it).
 
+**Sender ID sharing (pull request 8.5b).** A Super Admin records sharing authorizations on the admin portal's *Sender
+ID sharing* page; `admin` runs the operations' remaining steps and the expiry sweep in the background every 30 seconds,
+so the stack's `admin` service must be running for an expiry to suspend holders.
+
 State-changing requests must carry `Origin: ${ADMIN_ORIGIN:-http://127.0.0.1:5174}` (the admin portal's
 development origin) and, inside a session, the `X-CSRF-Token` of the session. `admin` stops with the stack
 (`docker compose ... --profile admin down`).

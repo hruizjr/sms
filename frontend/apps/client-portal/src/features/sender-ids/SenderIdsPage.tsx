@@ -43,7 +43,8 @@ function loadError(error: unknown): string {
  * The organization's sender IDs and its requests for new ones (Phase 4 Group 8, pull request 8.5a; G8-63, G8-65,
  * G8-70). Every role sees them; owners request a sender ID and withdraw pending requests. A platform operator
  * approves, rejects, suspends, reinstates or revokes; the reason written for the customer is shown here, never the
- * operator's identity. Only approved sender IDs are offered when sending.
+ * operator's identity. A sender ID held under a sharing authorization is marked "Shared (authorized)" (pull request
+ * 8.5b, TD-17); the other organizations are never named. Only approved sender IDs are offered when sending.
  */
 export function SenderIdsPage() {
   const session = useSignedInSession();
@@ -247,6 +248,18 @@ function SenderIdTable({ senderIds }: { senderIds: SenderIdStatus[] }) {
                       </Badge>
                       {status.description !== '' && (
                         <span className="sr-only">: {status.description}</span>
+                      )}
+                      {s.shared && (
+                        <div className="mt-1 text-xs text-text-muted">
+                          <Badge tone="neutral" icon="user">
+                            Shared (authorized)
+                          </Badge>
+                          <span className="mt-1 block">
+                            {s.authorized_until !== undefined
+                              ? `Used under a sharing authorization until ${formatDateTime(s.authorized_until, 'short')}.`
+                              : 'Used under a sharing authorization.'}
+                          </span>
+                        </div>
                       )}
                       {s.status === 'approved' && !s.dispatchable && (
                         <p className="mt-1 text-xs text-text-muted">

@@ -77,7 +77,9 @@ const (
 	AuditActionSenderIdRequest             AuditAction = "sender_id.request"
 	AuditActionSenderIdRequestWithdraw     AuditAction = "sender_id.request_withdraw"
 	AuditActionSenderIdRevoke              AuditAction = "sender_id.revoke"
+	AuditActionSenderIdShare               AuditAction = "sender_id.share"
 	AuditActionSenderIdSuspend             AuditAction = "sender_id.suspend"
+	AuditActionSenderIdUnshare             AuditAction = "sender_id.unshare"
 	AuditActionTenantActivate              AuditAction = "tenant.activate"
 	AuditActionTenantCreate                AuditAction = "tenant.create"
 	AuditActionTenantReactivate            AuditAction = "tenant.reactivate"
@@ -141,7 +143,11 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionSenderIdRevoke:
 		return true
+	case AuditActionSenderIdShare:
+		return true
 	case AuditActionSenderIdSuspend:
+		return true
+	case AuditActionSenderIdUnshare:
 		return true
 	case AuditActionTenantActivate:
 		return true
@@ -775,6 +781,12 @@ type ApiKeyScope string
 // rejection, a suspension and a revocation); and `sender_id.finalize` (actor `system`: messages of a
 // revoked sender ID that were not yet sent were rejected; `details.finalized_messages` says how many). The
 // `smsctl` development tool's approvals are `sender_id.approve` with actor `system` and `details.via`.
+// Sender ID sharing (pull request 8.5b): `sender_id.share` (actor `platform_operator`: the organization's
+// sender ID is now used under a documented sharing authorization; `details.customer_reason` is the
+// authorization's note for customers) and `sender_id.unshare` (the sharing ended and the organization
+// keeps the sender ID alone). Other organizations are never named. When a sharing authorization expires,
+// the sender ID is suspended (`sender_id.suspend`, actor `system`) and reinstated after a renewal
+// (`sender_id.reinstate`, actor `system`).
 type AuditAction string
 
 // AuditDetails Structured, non-secret details. Only the fields that apply are present.
@@ -910,6 +922,12 @@ type AuditEvent struct {
 	// rejection, a suspension and a revocation); and `sender_id.finalize` (actor `system`: messages of a
 	// revoked sender ID that were not yet sent were rejected; `details.finalized_messages` says how many). The
 	// `smsctl` development tool's approvals are `sender_id.approve` with actor `system` and `details.via`.
+	// Sender ID sharing (pull request 8.5b): `sender_id.share` (actor `platform_operator`: the organization's
+	// sender ID is now used under a documented sharing authorization; `details.customer_reason` is the
+	// authorization's note for customers) and `sender_id.unshare` (the sharing ended and the organization
+	// keeps the sender ID alone). Other organizations are never named. When a sharing authorization expires,
+	// the sender ID is suspended (`sender_id.suspend`, actor `system`) and reinstated after a renewal
+	// (`sender_id.reinstate`, actor `system`).
 	Action AuditAction `json:"action"`
 
 	// Actor The actor or target of an event.
@@ -1576,6 +1594,9 @@ type SenderIdRequestList struct {
 
 // SenderIdStatus defines model for SenderIdStatus.
 type SenderIdStatus struct {
+	// AuthorizedUntil When a shared sender ID's authorization ends, if it has an end. New messages are refused after it.
+	AuthorizedUntil *time.Time `json:"authorized_until,omitempty"`
+
 	// CustomerReason The platform operator's reason for the latest status change, when one was given. Render as text.
 	CustomerReason *string `json:"customer_reason,omitempty"`
 
@@ -1584,6 +1605,10 @@ type SenderIdStatus struct {
 
 	// SenderId The sender ID exactly as approved (sender IDs approved before the 11-character rule may be longer).
 	SenderId string `json:"sender_id"`
+
+	// Shared Shared under a sharing authorization (TD-17): another organization may also use this sender ID under a
+	// documented authorization. The other organizations are never named.
+	Shared bool `json:"shared"`
 
 	// Status `approved`: new messages can use it while it is within its authorization. `suspended`: messages already
 	// accepted wait until it is reinstated (or expire); new messages are refused. `revoked`: final; messages not

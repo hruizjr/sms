@@ -756,6 +756,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/sender-id-sharing-authorizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sender ID sharing authorizations
+         * @description The 200 latest sharing authorizations, newest first (G8-69, G8-79, TD-3), each with its latest terms, its
+         *     member organizations, the sender ID's current holders (while the authorization is preparing or active)
+         *     and its registry operations with their progress. These are platform registry records, not tenant data.
+         */
+        get: operations["listSenderIdSharing"];
+        put?: never;
+        /**
+         * Record a sender ID sharing authorization
+         * @description Records a documented sharing authorization of a sender ID held exclusively by one organization (G8-69, TD-3;
+         *     Super Admin only, fresh MFA and a reason). The organizations named must include the current holder and have 2 to
+         *     50 members. The document reference and the carrier or partner approval reference are both required; no file is
+         *     uploaded. The authorization starts `preparing`; the `share` operation then runs one organization per step: the
+         *     holder is linked to the authorization (which becomes `active`), then each other member's pending request for the
+         *     sender ID is approved with the provisioning reference. A member without a pending request is skipped; it can be
+         *     approved later while the authorization is active. The steps the request does not finish are run in the
+         *     background by `cmd/admin`. `409 sharing-conflict` when the sender ID is not held exclusively, has an operation in
+         *     progress or the holder is not a member.
+         */
+        post: operations["recordSenderIdSharing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/sender-id-sharing-authorizations/{authorization_id}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abandon a sharing operation
+         * @description Abandons the operation in progress of the authorization. Before the authorization is activated it is abandoned
+         *     too; after that nothing is undone, and recovery is a new operation (renew or end). `409 sharing-conflict` when no
+         *     operation is in progress.
+         */
+        post: operations["abandonSenderIdSharing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/sender-id-sharing-authorizations/{authorization_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a sharing authorization
+         * @description Ends an active authorization. Every holder except the organization kept (optional) has its sender ID revoked, one
+         *     organization per step, with the reason for the customer (required when a holder is revoked); the kept holder then
+         *     becomes the exclusive holder and the authorization ends. With no holder left, the authorization ends at once.
+         */
+        post: operations["endSenderIdSharing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/sender-id-sharing-authorizations/{authorization_id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew the terms of a sharing authorization
+         * @description Records new terms of an active authorization: never ending earlier than its current terms, with every current
+         *     holder among the members. The `renew_terms` operation re-links each holder to the new terms, reinstates the
+         *     holders the expiry sweep suspended and approves new members' pending requests (the provisioning reference is
+         *     then required).
+         */
+        post: operations["renewSenderIdSharing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/session": {
         parameters: {
             query?: never;
@@ -961,7 +1062,7 @@ export interface components {
             scopes: string[];
         };
         /** @enum {string} */
-        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "platform_audit.list" | "tenant_data.read" | "security_events.list" | "security_events.reveal_source_ip" | "platform_audit.reveal_source_ip" | "sender_id_requests.list" | "sender_id.approve" | "sender_id.reject" | "sender_id.suspend" | "sender_id.reinstate" | "sender_id.revoke" | "admin.production_enabled";
+        AuditAction: "admin.bootstrap" | "admin.invite" | "admin.invite_revoke" | "admin.setup_complete" | "admin.credential_reset" | "admin.disable" | "admin.enable" | "admin.role_change" | "admin.mfa_reset" | "admin.sessions_revoke" | "admin.sign_in" | "admin.sign_out" | "admin.mfa_enrol" | "admin.mfa_failure" | "admin.recovery_code_use" | "admin.recovery_codes_regenerate" | "admin.password_change" | "admin.throttled" | "admin.step_up" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "platform_audit.list" | "tenant_data.read" | "security_events.list" | "security_events.reveal_source_ip" | "platform_audit.reveal_source_ip" | "sender_id_requests.list" | "sender_id.approve" | "sender_id.reject" | "sender_id.suspend" | "sender_id.reinstate" | "sender_id.revoke" | "sender_id_sharing.record" | "sender_id_sharing.renew" | "sender_id_sharing.end" | "sender_id_sharing.abandon" | "sender_id_sharing.expire" | "admin.production_enabled";
         AuditEvent: {
             /** @description An `AuditAction`; later pull requests add values, so clients must accept unknown ones. */
             action: string;
@@ -1068,9 +1169,16 @@ export interface components {
         };
         OrganizationSenderId: {
             approval_generation: number;
+            /**
+             * Format: date-time
+             * @description The end of the sharing authorization; absent when the holding has no expiry.
+             */
+            authorized_until?: string;
             /** @description Approved and within its authorization; new messages can use it now. */
             dispatchable: boolean;
             sender_id: components["schemas"]["SenderIdValue"];
+            /** @description Held under a sharing authorization (TD-17). */
+            shared: boolean;
             status: components["schemas"]["SenderIdStatus"];
             /** Format: date-time */
             status_changed_at: string;
@@ -1272,8 +1380,8 @@ export interface components {
             approval_generation?: number;
             customer_reason?: string;
             /**
-             * @description `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated` or `revoked`;
-             *     later pull requests add values, so clients must accept unknown ones.
+             * @description `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated`, `revoked`,
+             *     `shared` or `unshared`; later pull requests add values, so clients must accept unknown ones.
              */
             event: string;
             id: components["schemas"]["Id"];
@@ -1314,6 +1422,129 @@ export interface components {
         };
         /** @enum {string} */
         SenderIdRequestStatus: "pending" | "approved" | "rejected" | "withdrawn";
+        SenderIdSharingAbandonResult: {
+            authorization_abandoned: boolean;
+            kind: components["schemas"]["SenderIdSharingOperationKind"];
+            operation_id: components["schemas"]["Id"];
+        };
+        SenderIdSharingAuthorization: {
+            /** Format: date-time */
+            abandoned_at?: string;
+            /** Format: date-time */
+            activated_at?: string;
+            /** @description The sender ID under the comparison rule (rule version 1). */
+            comparison_key: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            ended_at?: string;
+            holders: components["schemas"]["SenderIdSharingHolder"][];
+            id: components["schemas"]["Id"];
+            members: components["schemas"]["SenderIdSharingMember"][];
+            operations: components["schemas"]["SenderIdSharingOperation"][];
+            /** @enum {string} */
+            state: "preparing" | "active" | "ended" | "abandoned";
+            terms: components["schemas"]["SenderIdSharingTermsRecord"];
+        };
+        SenderIdSharingEndRequest: {
+            /** @description Required when a holder's sender ID is revoked. */
+            customer_reason?: components["schemas"]["CustomerReason"];
+            /** @description The holder that keeps the sender ID exclusively; absent to revoke every holder. */
+            keep_organization_id?: components["schemas"]["Id"];
+            reason: components["schemas"]["Reason"];
+        };
+        SenderIdSharingHolder: {
+            /**
+             * Format: date-time
+             * @description Absent when the holding has no expiry.
+             */
+            authorized_until?: string;
+            organization_id: components["schemas"]["Id"];
+            organization_name: string;
+            sender_id: components["schemas"]["SenderIdValue"];
+            /** @description Held under this authorization (otherwise the exclusive holder). */
+            shared: boolean;
+            /** @enum {string} */
+            status: "approved" | "suspended";
+        };
+        SenderIdSharingList: {
+            data: components["schemas"]["SenderIdSharingAuthorization"][];
+        };
+        SenderIdSharingMember: {
+            organization_id: components["schemas"]["Id"];
+            organization_name: string;
+        };
+        SenderIdSharingOperation: {
+            /** @enum {string} */
+            actor_type: "admin" | "system";
+            /** Format: date-time */
+            completed_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            id: components["schemas"]["Id"];
+            kind: components["schemas"]["SenderIdSharingOperationKind"];
+            /** @enum {string} */
+            state: "in_progress" | "completed" | "abandoned";
+            steps: number;
+            steps_completed: number;
+        };
+        /** @enum {string} */
+        SenderIdSharingOperationKind: "share" | "renew_terms" | "end_authorization" | "expire";
+        SenderIdSharingOperationResult: {
+            /**
+             * @description A step could no longer succeed before the authorization was activated (for example, its terms expired),
+             *     and the system abandoned the operation and the authorization. Nothing continues in the background.
+             */
+            abandoned: boolean;
+            authorization_id: components["schemas"]["Id"];
+            /** @description Every step ran within the request; otherwise `cmd/admin` continues in the background. */
+            completed: boolean;
+            /** @description Absent when no step was needed. */
+            operation_id?: components["schemas"]["Id"];
+            steps: number;
+            steps_completed: number;
+        };
+        SenderIdSharingRecordRequest: {
+            organization_ids: components["schemas"]["SharingOrganizationIds"];
+            /** @description M360's provisioning reference, recorded with each member's approval (R7). */
+            provisioning_reference: string;
+            reason: components["schemas"]["Reason"];
+            sender_id: components["schemas"]["SenderIdValue"];
+            terms: components["schemas"]["SenderIdSharingTerms"];
+        };
+        SenderIdSharingRenewRequest: {
+            organization_ids: components["schemas"]["SharingOrganizationIds"];
+            /** @description Required when a new member is added. */
+            provisioning_reference?: string;
+            reason: components["schemas"]["Reason"];
+            terms: components["schemas"]["SenderIdSharingTerms"];
+        };
+        /**
+         * @description The documented terms of an authorization (TD-3). Text fields have no control characters. No file is
+         *     uploaded; the document is identified by its reference and description.
+         */
+        SenderIdSharingTerms: {
+            /** Format: date */
+            approval_date: string;
+            /** @description The carrier or partner that approved the sharing. */
+            approval_party: string;
+            approval_reference: string;
+            /** @description Shown to the member organizations; never names the other organizations (TD-17). */
+            customer_note: string;
+            /** Format: date */
+            document_date: string;
+            document_description: string;
+            document_reference: string;
+            /**
+             * Format: date-time
+             * @description The authorization's expiry; absent when it has none. Must be in the future.
+             */
+            expires_at?: string;
+        };
+        SenderIdSharingTermsRecord: components["schemas"]["SenderIdSharingTerms"] & {
+            /** Format: date-time */
+            recorded_at: string;
+        };
         /** @enum {string} */
         SenderIdStatus: "approved" | "suspended" | "revoked";
         SenderIdStatusChangeRequest: {
@@ -1381,6 +1612,7 @@ export interface components {
         SetupTokenRequest: {
             token: string;
         };
+        SharingOrganizationIds: components["schemas"]["Id"][];
         SignInRequest: {
             email: string;
             password: string;
@@ -1429,7 +1661,10 @@ export interface components {
         /**
          * @description Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin`, `invalid-state`
          *     (an administrator's, an organization's, a sender ID's or a request's status does not allow the action)
-         *     or `sender-id-conflict` (another organization holds the sender ID).
+         *     or `sender-id-conflict` (another organization holds the sender ID), or `sharing-conflict` (the sender ID's
+         *     sharing does not allow the change now: it is not held exclusively, already has an open authorization, has
+         *     an operation in progress, a holder is not a member, the terms would end earlier, or the organization kept
+         *     does not hold it).
          */
         Conflict: {
             headers: {
@@ -1567,6 +1802,7 @@ export interface components {
         RequestId: string;
         SecurityEventIdPath: components["schemas"]["Id"];
         SenderIdRequestIdPath: components["schemas"]["Id"];
+        SharingAuthorizationIdPath: components["schemas"]["Id"];
     };
     requestBodies: never;
     headers: {
@@ -2890,6 +3126,187 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listSenderIdSharing: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The authorizations. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdSharingList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    recordSenderIdSharing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdSharingRecordRequest"];
+            };
+        };
+        responses: {
+            /** @description The recorded change. */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdSharingOperationResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    abandonSenderIdSharing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                authorization_id: components["parameters"]["SharingAuthorizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The recorded change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdSharingAbandonResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    endSenderIdSharing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                authorization_id: components["parameters"]["SharingAuthorizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdSharingEndRequest"];
+            };
+        };
+        responses: {
+            /** @description The recorded change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdSharingOperationResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
+        };
+    };
+    renewSenderIdSharing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Optional correlation identifier, handled as in the public API. */
+                "X-Request-ID"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                authorization_id: components["parameters"]["SharingAuthorizationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SenderIdSharingRenewRequest"];
+            };
+        };
+        responses: {
+            /** @description The recorded change. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SenderIdSharingOperationResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceBusy"];
         };
     };
     getSession: {

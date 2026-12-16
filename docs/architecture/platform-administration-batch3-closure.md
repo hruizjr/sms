@@ -2,7 +2,7 @@
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| **Approved by the owner on 2026-12-10** (G8-82, G8-83; [decision log §25.10](../engineering/decision-log.md#2510-batch-3-closure-batch-4-and-the-implementation-plan-2026-12-10)): the checklist of §9 and the amendments of §10 (review against Groups 9 to 14). Amendment packets of 2026-11-29 to 2026-12-09, reviewed in chat and recorded here so that nothing is lost. Nothing here is implemented | Project owner | 2026-12-10 |
+| **Approved by the owner on 2026-12-10** (G8-82, G8-83; [decision log §25.10](../engineering/decision-log.md#2510-batch-3-closure-batch-4-and-the-implementation-plan-2026-12-10)): the checklist of §9 and the amendments of §10 (review against Groups 9 to 14). Amendment packets of 2026-11-29 to 2026-12-09, reviewed in chat and recorded here so that nothing is lost. Implemented in pull requests 8.5a and 8.5b except the attestation of §7 (S-8, outside Group 8); implementation notes of 8.5b in §11 | Project owner | 2026-12-16 |
 
 This document consolidates the Batch 3 closure packet and its amendments for Phase 4 Group 8. It resolves the
 technical decisions TD-1, TD-3 to TD-5, TD-7, TD-8 and TD-11 to TD-17 left open by the
@@ -493,3 +493,38 @@ below belong to checklist item 21 and were **approved by the owner on 2026-12-10
 | R8 | 13 | Group 13 left the admin Finance pages to Group 8's exclusions (G13-10); G8-10 excludes billing management | No change: billing administration stays in `smsctl billing`. Group 8 adds no billing page |
 
 **Migration version.** The expand migration is timestamped after `20261210235000` (fair sending).
+
+## 11. Pull request 8.5b implementation notes
+
+Pull request 8.5b (G8-88) implements the sharing transitions of §1.1, TD-3 and TD-17 and runs the G8-H1 gate (§6).
+The points below are readings of this specification made while implementing it; none changes an approved decision.
+They are listed for the owner's review in the pull request.
+
+1. **Ending an authorization keeps at most one holder.** §1.1 (Ending) is implemented as written: the administrator
+   names the organization to keep (or none); every other holder is revoked (its projection and generation end, so its
+   queued messages are rejected as `policy_violation`, TD-5), and the kept holder becomes the exclusive holder when
+   the authorization ends. This follows §1.1, which is newer than the "suspend or revoke" wording of DG-10.7 in the
+   design. Revoking holders needs a reason for the customer (G8-70).
+2. **New members are approved from their pending request.** Step B of §1.1 approves a member's projection only when
+   the member has a pending request of the sender ID (the request records what the customer asked for and its
+   purpose). A member without one is left as it is and can be approved later from the review queue while the
+   authorization is active; the comparison rule then finds no conflict, because the member is covered.
+3. **Recorded with the operation.** Operations carry the reason for the customer and M360's provisioning reference
+   (R7) of the administrator's decision, so that each step applies them in its own transaction. `sender_ids.is_shared`
+   lets the client portal show "Shared (authorized)" and the authorization's end date without reading the platform
+   registry (TD-17); other organizations are never named.
+4. **Actor `system`.** The expiry sweep and the system's abandonment are recorded in the platform audit with actor
+   `system` (`sender_id_sharing.expire`, `sender_id_sharing.abandon`). In each organization's audit log and the sender
+   ID's history, the sweep's suspension at expiry and its reinstatement after a renewal have actor `system` (source
+   `sharing`); the changes an administrator decided have the unnamed `platform_operator`. `cmd/admin` resumes
+   operations in progress and runs the sweep every 30 seconds.
+5. **Abandonment reported as a result.** When a step can no longer succeed before the authorization is activated (for
+   example, its terms expired while the operation was open), the system abandons the operation and the request that
+   ran the step answers `200` with `abandoned: true` instead of an error. After activation nothing is abandoned: the
+   operation stays in progress, the failure is logged and the stalled-operation alert fires after an hour (metric
+   `sms_sender_id_sharing_operations_stalled`); `sms_sender_id_sharing_authorizations_expiring_soon` counts active
+   authorizations ending within 14 days.
+6. **Expiry is judged by the database clock** (`clock_timestamp()`), as at the dispatcher boundary, never by the
+   application's clock.
+7. **G8-H1 run.** The gate of §6 was run against the simulator; the procedure, the harness's readings of §6 and the
+   results are in [`tests/load/README.md`](../../tests/load/README.md#g8-h1-held-backlog-fairness-gate-phase-4-group-8-pull-request-85b).

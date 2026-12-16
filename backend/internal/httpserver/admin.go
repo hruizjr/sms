@@ -21,6 +21,7 @@ import (
 	"github.com/hruizjr/sms/backend/internal/adminapi"
 	"github.com/hruizjr/sms/backend/internal/middleware"
 	"github.com/hruizjr/sms/backend/internal/ratelimit"
+	"github.com/hruizjr/sms/backend/internal/senderid"
 	"github.com/hruizjr/sms/backend/internal/usage"
 )
 
@@ -77,6 +78,11 @@ type AdminService interface {
 	ApproveSenderIDRequest(ctx context.Context, p admin.Principal, orgID, requestID [16]byte, d admin.SenderIDDecision) (admin.SenderIDChange, error)
 	RejectSenderIDRequest(ctx context.Context, p admin.Principal, orgID, requestID [16]byte, d admin.SenderIDDecision) (admin.SenderIDChange, error)
 	ChangeSenderIDStatus(ctx context.Context, p admin.Principal, orgID [16]byte, senderID string, action admin.Action, d admin.SenderIDDecision) (admin.SenderIDChange, error)
+	ListSenderIDSharing(ctx context.Context, p admin.Principal) ([]admin.SharingAuthorization, error)
+	RecordSenderIDSharing(ctx context.Context, p admin.Principal, in admin.SharingInput) (admin.SharingOperationResult, error)
+	RenewSenderIDSharing(ctx context.Context, p admin.Principal, authorizationID [16]byte, in admin.SharingInput) (admin.SharingOperationResult, error)
+	EndSenderIDSharing(ctx context.Context, p admin.Principal, authorizationID [16]byte, in admin.SharingEndInput) (admin.SharingOperationResult, error)
+	AbandonSenderIDSharingOperation(ctx context.Context, p admin.Principal, authorizationID [16]byte, reason string) (senderid.Abandoned, error)
 }
 
 var _ AdminService = (*admin.Service)(nil)
@@ -165,6 +171,11 @@ var adminOperations = map[string]adminOperation{
 	"suspendSenderId":             {admin.PermSenderIDsApprove, stageFull, true},
 	"reinstateSenderId":           {admin.PermSenderIDsApprove, stageFull, true},
 	"revokeSenderId":              {admin.PermSenderIDsApprove, stageFull, true},
+	"listSenderIdSharing":         {admin.PermSenderIDsRead, stageFull, false},
+	"recordSenderIdSharing":       {admin.PermSenderIDsAuthorizeSharing, stageFull, true},
+	"renewSenderIdSharing":        {admin.PermSenderIDsAuthorizeSharing, stageFull, true},
+	"endSenderIdSharing":          {admin.PermSenderIDsAuthorizeSharing, stageFull, true},
+	"abandonSenderIdSharing":      {admin.PermSenderIDsAuthorizeSharing, stageFull, true},
 }
 
 // adminPublicRoutes need no session (stage "none").
@@ -304,6 +315,7 @@ func (a *adminAPI) begin(w http.ResponseWriter, r *http.Request, operationID str
 // fail maps a service error to its problem response.
 func (a *adminAPI) fail(w http.ResponseWriter, r *http.Request, op string, err error) {
 	var throttled *admin.ThrottledError
+	var sharingField *senderid.SharingFieldError
 	switch {
 	case errors.As(err, &throttled):
 		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(throttled.RetryAfter/time.Second))))
@@ -417,6 +429,13 @@ func (a *adminAPI) fail(w http.ResponseWriter, r *http.Request, op string, err e
 		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
 			"The request has invalid fields.", []adminapi.FieldError{adminBodyError("/provisioning_reference", "invalid_provisioning_reference",
 				"Give M360's provisioning reference: 1 to 128 characters without control characters.")})
+	case errors.Is(err, admin.ErrSharingConflict):
+		writeAdminProblem(w, r, http.StatusConflict, "sharing-conflict", "Sharing does not allow this now",
+			"The sender ID's sharing does not allow this change now. Reload to see its current state and any operation in progress.", nil)
+	case errors.As(err, &sharingField):
+		writeAdminProblem(w, r, http.StatusBadRequest, problemValidationError, "The request is invalid",
+			"The request has invalid fields.", []adminapi.FieldError{adminBodyError(sharingPointer(sharingField.Field),
+				"invalid_"+sharingField.Field, "This field "+sharingField.Why+".")})
 	case errors.Is(err, admin.ErrBusy):
 		w.Header().Set("Retry-After", "1")
 		writeAdminProblem(w, r, http.StatusServiceUnavailable, "service-busy", "Service busy",
@@ -424,6 +443,15 @@ func (a *adminAPI) fail(w http.ResponseWriter, r *http.Request, op string, err e
 	default:
 		a.serverError(w, r, op, err)
 	}
+}
+
+// sharingPointer is the JSON pointer of an invalid sharing field: the terms' fields are nested.
+func sharingPointer(field string) string {
+	switch field {
+	case "organization_ids", "provisioning_reference", "keep_organization_id":
+		return "/" + field
+	}
+	return "/terms/" + field
 }
 
 func passwordPointer(op string) string {

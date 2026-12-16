@@ -602,6 +602,61 @@ func (q *Queries) InsertPlatformAdminAuditEvent(ctx context.Context, arg InsertP
 	return result.RowsAffected(), nil
 }
 
+const insertPlatformAdminAuditEventReturningID = `-- name: InsertPlatformAdminAuditEventReturningID :one
+INSERT INTO platform_admin_audit_events (
+    actor_type, actor_admin_id, actor_role, actor_session_id, action, outcome, target_type, target_id,
+    target_tenant_id, fresh_mfa, reason, request_id, source_ip, user_agent, details
+) VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10, $11,
+    $12, $13, $14, $15
+)
+RETURNING id
+`
+
+type InsertPlatformAdminAuditEventReturningIDParams struct {
+	ActorType      string
+	ActorAdminID   pgtype.UUID
+	ActorRole      *string
+	ActorSessionID pgtype.UUID
+	Action         string
+	Outcome        string
+	TargetType     *string
+	TargetID       *string
+	TargetTenantID pgtype.UUID
+	FreshMfa       bool
+	Reason         *string
+	RequestID      *string
+	SourceIp       *netip.Addr
+	UserAgent      *string
+	Details        []byte
+}
+
+// The same, for a record another platform record refers to (the initiating record of a sender ID registry
+// operation, pull request 8.5b); never deduplicated.
+func (q *Queries) InsertPlatformAdminAuditEventReturningID(ctx context.Context, arg InsertPlatformAdminAuditEventReturningIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, insertPlatformAdminAuditEventReturningID,
+		arg.ActorType,
+		arg.ActorAdminID,
+		arg.ActorRole,
+		arg.ActorSessionID,
+		arg.Action,
+		arg.Outcome,
+		arg.TargetType,
+		arg.TargetID,
+		arg.TargetTenantID,
+		arg.FreshMfa,
+		arg.Reason,
+		arg.RequestID,
+		arg.SourceIp,
+		arg.UserAgent,
+		arg.Details,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertRecoveryCode = `-- name: InsertRecoveryCode :exec
 INSERT INTO admin_recovery_codes (admin_user_id, code_hash) VALUES ($1, $2)
 `

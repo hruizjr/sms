@@ -232,6 +232,13 @@ function HeldSenderIds({
                       <Badge tone={status.tone} icon={status.icon}>
                         {status.label}
                       </Badge>
+                      {s.shared && (
+                        <p className="mt-1 text-xs text-text-muted">
+                          Shared
+                          {s.authorized_until !== undefined &&
+                            ` until ${formatDateTime(s.authorized_until)}`}
+                        </p>
+                      )}
                       {s.status === 'approved' && !s.dispatchable && (
                         <p className="mt-1 text-xs text-text-muted">Not usable now</p>
                       )}

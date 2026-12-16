@@ -42,6 +42,11 @@ type SenderID struct {
 	Dispatchable bool
 	// CustomerReason is the operator's reason for the customer of its latest status change, if any (G8-70).
 	CustomerReason string
+	// Shared: held under a sharing authorization (TD-17). Customers are told it is shared under an authorization,
+	// never who else holds it.
+	Shared bool
+	// AuthorizedUntil is the end of the sharing authorization; nil when the holding has no expiry.
+	AuthorizedUntil *time.Time
 }
 
 // Request is a sender ID request as its organization sees it.
@@ -88,7 +93,7 @@ func ListSenderIDs(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID) ([]Sende
 	for _, r := range rows {
 		st := Status(r.Status)
 		out = append(out, SenderID{Value: r.SenderID, Status: st, StatusChangedAt: r.StatusChangedAt.UTC(),
-			Dispatchable: r.Dispatchable, CustomerReason: r.CustomerReason})
+			Dispatchable: r.Dispatchable, CustomerReason: r.CustomerReason, Shared: r.IsShared, AuthorizedUntil: finiteTime(r.AuthorizedUntil)})
 	}
 	return out, nil
 }

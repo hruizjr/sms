@@ -28,6 +28,11 @@ type AdminMetrics struct {
 	cleanupDeleted     *prometheus.CounterVec
 	cleanupDuration    prometheus.Histogram
 	cleanupLastSuccess prometheus.Gauge
+	// Sender ID sharing (pull request 8.5b, closure specification §1.1, TD-3).
+	sharingSteps        *prometheus.CounterVec
+	sharingStalled      prometheus.Gauge
+	sharingExpiringSoon prometheus.Gauge
+	sharingAbandoned    prometheus.Counter
 }
 
 // NewAdminMetrics creates the admin metrics and registers them in m's registry.
@@ -74,6 +79,25 @@ func NewAdminMetrics(m *Metrics) *AdminMetrics {
 			Namespace: "sms", Subsystem: "admin_signin", Name: "cleanup_last_success_timestamp_seconds",
 			Help: "Unix time of the last successful admin throttle cleanup of this process; 0 until one succeeds.",
 		}),
+		sharingSteps: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "sms", Subsystem: "sender_id_sharing", Name: "steps_total",
+			Help: "Sender ID sharing operation steps run by this process, by result (completed, failed, retry).",
+		}, []string{"result"}),
+		sharingStalled: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "sms", Subsystem: "sender_id_sharing", Name: "operations_stalled",
+			Help: "Sender ID sharing operations in progress without progress for an hour (any value above 0 deserves an alert).",
+		}),
+		sharingExpiringSoon: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "sms", Subsystem: "sender_id_sharing", Name: "authorizations_expiring_soon",
+			Help: "Active sender ID sharing authorizations whose terms end within 14 days (the pre-expiry alert, TD-3).",
+		}),
+		sharingAbandoned: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "sms", Subsystem: "sender_id_sharing", Name: "system_abandoned_total",
+			Help: "Sender ID sharing operations the system abandoned because a step could no longer succeed.",
+		}),
+	}
+	for _, r := range sharingStepResults {
+		a.sharingSteps.WithLabelValues(r)
 	}
 	for _, l := range adminThrottleLayers {
 		a.throttled.WithLabelValues(l)
@@ -87,7 +111,8 @@ func NewAdminMetrics(m *Metrics) *AdminMetrics {
 		a.cleanupDeleted.WithLabelValues(t)
 	}
 	m.registry.MustRegister(a.throttled, a.failures, a.recoveryCodeUses, a.auditWriteFailures, a.accountDelayActive,
-		a.restrictedMode, a.cleanupRuns, a.cleanupDeleted, a.cleanupDuration, a.cleanupLastSuccess)
+		a.restrictedMode, a.cleanupRuns, a.cleanupDeleted, a.cleanupDuration, a.cleanupLastSuccess,
+		a.sharingSteps, a.sharingStalled, a.sharingExpiringSoon, a.sharingAbandoned)
 	return a
 }
 
@@ -132,6 +157,29 @@ func (a *AdminMetrics) ObserveThrottleCleanup(succeeded bool, duration time.Dura
 		a.cleanupDeleted.WithLabelValues(adminThrottleTables[i]).Add(float64(max(n, 0)))
 	}
 }
+
+// Sharing step results.
+const (
+	SharingStepCompleted = "completed"
+	SharingStepFailed    = "failed"
+	SharingStepRetry     = "retry"
+)
+
+var sharingStepResults = []string{SharingStepCompleted, SharingStepFailed, SharingStepRetry}
+
+// SharingStep counts one sharing operation step by result.
+func (a *AdminMetrics) SharingStep(result string) {
+	a.sharingSteps.WithLabelValues(bounded(result, sharingStepResults)).Inc()
+}
+
+// SetSharingGauges sets the stalled operations and the authorizations expiring within the alert window.
+func (a *AdminMetrics) SetSharingGauges(stalled, expiringSoon int64) {
+	a.sharingStalled.Set(float64(stalled))
+	a.sharingExpiringSoon.Set(float64(expiringSoon))
+}
+
+// SharingAbandonedBySystem counts an operation the system abandoned.
+func (a *AdminMetrics) SharingAbandonedBySystem() { a.sharingAbandoned.Inc() }
 
 // bounded returns v if it is one of allowed, else allowed[0].
 func bounded(v string, allowed []string) string {

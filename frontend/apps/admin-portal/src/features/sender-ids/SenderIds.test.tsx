@@ -45,6 +45,7 @@ const SENDER_IDS: OrganizationSenderIds = {
       approval_generation: 2,
       status_changed_at: '2026-12-10T01:00:00Z',
       dispatchable: true,
+      shared: false,
     },
     {
       sender_id: 'PAUSED',
@@ -52,6 +53,7 @@ const SENDER_IDS: OrganizationSenderIds = {
       approval_generation: 1,
       status_changed_at: '2026-12-10T02:00:00Z',
       dispatchable: false,
+      shared: false,
     },
   ],
   requests: [

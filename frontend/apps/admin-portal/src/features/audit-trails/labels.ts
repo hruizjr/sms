@@ -87,6 +87,11 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'sender_id.suspend': 'Sender ID suspended',
   'sender_id.reinstate': 'Sender ID reinstated',
   'sender_id.revoke': 'Sender ID revoked',
+  'sender_id_sharing.record': 'Sharing authorization recorded',
+  'sender_id_sharing.renew': 'Sharing terms renewed',
+  'sender_id_sharing.end': 'Sharing authorization ended',
+  'sender_id_sharing.abandon': 'Sharing operation abandoned',
+  'sender_id_sharing.expire': 'Expired sharing suspended',
   'admin.production_enabled': 'Production enabled',
 };
 

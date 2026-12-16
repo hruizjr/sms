@@ -69,7 +69,9 @@ const attestationEnvPrefix = "ADMIN_AUDIT_EXPORT_"
 const (
 	throttleCleanupInterval = 5 * time.Minute
 	gaugeInterval           = time.Minute
-	backgroundTimeout       = 30 * time.Second
+	// sharingInterval: how often the sender ID sharing operations are resumed and expired authorizations swept.
+	sharingInterval   = 30 * time.Second
+	backgroundTimeout = 30 * time.Second
 )
 
 func main() {
@@ -288,8 +290,11 @@ func runBackground(ctx context.Context, svc *admin.Service, m *observability.Adm
 	defer cleanup.Stop()
 	gauges := time.NewTicker(gaugeInterval)
 	defer gauges.Stop()
+	sharing := time.NewTicker(sharingInterval)
+	defer sharing.Stop()
 	cleanupThrottles(ctx, svc, m, logger)
 	refreshGauges(ctx, svc, m, logger)
+	runSharing(ctx, svc, logger)
 	for {
 		select {
 		case <-ctx.Done():
@@ -298,7 +303,24 @@ func runBackground(ctx context.Context, svc *admin.Service, m *observability.Adm
 			cleanupThrottles(ctx, svc, m, logger)
 		case <-gauges.C:
 			refreshGauges(ctx, svc, m, logger)
+		case <-sharing.C:
+			runSharing(ctx, svc, logger)
 		}
+	}
+}
+
+// runSharing resumes the sender ID sharing operations in progress and sweeps expired authorizations (pull request
+// 8.5b, closure specification §1.1, TD-3).
+func runSharing(ctx context.Context, svc *admin.Service, logger *slog.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, backgroundTimeout)
+	defer cancel()
+	if _, err := svc.RunSenderIDOperations(ctx); err != nil && ctx.Err() == nil {
+		logger.Warn("sender ID sharing operations", "error", err.Error())
+	}
+	if n, err := svc.SweepExpiredSenderIDSharing(ctx); err != nil && ctx.Err() == nil {
+		logger.Warn("sender ID sharing expiry sweep", "error", err.Error())
+	} else if n > 0 {
+		logger.Info("sender ID sharing authorizations expired", "sender_ids", n)
 	}
 }
 
@@ -320,6 +342,14 @@ func refreshGauges(ctx context.Context, svc *admin.Service, m *observability.Adm
 		m.SetAccountsUnderDelay(n)
 	} else if ctx.Err() == nil {
 		logger.Warn("count accounts under delay", "error", err.Error())
+	}
+	if stalled, expiring, err := svc.SenderIDSharingGauges(ctx); err == nil {
+		m.SetSharingGauges(stalled, expiring)
+		if stalled > 0 {
+			logger.Warn("sender ID sharing operations without progress for an hour", "operations", stalled)
+		}
+	} else if ctx.Err() == nil {
+		logger.Warn("sender ID sharing gauges", "error", err.Error())
 	}
 	if on, err := svc.RestrictedNow(ctx); err == nil {
 		m.SetRestrictedMode(on)

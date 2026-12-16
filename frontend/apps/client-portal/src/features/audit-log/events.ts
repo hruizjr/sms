@@ -27,6 +27,8 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'sender_id.reinstate': 'Sender ID reinstatement',
   'sender_id.revoke': 'Sender ID revocation',
   'sender_id.finalize': 'Revoked sender ID messages rejected',
+  'sender_id.share': 'Sender ID sharing',
+  'sender_id.unshare': 'Sender ID sharing ended',
   'rate_limit.update': 'Rate limit change',
   'rate_limit.reset': 'Rate limit reset',
   'quota.update': 'Quota change',
@@ -119,6 +121,10 @@ export function eventTitle(event: AuditEvent): string {
       return 'Sender ID revoked';
     case 'sender_id.finalize':
       return 'Messages of a revoked sender ID rejected';
+    case 'sender_id.share':
+      return 'Sender ID shared under an authorization';
+    case 'sender_id.unshare':
+      return 'Sender ID sharing ended';
     case 'rate_limit.update':
       return 'Rate limit changed';
     case 'rate_limit.reset':

@@ -47,7 +47,8 @@ func (a *portalAPI) ListSenderIdStatuses(w http.ResponseWriter, r *http.Request,
 	out := portalapi.SenderIdStatusList{Data: make([]portalapi.SenderIdStatus, len(ids))}
 	for i, s := range ids {
 		out.Data[i] = portalapi.SenderIdStatus{SenderId: s.Value, Status: portalapi.SenderIdStatusValue(s.Status),
-			Dispatchable: s.Dispatchable, StatusChangedAt: s.StatusChangedAt.UTC(), CustomerReason: optionalString(s.CustomerReason)}
+			Dispatchable: s.Dispatchable, StatusChangedAt: s.StatusChangedAt.UTC(), CustomerReason: optionalString(s.CustomerReason),
+			Shared: s.Shared, AuthorizedUntil: s.AuthorizedUntil}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
