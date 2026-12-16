@@ -833,7 +833,7 @@ migration `20261215090000_sender_id_sharing.sql`.
 - **Metrics** (`cmd/admin`): `sms_sender_id_sharing_steps_total{result}`, `sms_sender_id_sharing_operations_stalled`
   (in progress without progress for an hour), `sms_sender_id_sharing_authorizations_expiring_soon` (ending within 14
   days) and `sms_sender_id_sharing_system_abandoned_total`.
-- **G8-H1 gate.** The held-backlog fairness gate was run against the simulator; see
+- **G8-H1 gate.** The held-backlog fairness gate was run against the simulator and **passed** (2026-12-16); see
   [`tests/load/README.md`](../tests/load/README.md#g8-h1-held-backlog-fairness-gate-phase-4-group-8-pull-request-85b).
 
 **Not in pull requests 8.1 to 8.5b:** the audit

@@ -1,8 +1,8 @@
-# Load tests (Phase 4 Group 14)
+# Load tests (Phase 4 Groups 14 and 8)
 
 | Status | Owner | Last updated |
 | ------ | ----- | ------------ |
-| Development measurements against the **simulator** only. Not production sizing: PG-10 still applies | Project owner | 2026-12-10 |
+| Development measurements against the **simulator** only. Not production sizing: PG-10 still applies. The G8-H1 gate run of Group 8 pull request 8.5b added on 2026-12-16 | Project owner | 2026-12-16 |
 
 Target and rules: [decision log §32](../../docs/engineering/decision-log.md#32-phase-4-group-14--fair-sending-and-capacity-2026-12-10)
 (G14-6, G14-7). The design load target is **1,500,000 messages per day** (D-165, owner estimate, not verified). With
@@ -152,4 +152,142 @@ These are development measurements on one shared 4-vCPU container. They are not 
 the 1.5-million figure (D-165). PG-10 still requires a re-baseline against validated pilot volume and M360's contracted
 throughput, on the intended production hardware, before production.
 
+## G8-H1 held-backlog fairness gate (Phase 4 Group 8, pull request 8.5b)
 
+**Result: PASS** (2026-12-16, against the simulator). Every run was valid on its first try, and every criterion of the
+[closure specification §6](../../docs/architecture/platform-administration-batch3-closure.md#6-g8-h1-held-backlog-fairness-gate-production-prerequisite)
+held for every held backlog and repetition, against both the lowest and the median baseline.
+
+The gate checks that a large backlog for a **suspended** sender ID, held at the dispatcher boundary (the held marker,
+R6), does not slow down the same organization's other traffic or another organization's traffic. It is a production
+prerequisite. Passing it here does not size production (PG-10); every number is synthetic, and no message left the
+machine.
+
+### Environment
+
+The machine of [Environment](#environment) (one cloud development container, 4 vCPUs, 16 GB, PostgreSQL 18.7 in Docker
+with its default configuration, reached at the container's address), Go 1.27.5. The executables were built from the
+pull request 8.5b branch at commit `19e4d69`; its later commits changed the admin API paths, the portal contract's
+audit actions, tests and documentation, not the acceptance path or the dispatcher.
+
+- **One API instance** (`DB_MAX_CONNS=40`). G7-27 used two; one was enough here: the gate's runs offered 28
+  messages per second and the calibration at most 121.5, and in no run did a request start late (acceptance p99 at
+  most 0.28 s).
+- **One dispatcher with the approved defaults**: poll interval 500 ms, batch size 20, concurrency 4, no
+  `DISPATCH_MAX_RATE`. No provider throughput is assumed.
+- The in-process **simulator** with `SIMULATOR_RECEIPT_DELAY=1s`; `LOG_LEVEL=warn`.
+- **Raised API limits, no quotas:** both organizations and their keys at 2,000 per second, capacity 2,000, for
+  submissions (`smsctl rate-limit set`). Each organization has a rate and a top-up (Group 13 refuses messages without
+  them), large enough never to refuse a message.
+- A fresh database for every run: roles, migrations, then two organizations created with `smsctl bootstrap`:
+  - **organization O** with sender ID B (`SENDERB`) and sender ID A (`SENDERA`, approved with `smsctl sender-id
+    approve`);
+  - **control organization K** with its own sender ID (`CONTROLK`).
+
+### Procedure
+
+The harness is a set of shell, SQL and Python scripts kept outside the repository (development only; the measurement
+is the SQL below). One run:
+
+1. **Backlog (H > 0).** With no dispatcher running, `smsload` submits about H messages for sender ID A, accepted
+   while A is approved.
+2. **Suspension.** A's holder and its projection are set to `suspended` in one transaction, the two rows
+   `senderid.Suspend` changes. This is a fixture on a throwaway database: the reviewed suspension's audit and history
+   records play no part in dispatch. (`smsctl` has no suspend command, G8-67.)
+3. **Marking.** A preparation dispatcher (poll 100 ms, batch 500, concurrency 16), running the same boundary code,
+   claims the backlog and marks every job held, until no due job is left; then it stops. This puts the whole backlog
+   in its held state before the warm-up starts, which is the steady state the gate is about. Time taken: 2 s for
+   2,500 jobs, 9 s for 25,000 and 35 to 39 s for 100,000.
+4. **Load.** The gate's dispatcher starts. `smsload` submits for B at R_B and for K at R_K for 120 s of warm-up plus
+   the 600 s window W = [t₀, t₀ + 600 s), with t₀ = load start + 120 s from the database clock.
+5. **Measurement** at t₀ + 780 s in one read-only repeatable-read transaction with `transaction_timeout = 30s`:
+   - **A** (per group): messages accepted in W. The run is valid only if |A| is within 2 % of R × 600 and every
+     warm-up message accepted before t₀ − s had its first attempt before t₀.
+   - **Latency** per message: first attempt's `started_at` − `accepted_at` if it starts before `accepted_at` + 120 s
+     (G), otherwise infinite. P50, P95, P99 and maximum are taken over A.
+   - **F**: messages of A whose first attempt starts before their own deadline. **T_B**: messages of B accepted in
+     [t₀, t₀ + 600 − s) (A′_B) whose first attempt starts before t₀ + 600 s.
+   - The held backlog: held jobs of A that are not completed, and attempts for A (must be 0).
+
+The sequence was: calibration, the settling probe, then baselines (H = 0) and H = 2,500, 25,000 and 100,000
+alternating, three rounds. Each run with H > 0 is compared against the **lowest** baseline value of each measure
+(the strictest reading of "baseline", the one that decides the result) and, for information, the median. Every run
+was also checked for zero attempts for sender ID A.
+
+### Calibration and settling probe
+
+Organization O's traffic for B alone, from 8 messages per second, × 1.5 every 180 s, until a step saturated (queue
+growth over 2 % of the offered messages, or attempts below 0.95 × offered):
+
+| Offered rate (/s) | Offered | Attempts | Queue growth | Step |
+| ----------------- | ------- | -------- | ------------ | ---- |
+| 8 | 1,440 | 1,439 | 1 | ok |
+| 12 | 2,160 | 2,157 | 3 | ok |
+| 18 | 3,240 | 3,234 | 0 | ok |
+| 27 | 4,860 | 4,858 | 0 | ok |
+| 40.5 | 7,290 | 7,198 | 92 | ok |
+| 60.75 | 10,935 | 7,200 | 3,735 | saturated |
+
+Three 300 s runs at 121.5 per second (2 × the saturating rate) started 39.983, 39.983 and 39.986 attempts per
+second. **C = 39.983**, so **R_B = ⌊0.5 C⌋ = 19** and **R_K = ⌊0.25 C⌋ = 9** messages per second.
+
+C is the dispatcher's claim ceiling for **one organization** under the approved defaults: at most 20 jobs (batch size)
+per organization every 500 ms (poll interval), 40 per second. It is not the database's or the machine's capacity
+(see [Results](#results) for those). The gate is defined relative to C, so it holds the dispatcher at half and a
+quarter of the rate it can give one organization.
+
+The settling probe (the baseline workload, 120 s warm-up, 300 s window) measured P99 0.500 s for B and 0.506 s for K,
+so **s = max(5, ⌈2 × 0.506⌉) = 5 s**. No baseline P99 exceeded s/2, so no second probe was needed.
+
+### Runs
+
+Each window held |A_B| = 11,400 (19 × 600) and |A_K| = 5,400 (9 × 600) messages, exactly the offered count, in every
+run, and no warm-up message was late. Latencies in seconds:
+
+| Run | H | Held jobs of A | Attempts for A | P95_B | P99_B | Max_B | P95_K | P99_K | F_B = \|A_B\| | F_K = \|A_K\| | T_B / \|A′_B\| |
+| --- | - | -------------- | -------------- | ----- | ----- | ----- | ----- | ----- | ------------- | ------------- | ------------- |
+| 1 | 0 | – | – | 0.490 | 1.172 | 5.611 | 0.498 | 0.543 | yes | yes | 11,305 / 11,305 |
+| 1 | 2,500 | 2,500 | 0 | 0.494 | 0.501 | 0.515 | 0.504 | 0.508 | yes | yes | 11,305 / 11,305 |
+| 1 | 25,000 | 25,000 | 0 | 0.491 | 0.516 | 0.534 | 0.471 | 0.477 | yes | yes | 11,305 / 11,305 |
+| 1 | 100,000 | 100,000 | 0 | 0.500 | 0.517 | 0.541 | 0.486 | 0.496 | yes | yes | 11,305 / 11,305 |
+| 2 | 0 | – | – | 0.482 | 0.487 | 0.534 | 0.463 | 0.466 | yes | yes | 11,305 / 11,305 |
+| 2 | 2,500 | 2,500 | 0 | 0.485 | 0.492 | 0.526 | 0.467 | 0.471 | yes | yes | 11,305 / 11,305 |
+| 2 | 25,000 | 25,000 | 0 | 0.490 | 0.503 | 0.533 | 0.473 | 0.481 | yes | yes | 11,305 / 11,305 |
+| 2 | 100,000 | 100,000 | 0 | 0.505 | 0.528 | 0.558 | 0.495 | 0.512 | yes | yes | 11,305 / 11,305 |
+| 3 | 0 | – | – | 0.499 | 0.502 | 0.754 | 0.478 | 0.480 | yes | yes | 11,305 / 11,305 |
+| 3 | 2,500 | 2,500 | 0 | 0.505 | 0.511 | 0.523 | 0.460 | 0.463 | yes | yes | 11,305 / 11,305 |
+| 3 | 25,000 | 25,000 | 0 | 0.502 | 0.514 | 0.526 | 0.487 | 0.494 | yes | yes | 11,305 / 11,305 |
+| 3 | 100,000 | 100,000 | 0 | 0.497 | 0.525 | 0.623 | 0.493 | 0.514 | yes | yes | 11,305 / 11,305 |
+
+P50 was 0.24 to 0.29 s in every run. A message waits for the next poll (up to 500 ms), so P95 near 0.5 s is the poll
+interval, not a queue.
+
+### Criteria
+
+Against the lowest baseline (P95_B 0.482 s, P99_B 0.487 s, P95_K 0.463 s):
+
+| Criterion (closure §6) | Bound | Worst run with a held backlog | Result |
+| ---------------------- | ----- | ----------------------------- | ------ |
+| P95_B ≤ baseline + 1.000 s | 1.482 s | 0.505 s | Pass |
+| P99_B ≤ baseline + 60 s | 60.487 s | 0.528 s | Pass |
+| F = \|A\| for B and K | every message | every message, every run | Pass |
+| P95_K ≤ max(1.10 × baseline, baseline + 0.250 s) | 0.713 s | 0.504 s | Pass |
+| T_B ≥ 0.99 × \|A′_B\| | 11,192 of 11,305 | 11,305 of 11,305 | Pass |
+| No attempt for the suspended sender ID (harness check) | 0 | 0 | Pass |
+
+Against the median baseline (P95_B 0.490 s, P99_B 0.502 s, P95_K 0.478 s) every run passes too. The held backlog stayed
+complete in every run: all H jobs were still held and not completed when the run was measured.
+
+### Notes on this run
+
+- **Round 1 baseline tail.** Run 1 with H = 0 has the highest P99_B (1.172 s) and maximum (5.6 s). Code generation and
+  compilation for the pull request ran on the same 4 vCPUs during part of its window (13:09 to 13:12 UTC). Round 1 is
+  kept as it is. Because each run is compared with the lowest baseline, that slower baseline makes the gate stricter,
+  not looser.
+- **Interrupted run.** The container restarted during the first try of run 3 with H = 0 (started 15:16 UTC), and
+  that try left no measurement. PostgreSQL was restarted (crash recovery, no data needed) and round 3 was run from its start
+  with the same C, R_B, R_K and s; the interrupted try is not counted. In the repeated run, one request for K was
+  answered `503` after 2 s, in the first second of the warm-up (72 s before t₀), while the freshly restarted database
+  warmed up; it was outside W and the run was valid.
+- **Not covered.** The gate does not measure the marking time as a criterion (it is reported above), a backlog of
+  sender IDs suspended while the dispatcher is under load, several dispatchers, `DISPATCH_MAX_RATE`, or M360.
