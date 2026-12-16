@@ -36,3 +36,11 @@ sql:
             go_type:
               type: time.Time
               pointer: true
+          # A sender ID's authorization and sharing terms may end at 'infinity', which time.Time cannot hold
+          # (pull request 8.5b): these columns are read as pgtype.Timestamptz (InfinityModifier).
+          - column: sender_ids.authorized_until
+            go_type: github.com/jackc/pgx/v5/pgtype.Timestamptz
+          - column: sender_id_holders.authorized_until
+            go_type: github.com/jackc/pgx/v5/pgtype.Timestamptz
+          - column: sender_id_sharing_terms.expires_at
+            go_type: github.com/jackc/pgx/v5/pgtype.Timestamptz

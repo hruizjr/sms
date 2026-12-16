@@ -42,15 +42,25 @@ var (
 	ErrAlreadyHeld               = errors.New("the organization already holds this sender ID")
 	ErrInvalidTransition         = errors.New("the sender ID is not in a status that allows this change")
 	ErrBusy                      = errors.New("the sender ID is being changed; try again")
+	// ErrNotSharingMember: the sender ID is shared and the organization is not a member of its authorization's
+	// current terms (pull request 8.5b).
+	ErrNotSharingMember = errors.New("the organization is not a member of the sender ID's sharing authorization")
+	// ErrSharingExpired: the sender ID's sharing authorization has expired; it can be approved or reinstated
+	// only after a renewal (TD-3).
+	ErrSharingExpired = errors.New("the sender ID's sharing authorization has expired")
+	// ErrOperationInProgress: a sharing operation of the sender ID is in progress; it changes the holders one
+	// organization at a time and must finish or be abandoned first.
+	ErrOperationInProgress = errors.New("a sharing operation of the sender ID is in progress")
 )
 
 // LockTimeout bounds every lock a decision waits for (G8-72: status changes never wait long behind dispatch).
 const LockTimeout = 2 * time.Second
 
-// Actor is who decides: a platform operator in the admin application (G8-70) or the smsctl development fixture
-// (G8-67).
+// Actor is who decides: a platform operator in the admin application (G8-70), the smsctl development fixture
+// (G8-67) or the platform's sharing sweep (TD-3).
 type Actor struct {
 	fixture bool
+	sweep   bool
 }
 
 // Operator is a platform operator: shown to the organization as "platform_operator", without an identity.
@@ -59,16 +69,26 @@ var Operator = Actor{}
 // Fixture is the smsctl development and test fixture (actor system, via smsctl, source fixture).
 var Fixture = Actor{fixture: true}
 
+// Sweep is the platform's sharing sweep (actor system, source sharing): it suspends holders whose sharing
+// authorization has expired and reinstates them after a renewal (TD-3, closure specification §1.1).
+var Sweep = Actor{sweep: true}
+
 func (a Actor) historyActor() (actorType, source string) {
-	if a.fixture {
+	switch {
+	case a.fixture:
 		return "system", "fixture"
+	case a.sweep:
+		return "system", "sharing"
 	}
 	return "platform_operator", "admin"
 }
 
 func (a Actor) auditActor() (audit.Actor, string) {
-	if a.fixture {
+	switch {
+	case a.fixture:
 		return audit.System, FixtureVia
+	case a.sweep:
+		return audit.System, ""
 	}
 	return audit.PlatformOperator, ""
 }
@@ -121,7 +141,7 @@ func ApproveRequest(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, request
 	if err := q.EnsureSenderIDKey(ctx, sqlcgen.EnsureSenderIDKeyParams{ComparisonKey: key, ComparisonRuleVersion: RuleVersion}); err != nil {
 		return Result{}, classify(err)
 	}
-	mode, err := q.LockSenderIDKey(ctx, key)
+	lock, err := q.LockSenderIDKey(ctx, key)
 	if err != nil {
 		return Result{}, classify(err)
 	}
@@ -130,17 +150,21 @@ func ApproveRequest(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, request
 		return Result{}, classify(err)
 	}
 	for _, h := range holders {
-		if h.TargetTenantID.Bytes != tenantID {
-			return Result{}, ErrHeldByAnotherOrganization
+		if h.TargetTenantID.Bytes == tenantID {
+			return Result{}, ErrAlreadyHeld // the same value, or another spelling of it, in this organization
 		}
 	}
-	if len(holders) > 0 {
-		return Result{}, ErrAlreadyHeld // the same value, or another spelling of it, in this organization
-	}
-	if mode != "exclusive" {
-		// A shared sender ID without holders cannot exist; sharing is pull request 8.5b.
+	// Exclusive: the organization becomes the only holder, so no other may exist (G8-69). Shared: the organization
+	// must be a member of the active authorization's current terms, and holds the sender ID until they expire.
+	var share *sharedHolding
+	if lock.Mode == ModeShared {
+		if share, err = currentSharing(ctx, q, lock.ActiveAuthorizationID, tid); err != nil {
+			return Result{}, err
+		}
+	} else if len(holders) > 0 {
 		return Result{}, ErrHeldByAnotherOrganization
 	}
+	until, isShared := share.until(), share != nil
 
 	res := Result{SenderID: senderID, RequestID: requestID, StatusAfter: StatusApproved, Generation: 1}
 	projection, err := q.LockSenderIDProjection(ctx, sqlcgen.LockSenderIDProjectionParams{TenantID: tid, SenderID: senderID})
@@ -151,7 +175,8 @@ func ApproveRequest(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, request
 			return Result{}, classify(err)
 		}
 		if err := q.InsertApprovedSenderID(ctx, sqlcgen.InsertApprovedSenderIDParams{
-			TenantID: tid, SenderID: senderID, ApprovalGeneration: 1, ComparisonKey: &key}); err != nil {
+			TenantID: tid, SenderID: senderID, ApprovalGeneration: 1, ComparisonKey: &key, AuthorizedUntil: until,
+			IsShared: isShared}); err != nil {
 			return Result{}, classify(err)
 		}
 	case err != nil:
@@ -167,7 +192,8 @@ func ApproveRequest(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, request
 			return Result{}, classify(err)
 		}
 		n, err := q.ReapproveSenderID(ctx, sqlcgen.ReapproveSenderIDParams{
-			ApprovalGeneration: gen, ComparisonKey: &key, TenantID: tid, SenderID: senderID})
+			ApprovalGeneration: gen, ComparisonKey: &key, AuthorizedUntil: until, IsShared: isShared, TenantID: tid,
+			SenderID: senderID})
 		if err != nil {
 			return Result{}, classify(err)
 		}
@@ -175,9 +201,16 @@ func ApproveRequest(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, request
 			return Result{}, ErrInvalidTransition
 		}
 	}
-	if err := q.InsertExclusiveSenderIDHolder(ctx, sqlcgen.InsertExclusiveSenderIDHolderParams{
-		ComparisonKey: key, TargetTenantID: tid, OriginalValue: senderID, ApprovalGeneration: int32(res.Generation), //nolint:gosec // G115: small
-	}); err != nil {
+	gen := int32(res.Generation) //nolint:gosec // G115: generations are small
+	if share != nil {
+		err = q.InsertSharedSenderIDHolder(ctx, sqlcgen.InsertSharedSenderIDHolderParams{
+			ComparisonKey: key, TargetTenantID: tid, OriginalValue: senderID, ApprovalGeneration: gen,
+			AuthorizationID: share.authorizationID, TermsID: share.termsID, MemberID: share.memberID, AuthorizedUntil: until})
+	} else {
+		err = q.InsertExclusiveSenderIDHolder(ctx, sqlcgen.InsertExclusiveSenderIDHolderParams{
+			ComparisonKey: key, TargetTenantID: tid, OriginalValue: senderID, ApprovalGeneration: gen})
+	}
+	if err != nil {
 		return Result{}, classify(err)
 	}
 	if err := record(ctx, q, tx, tenantID, actor, audit.ActionSenderIDApprove, "approved", res, d); err != nil {
@@ -310,13 +343,29 @@ func changeStatus(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, senderID 
 // Revoke revokes an approved or suspended sender ID of tenantID: its approval generation ends, the organization
 // stops holding it, and the dispatcher rejects its queued messages (rejected / policy_violation, TD-5). A message
 // whose attempt started before the revocation commits is not changed (G8-73).
+//
+// A shared sender ID cannot be revoked while a sharing operation of it is in progress (ErrOperationInProgress);
+// revoking its last holder ends the sharing authorization (closure specification §1.1).
 func Revoke(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, senderID string, actor Actor, d Decision) (Result, error) {
+	return revoke(ctx, tx, tenantID, senderID, actor, d, false)
+}
+
+func revoke(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, senderID string, actor Actor, d Decision, inOperation bool) (Result, error) {
 	if err := ValidateCustomerReason(d.CustomerReason, true); err != nil {
 		return Result{}, err
 	}
 	q, key, projection, err := lockHeld(ctx, tx, tenantID, senderID)
 	if err != nil {
 		return Result{}, err
+	}
+	if !inOperation {
+		busy, err := q.HasSenderIDOperationInProgress(ctx, key)
+		if err != nil {
+			return Result{}, classify(err)
+		}
+		if busy {
+			return Result{}, ErrOperationInProgress
+		}
 	}
 	before := Status(projection.Status)
 	if before != StatusApproved && before != StatusSuspended {
@@ -340,6 +389,9 @@ func Revoke(ctx context.Context, tx pgx.Tx, tenantID tenancy.ID, senderID string
 		return Result{}, classify(err)
 	} else if n != 1 {
 		return Result{}, ErrInvalidTransition
+	}
+	if err := endIfLastHolder(ctx, q, key); err != nil {
+		return Result{}, err
 	}
 	res := Result{SenderID: senderID, StatusBefore: before, StatusAfter: StatusRevoked, Generation: int(projection.ApprovalGeneration)}
 	if err := record(ctx, q, tx, tenantID, actor, audit.ActionSenderIDRevoke, "revoked", res, d); err != nil {
@@ -433,6 +485,10 @@ func classify(err error) error {
 			if pgErr.ConstraintName == "ux_sender_id_holders__comparison_key__exclusive" ||
 				pgErr.ConstraintName == "pk_sender_id_holders" {
 				return ErrHeldByAnotherOrganization
+			}
+		case "23514": // check_violation raised by the registry trigger
+			if pgErr.Message == holderPastAuthorization {
+				return ErrSharingExpired
 			}
 		}
 	}

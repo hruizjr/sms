@@ -307,6 +307,19 @@ INSERT INTO platform_admin_audit_events (
 )
 ON CONFLICT (dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING;
 
+-- name: InsertPlatformAdminAuditEventReturningID :one
+-- The same, for a record another platform record refers to (the initiating record of a sender ID registry
+-- operation, pull request 8.5b); never deduplicated.
+INSERT INTO platform_admin_audit_events (
+    actor_type, actor_admin_id, actor_role, actor_session_id, action, outcome, target_type, target_id,
+    target_tenant_id, fresh_mfa, reason, request_id, source_ip, user_agent, details
+) VALUES (
+    @actor_type, sqlc.narg(actor_admin_id), sqlc.narg(actor_role), sqlc.narg(actor_session_id), @action, @outcome,
+    sqlc.narg(target_type), sqlc.narg(target_id), sqlc.narg(target_tenant_id), @fresh_mfa, sqlc.narg(reason),
+    sqlc.narg(request_id), sqlc.narg(source_ip), sqlc.narg(user_agent), @details
+)
+RETURNING id;
+
 -- name: ListPlatformAdminAuditEvents :many
 -- Newest first; keyset pagination on (occurred_at, id). Optional filters are NULL when not given.
 SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_admin_id, e.actor_role, e.actor_session_id, e.action,

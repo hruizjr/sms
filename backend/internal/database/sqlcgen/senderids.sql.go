@@ -12,6 +12,68 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const abandonSenderIDSharingAuthorization = `-- name: AbandonSenderIDSharingAuthorization :execrows
+UPDATE sender_id_sharing_authorizations SET state = 'abandoned', abandoned_at = now() WHERE id = $1 AND state = 'preparing'
+`
+
+func (q *Queries) AbandonSenderIDSharingAuthorization(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, abandonSenderIDSharingAuthorization, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const activateSenderIDSharingAuthorization = `-- name: ActivateSenderIDSharingAuthorization :execrows
+UPDATE sender_id_sharing_authorizations SET state = 'active', activated_at = now() WHERE id = $1 AND state = 'preparing'
+`
+
+func (q *Queries) ActivateSenderIDSharingAuthorization(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, activateSenderIDSharingAuthorization, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const completeSenderIDOperationStep = `-- name: CompleteSenderIDOperationStep :execrows
+UPDATE sender_id_registry_operation_steps SET completed_at = now()
+WHERE operation_id = $1 AND step_number = $2 AND completed_at IS NULL
+`
+
+type CompleteSenderIDOperationStepParams struct {
+	OperationID pgtype.UUID
+	StepNumber  int32
+}
+
+func (q *Queries) CompleteSenderIDOperationStep(ctx context.Context, arg CompleteSenderIDOperationStepParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeSenderIDOperationStep, arg.OperationID, arg.StepNumber)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const convertSenderIDHolderToExclusive = `-- name: ConvertSenderIDHolderToExclusive :execrows
+UPDATE sender_id_holders
+SET mode = 'exclusive', authorization_id = NULL, terms_id = NULL, member_id = NULL, authorized_until = 'infinity',
+    updated_at = now()
+WHERE comparison_key = $1 AND target_tenant_id = $2
+`
+
+type ConvertSenderIDHolderToExclusiveParams struct {
+	ComparisonKey  string
+	TargetTenantID pgtype.UUID
+}
+
+func (q *Queries) ConvertSenderIDHolderToExclusive(ctx context.Context, arg ConvertSenderIDHolderToExclusiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, convertSenderIDHolderToExclusive, arg.ComparisonKey, arg.TargetTenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countPendingSenderIDRequests = `-- name: CountPendingSenderIDRequests :one
 SELECT count(*)::integer AS pending FROM sender_id_requests WHERE tenant_id = $1 AND status = 'pending'
 `
@@ -21,6 +83,37 @@ func (q *Queries) CountPendingSenderIDRequests(ctx context.Context, tenantID pgt
 	var pending int32
 	err := row.Scan(&pending)
 	return pending, err
+}
+
+const countSenderIDSharingAuthorizationsExpiringSoon = `-- name: CountSenderIDSharingAuthorizationsExpiringSoon :one
+SELECT count(*)::bigint AS expiring
+FROM sender_id_sharing_authorizations a
+JOIN sender_id_sharing_terms t ON t.authorization_id = a.id AND t.superseded_at IS NULL
+WHERE a.state = 'active' AND t.expires_at > clock_timestamp() AND t.expires_at <= $1::timestamptz
+`
+
+// Active authorizations whose current terms end within the alert window (14 days, TD-3) and have not ended yet.
+func (q *Queries) CountSenderIDSharingAuthorizationsExpiringSoon(ctx context.Context, until time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, countSenderIDSharingAuthorizationsExpiringSoon, until)
+	var expiring int64
+	err := row.Scan(&expiring)
+	return expiring, err
+}
+
+const countStalledSenderIDOperations = `-- name: CountStalledSenderIDOperations :one
+SELECT count(*)::bigint AS stalled
+FROM sender_id_registry_operations o
+WHERE o.state = 'in_progress'
+  AND GREATEST(o.created_at, COALESCE((SELECT max(s.completed_at) FROM sender_id_registry_operation_steps s
+                                       WHERE s.operation_id = o.id), o.created_at)) < $1
+`
+
+// Operations in progress without progress since @before (the alert after 1 hour, closure §1.1).
+func (q *Queries) CountStalledSenderIDOperations(ctx context.Context, before time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, countStalledSenderIDOperations, before)
+	var stalled int64
+	err := row.Scan(&stalled)
+	return stalled, err
 }
 
 const decideSenderIDRequest = `-- name: DecideSenderIDRequest :one
@@ -68,6 +161,18 @@ func (q *Queries) DeleteSenderIDHolder(ctx context.Context, arg DeleteSenderIDHo
 	return result.RowsAffected(), nil
 }
 
+const endSenderIDSharingAuthorization = `-- name: EndSenderIDSharingAuthorization :execrows
+UPDATE sender_id_sharing_authorizations SET state = 'ended', ended_at = now() WHERE id = $1 AND state = 'active'
+`
+
+func (q *Queries) EndSenderIDSharingAuthorization(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, endSenderIDSharingAuthorization, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const ensureSenderIDKey = `-- name: EnsureSenderIDKey :exec
 
 
@@ -96,6 +201,87 @@ type EnsureSenderIDKeyParams struct {
 func (q *Queries) EnsureSenderIDKey(ctx context.Context, arg EnsureSenderIDKeyParams) error {
 	_, err := q.db.Exec(ctx, ensureSenderIDKey, arg.ComparisonKey, arg.ComparisonRuleVersion)
 	return err
+}
+
+const findPendingSenderIDRequestByKey = `-- name: FindPendingSenderIDRequestByKey :one
+SELECT id FROM sender_id_requests
+WHERE tenant_id = $1 AND comparison_key = $2 AND status = 'pending'
+`
+
+type FindPendingSenderIDRequestByKeyParams struct {
+	TenantID      pgtype.UUID
+	ComparisonKey string
+}
+
+// An organization's pending request of a sender ID, compared by key (sms_admin in the organization's context).
+func (q *Queries) FindPendingSenderIDRequestByKey(ctx context.Context, arg FindPendingSenderIDRequestByKeyParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, findPendingSenderIDRequestByKey, arg.TenantID, arg.ComparisonKey)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const finishSenderIDOperation = `-- name: FinishSenderIDOperation :execrows
+UPDATE sender_id_registry_operations SET state = $1, completed_at = now()
+WHERE id = $2 AND state = 'in_progress'
+`
+
+type FinishSenderIDOperationParams struct {
+	State string
+	ID    pgtype.UUID
+}
+
+// Completes or abandons an operation in progress.
+func (q *Queries) FinishSenderIDOperation(ctx context.Context, arg FinishSenderIDOperationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishSenderIDOperation, arg.State, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getCurrentSenderIDSharingTerms = `-- name: GetCurrentSenderIDSharingTerms :one
+SELECT id, customer_note, expires_at, (expires_at <= clock_timestamp())::boolean AS expired
+FROM sender_id_sharing_terms
+WHERE authorization_id = $1 AND superseded_at IS NULL
+`
+
+type GetCurrentSenderIDSharingTermsRow struct {
+	ID           pgtype.UUID
+	CustomerNote string
+	ExpiresAt    pgtype.Timestamptz
+	Expired      bool
+}
+
+func (q *Queries) GetCurrentSenderIDSharingTerms(ctx context.Context, authorizationID pgtype.UUID) (GetCurrentSenderIDSharingTermsRow, error) {
+	row := q.db.QueryRow(ctx, getCurrentSenderIDSharingTerms, authorizationID)
+	var i GetCurrentSenderIDSharingTermsRow
+	err := row.Scan(
+		&i.ID,
+		&i.CustomerNote,
+		&i.ExpiresAt,
+		&i.Expired,
+	)
+	return i, err
+}
+
+const getSenderIDOperationInProgress = `-- name: GetSenderIDOperationInProgress :one
+SELECT id, kind, authorization_id FROM sender_id_registry_operations
+WHERE comparison_key = $1 AND state = 'in_progress'
+FOR UPDATE
+`
+
+type GetSenderIDOperationInProgressRow struct {
+	ID              pgtype.UUID
+	Kind            string
+	AuthorizationID pgtype.UUID
+}
+
+func (q *Queries) GetSenderIDOperationInProgress(ctx context.Context, comparisonKey string) (GetSenderIDOperationInProgressRow, error) {
+	row := q.db.QueryRow(ctx, getSenderIDOperationInProgress, comparisonKey)
+	var i GetSenderIDOperationInProgressRow
+	err := row.Scan(&i.ID, &i.Kind, &i.AuthorizationID)
+	return i, err
 }
 
 const getSenderIDRequest = `-- name: GetSenderIDRequest :one
@@ -141,6 +327,51 @@ func (q *Queries) GetSenderIDRequest(ctx context.Context, arg GetSenderIDRequest
 	return i, err
 }
 
+const getSenderIDSharingAuthorization = `-- name: GetSenderIDSharingAuthorization :one
+SELECT id, comparison_key, state FROM sender_id_sharing_authorizations WHERE id = $1
+`
+
+type GetSenderIDSharingAuthorizationRow struct {
+	ID            pgtype.UUID
+	ComparisonKey string
+	State         string
+}
+
+func (q *Queries) GetSenderIDSharingAuthorization(ctx context.Context, id pgtype.UUID) (GetSenderIDSharingAuthorizationRow, error) {
+	row := q.db.QueryRow(ctx, getSenderIDSharingAuthorization, id)
+	var i GetSenderIDSharingAuthorizationRow
+	err := row.Scan(&i.ID, &i.ComparisonKey, &i.State)
+	return i, err
+}
+
+const getSenderIDSharingMember = `-- name: GetSenderIDSharingMember :one
+SELECT id FROM sender_id_sharing_members WHERE terms_id = $1 AND target_tenant_id = $2
+`
+
+type GetSenderIDSharingMemberParams struct {
+	TermsID        pgtype.UUID
+	TargetTenantID pgtype.UUID
+}
+
+func (q *Queries) GetSenderIDSharingMember(ctx context.Context, arg GetSenderIDSharingMemberParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getSenderIDSharingMember, arg.TermsID, arg.TargetTenantID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const hasSenderIDOperationInProgress = `-- name: HasSenderIDOperationInProgress :one
+SELECT EXISTS (SELECT 1 FROM sender_id_registry_operations WHERE comparison_key = $1 AND state = 'in_progress')
+    AS in_progress
+`
+
+func (q *Queries) HasSenderIDOperationInProgress(ctx context.Context, comparisonKey string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSenderIDOperationInProgress, comparisonKey)
+	var in_progress bool
+	err := row.Scan(&in_progress)
+	return in_progress, err
+}
+
 const holdsSenderIDComparisonKey = `-- name: HoldsSenderIDComparisonKey :one
 SELECT EXISTS (
     SELECT 1 FROM sender_ids
@@ -163,8 +394,9 @@ func (q *Queries) HoldsSenderIDComparisonKey(ctx context.Context, arg HoldsSende
 
 const insertApprovedSenderID = `-- name: InsertApprovedSenderID :exec
 INSERT INTO sender_ids (tenant_id, sender_id, status, dispatch_ref, approval_generation, generation_ref, comparison_key,
-                        authorized_until)
-VALUES ($1, $2, 'approved', 'approved', $3, 'open', $4, 'infinity')
+                        authorized_until, is_shared)
+VALUES ($1, $2, 'approved', 'approved', $3, 'open', $4,
+        COALESCE($5::timestamptz, 'infinity'), $6)
 `
 
 type InsertApprovedSenderIDParams struct {
@@ -172,14 +404,19 @@ type InsertApprovedSenderIDParams struct {
 	SenderID           string
 	ApprovalGeneration int32
 	ComparisonKey      *string
+	AuthorizedUntil    *time.Time
+	IsShared           bool
 }
 
+// authorized_until is 'infinity' for an exclusive holder and the terms' expiry for a shared one (8.5b).
 func (q *Queries) InsertApprovedSenderID(ctx context.Context, arg InsertApprovedSenderIDParams) error {
 	_, err := q.db.Exec(ctx, insertApprovedSenderID,
 		arg.TenantID,
 		arg.SenderID,
 		arg.ApprovalGeneration,
 		arg.ComparisonKey,
+		arg.AuthorizedUntil,
+		arg.IsShared,
 	)
 	return err
 }
@@ -318,6 +555,64 @@ func (q *Queries) InsertSenderIDLifecycleEvent(ctx context.Context, arg InsertSe
 	return err
 }
 
+const insertSenderIDRegistryOperation = `-- name: InsertSenderIDRegistryOperation :one
+INSERT INTO sender_id_registry_operations (comparison_key, authorization_id, kind, initiated_by_actor_type,
+                                           initiated_by_admin_id, initiating_audit_event_id, customer_reason,
+                                           provisioning_reference)
+VALUES ($1, $2, $3, $4, $5::uuid,
+        $6, $7::text, $8::text)
+RETURNING id
+`
+
+type InsertSenderIDRegistryOperationParams struct {
+	ComparisonKey          string
+	AuthorizationID        pgtype.UUID
+	Kind                   string
+	InitiatedByActorType   string
+	InitiatedByAdminID     pgtype.UUID
+	InitiatingAuditEventID pgtype.UUID
+	CustomerReason         *string
+	ProvisioningReference  *string
+}
+
+func (q *Queries) InsertSenderIDRegistryOperation(ctx context.Context, arg InsertSenderIDRegistryOperationParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, insertSenderIDRegistryOperation,
+		arg.ComparisonKey,
+		arg.AuthorizationID,
+		arg.Kind,
+		arg.InitiatedByActorType,
+		arg.InitiatedByAdminID,
+		arg.InitiatingAuditEventID,
+		arg.CustomerReason,
+		arg.ProvisioningReference,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertSenderIDRegistryOperationStep = `-- name: InsertSenderIDRegistryOperationStep :exec
+INSERT INTO sender_id_registry_operation_steps (operation_id, step_number, target_tenant_id, action)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertSenderIDRegistryOperationStepParams struct {
+	OperationID    pgtype.UUID
+	StepNumber     int32
+	TargetTenantID pgtype.UUID
+	Action         string
+}
+
+func (q *Queries) InsertSenderIDRegistryOperationStep(ctx context.Context, arg InsertSenderIDRegistryOperationStepParams) error {
+	_, err := q.db.Exec(ctx, insertSenderIDRegistryOperationStep,
+		arg.OperationID,
+		arg.StepNumber,
+		arg.TargetTenantID,
+		arg.Action,
+	)
+	return err
+}
+
 const insertSenderIDRequest = `-- name: InsertSenderIDRequest :one
 
 INSERT INTO sender_id_requests (tenant_id, sender_id, comparison_key, comparison_rule_version, purpose, customer_reference,
@@ -357,6 +652,219 @@ func (q *Queries) InsertSenderIDRequest(ctx context.Context, arg InsertSenderIDR
 	var i InsertSenderIDRequestRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
+}
+
+const insertSenderIDSharingAuthorization = `-- name: InsertSenderIDSharingAuthorization :one
+
+INSERT INTO sender_id_sharing_authorizations (comparison_key) VALUES ($1) RETURNING id
+`
+
+// Sharing authorizations (sms_admin; pull request 8.5b; closure specification §1.1, TD-3, TD-17) ----------------
+// The authorization, its terms and members, the registry operations and their steps are platform records. Each
+// step of an operation runs in one organization's transaction (database.DB.InTenantTx) and changes only that
+// organization's holder and rows, with the shared platform records of the same sender ID.
+func (q *Queries) InsertSenderIDSharingAuthorization(ctx context.Context, comparisonKey string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, insertSenderIDSharingAuthorization, comparisonKey)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertSenderIDSharingMember = `-- name: InsertSenderIDSharingMember :exec
+INSERT INTO sender_id_sharing_members (terms_id, authorization_id, comparison_key, target_tenant_id)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertSenderIDSharingMemberParams struct {
+	TermsID         pgtype.UUID
+	AuthorizationID pgtype.UUID
+	ComparisonKey   string
+	TargetTenantID  pgtype.UUID
+}
+
+func (q *Queries) InsertSenderIDSharingMember(ctx context.Context, arg InsertSenderIDSharingMemberParams) error {
+	_, err := q.db.Exec(ctx, insertSenderIDSharingMember,
+		arg.TermsID,
+		arg.AuthorizationID,
+		arg.ComparisonKey,
+		arg.TargetTenantID,
+	)
+	return err
+}
+
+const insertSenderIDSharingTerms = `-- name: InsertSenderIDSharingTerms :one
+INSERT INTO sender_id_sharing_terms (authorization_id, comparison_key, document_reference, document_description,
+                                     document_date, approval_party, approval_reference, approval_date, customer_note,
+                                     expires_at, recorded_by_admin_id)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9, COALESCE($10::timestamptz, 'infinity'),
+        $11)
+RETURNING id
+`
+
+type InsertSenderIDSharingTermsParams struct {
+	AuthorizationID     pgtype.UUID
+	ComparisonKey       string
+	DocumentReference   string
+	DocumentDescription string
+	DocumentDate        pgtype.Date
+	ApprovalParty       string
+	ApprovalReference   string
+	ApprovalDate        pgtype.Date
+	CustomerNote        string
+	ExpiresAt           *time.Time
+	RecordedByAdminID   pgtype.UUID
+}
+
+// The database trigger serializes on the lock row, requires an active authorization for a renewal and refuses
+// terms shorter than any earlier ones.
+func (q *Queries) InsertSenderIDSharingTerms(ctx context.Context, arg InsertSenderIDSharingTermsParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, insertSenderIDSharingTerms,
+		arg.AuthorizationID,
+		arg.ComparisonKey,
+		arg.DocumentReference,
+		arg.DocumentDescription,
+		arg.DocumentDate,
+		arg.ApprovalParty,
+		arg.ApprovalReference,
+		arg.ApprovalDate,
+		arg.CustomerNote,
+		arg.ExpiresAt,
+		arg.RecordedByAdminID,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertSharedSenderIDHolder = `-- name: InsertSharedSenderIDHolder :exec
+INSERT INTO sender_id_holders (comparison_key, target_tenant_id, original_value, approval_generation, status,
+                               dispatch_ref, mode, authorization_id, terms_id, member_id, authorized_until)
+VALUES ($1, $2, $3, $4, 'approved', 'approved', 'shared',
+        $5, $6, $7, COALESCE($8::timestamptz, 'infinity'))
+`
+
+type InsertSharedSenderIDHolderParams struct {
+	ComparisonKey      string
+	TargetTenantID     pgtype.UUID
+	OriginalValue      string
+	ApprovalGeneration int32
+	AuthorizationID    pgtype.UUID
+	TermsID            pgtype.UUID
+	MemberID           pgtype.UUID
+	AuthorizedUntil    *time.Time
+}
+
+func (q *Queries) InsertSharedSenderIDHolder(ctx context.Context, arg InsertSharedSenderIDHolderParams) error {
+	_, err := q.db.Exec(ctx, insertSharedSenderIDHolder,
+		arg.ComparisonKey,
+		arg.TargetTenantID,
+		arg.OriginalValue,
+		arg.ApprovalGeneration,
+		arg.AuthorizationID,
+		arg.TermsID,
+		arg.MemberID,
+		arg.AuthorizedUntil,
+	)
+	return err
+}
+
+const latestSenderIDStatusEvent = `-- name: LatestSenderIDStatusEvent :one
+SELECT event, actor_type, source
+FROM sender_id_lifecycle_events
+WHERE tenant_id = $1 AND sender_id = $2 AND status_after IS NOT NULL
+ORDER BY occurred_at DESC, id DESC
+LIMIT 1
+`
+
+type LatestSenderIDStatusEventParams struct {
+	TenantID pgtype.UUID
+	SenderID string
+}
+
+type LatestSenderIDStatusEventRow struct {
+	Event     string
+	ActorType string
+	Source    string
+}
+
+// The latest status change of an organization's sender ID: whether a suspension was the expiry sweep's.
+func (q *Queries) LatestSenderIDStatusEvent(ctx context.Context, arg LatestSenderIDStatusEventParams) (LatestSenderIDStatusEventRow, error) {
+	row := q.db.QueryRow(ctx, latestSenderIDStatusEvent, arg.TenantID, arg.SenderID)
+	var i LatestSenderIDStatusEventRow
+	err := row.Scan(&i.Event, &i.ActorType, &i.Source)
+	return i, err
+}
+
+const linkSenderIDHolder = `-- name: LinkSenderIDHolder :execrows
+UPDATE sender_id_holders
+SET mode = 'shared', authorization_id = $1, terms_id = $2, member_id = $3,
+    authorized_until = COALESCE($4::timestamptz, 'infinity'), updated_at = now()
+WHERE comparison_key = $5 AND target_tenant_id = $6
+`
+
+type LinkSenderIDHolderParams struct {
+	AuthorizationID pgtype.UUID
+	TermsID         pgtype.UUID
+	MemberID        pgtype.UUID
+	AuthorizedUntil *time.Time
+	ComparisonKey   string
+	TargetTenantID  pgtype.UUID
+}
+
+// Links one organization's holder to an authorization's terms (linking at activation, or re-linking to renewed
+// terms); its status is kept.
+func (q *Queries) LinkSenderIDHolder(ctx context.Context, arg LinkSenderIDHolderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, linkSenderIDHolder,
+		arg.AuthorizationID,
+		arg.TermsID,
+		arg.MemberID,
+		arg.AuthorizedUntil,
+		arg.ComparisonKey,
+		arg.TargetTenantID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listExpiredSharedSenderIDHolders = `-- name: ListExpiredSharedSenderIDHolders :many
+SELECT h.comparison_key, h.authorization_id, h.target_tenant_id
+FROM sender_id_holders h
+WHERE h.mode = 'shared' AND h.status = 'approved' AND h.authorized_until <= clock_timestamp()
+  AND NOT EXISTS (SELECT 1 FROM sender_id_registry_operations o
+                  WHERE o.comparison_key = h.comparison_key AND o.state = 'in_progress')
+ORDER BY h.comparison_key, h.target_tenant_id
+LIMIT $1
+`
+
+type ListExpiredSharedSenderIDHoldersRow struct {
+	ComparisonKey   string
+	AuthorizationID pgtype.UUID
+	TargetTenantID  pgtype.UUID
+}
+
+// Approved shared holders past their authorization (the expiry sweep, TD-3), of sender IDs without an operation in
+// progress.
+func (q *Queries) ListExpiredSharedSenderIDHolders(ctx context.Context, pageLimit int32) ([]ListExpiredSharedSenderIDHoldersRow, error) {
+	rows, err := q.db.Query(ctx, listExpiredSharedSenderIDHolders, pageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExpiredSharedSenderIDHoldersRow{}
+	for rows.Next() {
+		var i ListExpiredSharedSenderIDHoldersRow
+		if err := rows.Scan(&i.ComparisonKey, &i.AuthorizationID, &i.TargetTenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPendingSenderIDRequestsForReview = `-- name: ListPendingSenderIDRequestsForReview :many
@@ -480,8 +988,58 @@ func (q *Queries) ListSenderIDConflictsForReview(ctx context.Context, comparison
 	return items, nil
 }
 
+const listSenderIDHoldersOfKeys = `-- name: ListSenderIDHoldersOfKeys :many
+SELECT h.comparison_key, h.target_tenant_id, tn.display_name, h.original_value, h.status, h.mode, h.authorization_id,
+       h.authorized_until
+FROM sender_id_holders h
+JOIN tenants tn ON tn.id = h.target_tenant_id
+WHERE h.comparison_key = ANY ($1::text[])
+ORDER BY h.comparison_key, tn.display_name, h.target_tenant_id
+`
+
+type ListSenderIDHoldersOfKeysRow struct {
+	ComparisonKey   string
+	TargetTenantID  pgtype.UUID
+	DisplayName     string
+	OriginalValue   string
+	Status          string
+	Mode            string
+	AuthorizationID pgtype.UUID
+	AuthorizedUntil pgtype.Timestamptz
+}
+
+func (q *Queries) ListSenderIDHoldersOfKeys(ctx context.Context, comparisonKeys []string) ([]ListSenderIDHoldersOfKeysRow, error) {
+	rows, err := q.db.Query(ctx, listSenderIDHoldersOfKeys, comparisonKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSenderIDHoldersOfKeysRow{}
+	for rows.Next() {
+		var i ListSenderIDHoldersOfKeysRow
+		if err := rows.Scan(
+			&i.ComparisonKey,
+			&i.TargetTenantID,
+			&i.DisplayName,
+			&i.OriginalValue,
+			&i.Status,
+			&i.Mode,
+			&i.AuthorizationID,
+			&i.AuthorizedUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSenderIDKeyHolders = `-- name: ListSenderIDKeyHolders :many
-SELECT target_tenant_id, original_value, approval_generation, status, mode
+SELECT target_tenant_id, original_value, approval_generation, status, mode, authorization_id, terms_id,
+       authorized_until, (authorized_until <= clock_timestamp())::boolean AS expired
 FROM sender_id_holders
 WHERE comparison_key = $1
 ORDER BY target_tenant_id
@@ -493,8 +1051,13 @@ type ListSenderIDKeyHoldersRow struct {
 	ApprovalGeneration int32
 	Status             string
 	Mode               string
+	AuthorizationID    pgtype.UUID
+	TermsID            pgtype.UUID
+	AuthorizedUntil    pgtype.Timestamptz
+	Expired            bool
 }
 
+// authorized_until and expires_at are pgtype.Timestamptz: they may be 'infinity' (sqlc.yaml).
 func (q *Queries) ListSenderIDKeyHolders(ctx context.Context, comparisonKey string) ([]ListSenderIDKeyHoldersRow, error) {
 	rows, err := q.db.Query(ctx, listSenderIDKeyHolders, comparisonKey)
 	if err != nil {
@@ -510,6 +1073,10 @@ func (q *Queries) ListSenderIDKeyHolders(ctx context.Context, comparisonKey stri
 			&i.ApprovalGeneration,
 			&i.Status,
 			&i.Mode,
+			&i.AuthorizationID,
+			&i.TermsID,
+			&i.AuthorizedUntil,
+			&i.Expired,
 		); err != nil {
 			return nil, err
 		}
@@ -574,6 +1141,82 @@ func (q *Queries) ListSenderIDLifecycleEvents(ctx context.Context, arg ListSende
 			&i.CustomerReason,
 			&i.ProvisioningReference,
 			&i.OccurredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSenderIDOperationsInProgress = `-- name: ListSenderIDOperationsInProgress :many
+SELECT id FROM sender_id_registry_operations WHERE state = 'in_progress' ORDER BY created_at, id LIMIT $1
+`
+
+func (q *Queries) ListSenderIDOperationsInProgress(ctx context.Context, pageLimit int32) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listSenderIDOperationsInProgress, pageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSenderIDOperationsOfAuthorizations = `-- name: ListSenderIDOperationsOfAuthorizations :many
+SELECT o.id, o.authorization_id, o.kind, o.state, o.initiated_by_actor_type, o.created_at, o.completed_at,
+       (SELECT count(*) FROM sender_id_registry_operation_steps s WHERE s.operation_id = o.id)::integer AS steps,
+       (SELECT count(*) FROM sender_id_registry_operation_steps s
+        WHERE s.operation_id = o.id AND s.completed_at IS NOT NULL)::integer AS steps_completed
+FROM sender_id_registry_operations o
+WHERE o.authorization_id = ANY ($1::uuid[])
+ORDER BY o.created_at DESC, o.id DESC
+`
+
+type ListSenderIDOperationsOfAuthorizationsRow struct {
+	ID                   pgtype.UUID
+	AuthorizationID      pgtype.UUID
+	Kind                 string
+	State                string
+	InitiatedByActorType string
+	CreatedAt            time.Time
+	CompletedAt          *time.Time
+	Steps                int32
+	StepsCompleted       int32
+}
+
+func (q *Queries) ListSenderIDOperationsOfAuthorizations(ctx context.Context, authorizationIds []pgtype.UUID) ([]ListSenderIDOperationsOfAuthorizationsRow, error) {
+	rows, err := q.db.Query(ctx, listSenderIDOperationsOfAuthorizations, authorizationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSenderIDOperationsOfAuthorizationsRow{}
+	for rows.Next() {
+		var i ListSenderIDOperationsOfAuthorizationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorizationID,
+			&i.Kind,
+			&i.State,
+			&i.InitiatedByActorType,
+			&i.CreatedAt,
+			&i.CompletedAt,
+			&i.Steps,
+			&i.StepsCompleted,
 		); err != nil {
 			return nil, err
 		}
@@ -650,8 +1293,114 @@ func (q *Queries) ListSenderIDRequests(ctx context.Context, arg ListSenderIDRequ
 	return items, nil
 }
 
+const listSenderIDSharingAuthorizations = `-- name: ListSenderIDSharingAuthorizations :many
+SELECT a.id, a.comparison_key, a.state, a.created_at, a.activated_at, a.ended_at, a.abandoned_at,
+       t.id AS terms_id, t.document_reference, t.document_description, t.document_date, t.approval_party,
+       t.approval_reference, t.approval_date, t.customer_note,
+       t.expires_at, t.created_at AS terms_recorded_at
+FROM sender_id_sharing_authorizations a
+JOIN LATERAL (SELECT id, authorization_id, comparison_key, document_reference, document_description, document_date, approval_party, approval_reference, approval_date, customer_note, expires_at, recorded_by_admin_id, created_at, superseded_at FROM sender_id_sharing_terms st WHERE st.authorization_id = a.id
+              ORDER BY st.created_at DESC, st.id DESC LIMIT 1) t ON true
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT $1
+`
+
+type ListSenderIDSharingAuthorizationsRow struct {
+	ID                  pgtype.UUID
+	ComparisonKey       string
+	State               string
+	CreatedAt           time.Time
+	ActivatedAt         *time.Time
+	EndedAt             *time.Time
+	AbandonedAt         *time.Time
+	TermsID             pgtype.UUID
+	DocumentReference   string
+	DocumentDescription string
+	DocumentDate        pgtype.Date
+	ApprovalParty       string
+	ApprovalReference   string
+	ApprovalDate        pgtype.Date
+	CustomerNote        string
+	ExpiresAt           pgtype.Timestamptz
+	TermsRecordedAt     time.Time
+}
+
+// The authorizations, newest first, with their current (or last) terms.
+func (q *Queries) ListSenderIDSharingAuthorizations(ctx context.Context, pageLimit int32) ([]ListSenderIDSharingAuthorizationsRow, error) {
+	rows, err := q.db.Query(ctx, listSenderIDSharingAuthorizations, pageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSenderIDSharingAuthorizationsRow{}
+	for rows.Next() {
+		var i ListSenderIDSharingAuthorizationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ComparisonKey,
+			&i.State,
+			&i.CreatedAt,
+			&i.ActivatedAt,
+			&i.EndedAt,
+			&i.AbandonedAt,
+			&i.TermsID,
+			&i.DocumentReference,
+			&i.DocumentDescription,
+			&i.DocumentDate,
+			&i.ApprovalParty,
+			&i.ApprovalReference,
+			&i.ApprovalDate,
+			&i.CustomerNote,
+			&i.ExpiresAt,
+			&i.TermsRecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSenderIDSharingMembers = `-- name: ListSenderIDSharingMembers :many
+SELECT m.terms_id, m.target_tenant_id, tn.display_name
+FROM sender_id_sharing_members m
+JOIN tenants tn ON tn.id = m.target_tenant_id
+WHERE m.terms_id = ANY ($1::uuid[])
+ORDER BY m.terms_id, tn.display_name, m.target_tenant_id
+`
+
+type ListSenderIDSharingMembersRow struct {
+	TermsID        pgtype.UUID
+	TargetTenantID pgtype.UUID
+	DisplayName    string
+}
+
+func (q *Queries) ListSenderIDSharingMembers(ctx context.Context, termsIds []pgtype.UUID) ([]ListSenderIDSharingMembersRow, error) {
+	rows, err := q.db.Query(ctx, listSenderIDSharingMembers, termsIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSenderIDSharingMembersRow{}
+	for rows.Next() {
+		var i ListSenderIDSharingMembersRow
+		if err := rows.Scan(&i.TermsID, &i.TargetTenantID, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantSenderIDs = `-- name: ListTenantSenderIDs :many
-SELECT s.sender_id, s.status, s.approval_generation, s.status_changed_at,
+SELECT s.sender_id, s.status, s.approval_generation, s.status_changed_at, s.is_shared,
+       s.authorized_until,
        (s.status = 'approved' AND s.authorized_until > clock_timestamp())::boolean AS dispatchable,
        COALESCE((SELECT e.customer_reason
                  FROM sender_id_lifecycle_events e
@@ -668,6 +1417,8 @@ type ListTenantSenderIDsRow struct {
 	Status             string
 	ApprovalGeneration int32
 	StatusChangedAt    time.Time
+	IsShared           bool
+	AuthorizedUntil    pgtype.Timestamptz
 	Dispatchable       bool
 	CustomerReason     string
 }
@@ -689,6 +1440,8 @@ func (q *Queries) ListTenantSenderIDs(ctx context.Context, tenantID pgtype.UUID)
 			&i.Status,
 			&i.ApprovalGeneration,
 			&i.StatusChangedAt,
+			&i.IsShared,
+			&i.AuthorizedUntil,
 			&i.Dispatchable,
 			&i.CustomerReason,
 		); err != nil {
@@ -703,20 +1456,60 @@ func (q *Queries) ListTenantSenderIDs(ctx context.Context, tenantID pgtype.UUID)
 }
 
 const lockSenderIDKey = `-- name: LockSenderIDKey :one
-SELECT mode FROM sender_id_keys WHERE comparison_key = $1 FOR UPDATE
+SELECT mode, active_authorization_id FROM sender_id_keys WHERE comparison_key = $1 FOR UPDATE
 `
 
-// The lock row serializes every change of one sender ID across organizations (restrict-first ordering, §1).
-func (q *Queries) LockSenderIDKey(ctx context.Context, comparisonKey string) (string, error) {
+type LockSenderIDKeyRow struct {
+	Mode                  string
+	ActiveAuthorizationID pgtype.UUID
+}
+
+// The lock row serializes every change of one sender ID across organizations (restrict-first ordering, §1). A
+// shared sender ID names its active authorization (8.5b).
+func (q *Queries) LockSenderIDKey(ctx context.Context, comparisonKey string) (LockSenderIDKeyRow, error) {
 	row := q.db.QueryRow(ctx, lockSenderIDKey, comparisonKey)
-	var mode string
-	err := row.Scan(&mode)
-	return mode, err
+	var i LockSenderIDKeyRow
+	err := row.Scan(&i.Mode, &i.ActiveAuthorizationID)
+	return i, err
+}
+
+const lockSenderIDOperation = `-- name: LockSenderIDOperation :one
+SELECT id, comparison_key, authorization_id, kind, state, customer_reason, provisioning_reference
+FROM sender_id_registry_operations
+WHERE id = $1
+FOR UPDATE SKIP LOCKED
+`
+
+type LockSenderIDOperationRow struct {
+	ID                    pgtype.UUID
+	ComparisonKey         string
+	AuthorizationID       pgtype.UUID
+	Kind                  string
+	State                 string
+	CustomerReason        *string
+	ProvisioningReference *string
+}
+
+// One runner at a time per operation; another runner skips it.
+func (q *Queries) LockSenderIDOperation(ctx context.Context, id pgtype.UUID) (LockSenderIDOperationRow, error) {
+	row := q.db.QueryRow(ctx, lockSenderIDOperation, id)
+	var i LockSenderIDOperationRow
+	err := row.Scan(
+		&i.ID,
+		&i.ComparisonKey,
+		&i.AuthorizationID,
+		&i.Kind,
+		&i.State,
+		&i.CustomerReason,
+		&i.ProvisioningReference,
+	)
+	return i, err
 }
 
 const lockSenderIDProjection = `-- name: LockSenderIDProjection :one
 
-SELECT status, approval_generation, comparison_key
+SELECT status, approval_generation, comparison_key, is_shared,
+       authorized_until
 FROM sender_ids
 WHERE tenant_id = $1 AND sender_id = $2
 FOR UPDATE
@@ -731,13 +1524,21 @@ type LockSenderIDProjectionRow struct {
 	Status             string
 	ApprovalGeneration int32
 	ComparisonKey      *string
+	IsShared           bool
+	AuthorizedUntil    pgtype.Timestamptz
 }
 
 // Projection and generations (sms_admin, in the organization's context) --------------------------------------
 func (q *Queries) LockSenderIDProjection(ctx context.Context, arg LockSenderIDProjectionParams) (LockSenderIDProjectionRow, error) {
 	row := q.db.QueryRow(ctx, lockSenderIDProjection, arg.TenantID, arg.SenderID)
 	var i LockSenderIDProjectionRow
-	err := row.Scan(&i.Status, &i.ApprovalGeneration, &i.ComparisonKey)
+	err := row.Scan(
+		&i.Status,
+		&i.ApprovalGeneration,
+		&i.ComparisonKey,
+		&i.IsShared,
+		&i.AuthorizedUntil,
+	)
 	return i, err
 }
 
@@ -751,16 +1552,40 @@ func (q *Queries) LockSenderIDRequestsOfTenant(ctx context.Context, tenantID str
 	return err
 }
 
+const nextSenderIDOperationStep = `-- name: NextSenderIDOperationStep :one
+SELECT step_number, target_tenant_id, action
+FROM sender_id_registry_operation_steps
+WHERE operation_id = $1 AND completed_at IS NULL
+ORDER BY step_number
+LIMIT 1
+`
+
+type NextSenderIDOperationStepRow struct {
+	StepNumber     int32
+	TargetTenantID pgtype.UUID
+	Action         string
+}
+
+func (q *Queries) NextSenderIDOperationStep(ctx context.Context, operationID pgtype.UUID) (NextSenderIDOperationStepRow, error) {
+	row := q.db.QueryRow(ctx, nextSenderIDOperationStep, operationID)
+	var i NextSenderIDOperationStepRow
+	err := row.Scan(&i.StepNumber, &i.TargetTenantID, &i.Action)
+	return i, err
+}
+
 const reapproveSenderID = `-- name: ReapproveSenderID :execrows
 UPDATE sender_ids
 SET status = 'approved', dispatch_ref = 'approved', approval_generation = $1, generation_ref = 'open',
-    comparison_key = $2, authorized_until = 'infinity', status_changed_at = now()
-WHERE tenant_id = $3 AND sender_id = $4 AND status = 'revoked'
+    comparison_key = $2, authorized_until = COALESCE($3::timestamptz, 'infinity'),
+    is_shared = $4, status_changed_at = now()
+WHERE tenant_id = $5 AND sender_id = $6 AND status = 'revoked'
 `
 
 type ReapproveSenderIDParams struct {
 	ApprovalGeneration int32
 	ComparisonKey      *string
+	AuthorizedUntil    *time.Time
+	IsShared           bool
 	TenantID           pgtype.UUID
 	SenderID           string
 }
@@ -770,6 +1595,8 @@ func (q *Queries) ReapproveSenderID(ctx context.Context, arg ReapproveSenderIDPa
 	result, err := q.db.Exec(ctx, reapproveSenderID,
 		arg.ApprovalGeneration,
 		arg.ComparisonKey,
+		arg.AuthorizedUntil,
+		arg.IsShared,
 		arg.TenantID,
 		arg.SenderID,
 	)
@@ -802,7 +1629,8 @@ func (q *Queries) RevokeSenderIDGeneration(ctx context.Context, arg RevokeSender
 
 const revokeSenderIDProjection = `-- name: RevokeSenderIDProjection :execrows
 UPDATE sender_ids
-SET status = 'revoked', dispatch_ref = NULL, generation_ref = 'revoked', comparison_key = NULL, status_changed_at = now()
+SET status = 'revoked', dispatch_ref = NULL, generation_ref = 'revoked', comparison_key = NULL, is_shared = false,
+    status_changed_at = now()
 WHERE tenant_id = $1 AND sender_id = $2 AND status IN ('approved', 'suspended')
 `
 
@@ -813,6 +1641,32 @@ type RevokeSenderIDProjectionParams struct {
 
 func (q *Queries) RevokeSenderIDProjection(ctx context.Context, arg RevokeSenderIDProjectionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeSenderIDProjection, arg.TenantID, arg.SenderID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setSenderIDAuthorization = `-- name: SetSenderIDAuthorization :execrows
+UPDATE sender_ids SET authorized_until = COALESCE($1::timestamptz, 'infinity'), is_shared = $2
+WHERE tenant_id = $3 AND sender_id = $4 AND status <> 'revoked'
+`
+
+type SetSenderIDAuthorizationParams struct {
+	AuthorizedUntil *time.Time
+	IsShared        bool
+	TenantID        pgtype.UUID
+	SenderID        string
+}
+
+// The projection follows its holder's authorization in the same transaction (P2).
+func (q *Queries) SetSenderIDAuthorization(ctx context.Context, arg SetSenderIDAuthorizationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSenderIDAuthorization,
+		arg.AuthorizedUntil,
+		arg.IsShared,
+		arg.TenantID,
+		arg.SenderID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -846,6 +1700,39 @@ func (q *Queries) SetSenderIDHolderStatus(ctx context.Context, arg SetSenderIDHo
 	return result.RowsAffected(), nil
 }
 
+const setSenderIDKeyExclusive = `-- name: SetSenderIDKeyExclusive :execrows
+UPDATE sender_id_keys
+SET mode = 'exclusive', active_authorization_id = NULL, active_authorization_state = NULL, updated_at = now()
+WHERE comparison_key = $1
+`
+
+func (q *Queries) SetSenderIDKeyExclusive(ctx context.Context, comparisonKey string) (int64, error) {
+	result, err := q.db.Exec(ctx, setSenderIDKeyExclusive, comparisonKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setSenderIDKeyShared = `-- name: SetSenderIDKeyShared :execrows
+UPDATE sender_id_keys
+SET mode = 'shared', active_authorization_id = $1, active_authorization_state = 'active', updated_at = now()
+WHERE comparison_key = $2
+`
+
+type SetSenderIDKeySharedParams struct {
+	AuthorizationID pgtype.UUID
+	ComparisonKey   string
+}
+
+func (q *Queries) SetSenderIDKeyShared(ctx context.Context, arg SetSenderIDKeySharedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSenderIDKeyShared, arg.AuthorizationID, arg.ComparisonKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setSenderIDStatus = `-- name: SetSenderIDStatus :execrows
 UPDATE sender_ids
 SET status = $1, dispatch_ref = $2::text, status_changed_at = now()
@@ -869,6 +1756,18 @@ func (q *Queries) SetSenderIDStatus(ctx context.Context, arg SetSenderIDStatusPa
 		arg.SenderID,
 		arg.FromStatus,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const supersedeSenderIDSharingTerms = `-- name: SupersedeSenderIDSharingTerms :execrows
+UPDATE sender_id_sharing_terms SET superseded_at = now() WHERE authorization_id = $1 AND superseded_at IS NULL
+`
+
+func (q *Queries) SupersedeSenderIDSharingTerms(ctx context.Context, authorizationID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, supersedeSenderIDSharingTerms, authorizationID)
 	if err != nil {
 		return 0, err
 	}

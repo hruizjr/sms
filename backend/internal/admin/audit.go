@@ -67,6 +67,15 @@ const (
 	ActionSenderIDSuspend      Action = "sender_id.suspend"
 	ActionSenderIDReinstate    Action = "sender_id.reinstate"
 	ActionSenderIDRevoke       Action = "sender_id.revoke"
+
+	// Sender ID sharing authorizations (pull request 8.5b; TD-3): Super Admins record, renew, end and abandon them
+	// with fresh MFA and a reason; the system records the expiry sweep, and abandons an operation whose step can
+	// no longer succeed.
+	ActionSenderIDSharingRecord  Action = "sender_id_sharing.record"
+	ActionSenderIDSharingRenew   Action = "sender_id_sharing.renew"
+	ActionSenderIDSharingEnd     Action = "sender_id_sharing.end"
+	ActionSenderIDSharingAbandon Action = "sender_id_sharing.abandon"
+	ActionSenderIDSharingExpire  Action = "sender_id_sharing.expire"
 )
 
 // Actions lists every action of this pull request (the audit page's filter and the tests).
@@ -80,6 +89,8 @@ var Actions = []Action{
 	ActionSecurityEventsList, ActionSecurityEventsRevealSourceIP, ActionPlatformAuditRevealSourceIP,
 	ActionSenderIDRequestsList, ActionSenderIDApprove, ActionSenderIDReject, ActionSenderIDSuspend,
 	ActionSenderIDReinstate, ActionSenderIDRevoke,
+	ActionSenderIDSharingRecord, ActionSenderIDSharingRenew, ActionSenderIDSharingEnd, ActionSenderIDSharingAbandon,
+	ActionSenderIDSharingExpire,
 }
 
 // StepUpActions are the actions that need a fresh-MFA window and a reason (G8-37). The table's CHECK
@@ -91,6 +102,7 @@ var StepUpActions = []Action{
 	ActionRateLimitUpdate, ActionRateLimitReset, ActionQuotaUpdate,
 	ActionSecurityEventsRevealSourceIP, ActionPlatformAuditRevealSourceIP,
 	ActionSenderIDApprove, ActionSenderIDReject, ActionSenderIDSuspend, ActionSenderIDReinstate, ActionSenderIDRevoke,
+	ActionSenderIDSharingRecord, ActionSenderIDSharingRenew, ActionSenderIDSharingEnd, ActionSenderIDSharingAbandon,
 }
 
 // OrganizationActions are the actions that affect one organization: a successful record names it in
@@ -115,12 +127,17 @@ const (
 // ActorType is who acted.
 type ActorType string
 
-// Actor types (G8-51, G8-82). "system" is reserved for a separately approved scheduled job.
+// Actor types (G8-51, G8-82). "system" is reserved for separately approved scheduled jobs: the sender ID
+// sharing expiry sweep and the abandonment of an operation that can no longer succeed (TD-3, pull request 8.5b).
 const (
 	ActorAdmin     ActorType = "admin"
 	ActorBootstrap ActorType = "bootstrap"
 	ActorAnonymous ActorType = "anonymous"
+	ActorSystem    ActorType = "system"
 )
+
+// systemActions are the only actions recorded with the system actor.
+var systemActions = []Action{ActionSenderIDSharingExpire, ActionSenderIDSharingAbandon}
 
 // Actor is who acted: an authenticated administrator (with the role at the time and the session) or
 // an anonymous caller (sign-in attempts before the second factor, setup links).
@@ -149,6 +166,8 @@ const (
 	// TargetSenderIDRequest a request by its identifier (pull request 8.5a).
 	TargetSenderID        = "sender_id"
 	TargetSenderIDRequest = "sender_id_request"
+	// TargetSharingAuthorization is a sender ID sharing authorization by its identifier (pull request 8.5b).
+	TargetSharingAuthorization = "sender_id_sharing_authorization"
 )
 
 // Details are the closed, non-secret details of a record (at most 4 KiB, G8-51). Never a password,
@@ -203,6 +222,20 @@ type Details struct {
 	ApprovalGeneration    int    `json:"approval_generation,omitempty"`
 	CustomerReason        string `json:"customer_reason,omitempty"`
 	ProvisioningReference string `json:"provisioning_reference,omitempty"`
+	// Sender ID sharing (TD-3): the sender ID's comparison key, the operation opened and its kind and steps, the
+	// member organizations, the authorization's document and carrier or partner approval references and its
+	// expiry (null: none), and the organization that keeps the sender ID when an authorization ends.
+	ComparisonKey            string     `json:"comparison_key,omitempty"`
+	SharingOperationID       string     `json:"sharing_operation_id,omitempty"`
+	SharingOperationKind     string     `json:"sharing_operation_kind,omitempty"`
+	SharingSteps             int        `json:"sharing_steps,omitempty"`
+	Organizations            []string   `json:"organization_ids,omitempty"`
+	SharingDocumentReference string     `json:"document_reference,omitempty"`
+	SharingApprovalParty     string     `json:"approval_party,omitempty"`
+	SharingApprovalReference string     `json:"approval_reference,omitempty"`
+	SharingExpiresAt         *time.Time `json:"expires_at,omitempty"`
+	SharingKeptOrganization  string     `json:"kept_organization_id,omitempty"`
+	AuthorizationAbandoned   bool       `json:"authorization_abandoned,omitempty"`
 }
 
 // MaxDetailsBytes is the size limit of details (the database checks the same).
@@ -234,7 +267,10 @@ func (ev Event) validate() error {
 		return fmt.Errorf("%w: outcome %q for %q", errInvalidEvent, ev.Outcome, ev.Action)
 	case ev.Actor.Type == ActorAdmin && !ev.Actor.Role.Valid():
 		return fmt.Errorf("%w: admin actor without a role", errInvalidEvent)
-	case ev.Actor.Type != ActorAdmin && ev.Actor.Type != ActorAnonymous:
+	case ev.Actor.Type == ActorSystem && !slices.Contains(systemActions, ev.Action),
+		ev.Action == ActionSenderIDSharingExpire && ev.Actor.Type != ActorSystem:
+		return fmt.Errorf("%w: actor type %q for %q", errInvalidEvent, ev.Actor.Type, ev.Action)
+	case ev.Actor.Type != ActorAdmin && ev.Actor.Type != ActorAnonymous && ev.Actor.Type != ActorSystem:
 		return fmt.Errorf("%w: actor type %q (the bootstrap writes its own record)", errInvalidEvent, ev.Actor.Type)
 	case ev.Outcome == OutcomeSuccess && slices.Contains(OrganizationActions, ev.Action) && ev.TargetTenantID == nil:
 		return fmt.Errorf("%w: %q without its organization", errInvalidEvent, ev.Action)
@@ -246,15 +282,47 @@ func (ev Event) validate() error {
 // taken from ctx (audit.WithSource). An event whose DedupKey exists is not written; that is not an
 // error.
 func insertEvent(ctx context.Context, db sqlcgen.DBTX, ev Event) error {
-	if err := ev.validate(); err != nil {
+	p, err := eventParams(ctx, ev)
+	if err != nil {
 		return err
+	}
+	if _, err := sqlcgen.New(db).InsertPlatformAdminAuditEvent(ctx, p); err != nil {
+		return fmt.Errorf("record platform audit event %s: %w", ev.Action, err)
+	}
+	return nil
+}
+
+// insertEventReturningID writes ev (never deduplicated) and returns its identifier, for a record another
+// platform record refers to (a sender ID registry operation's initiating record).
+func insertEventReturningID(ctx context.Context, db sqlcgen.DBTX, ev Event) ([16]byte, error) {
+	if ev.DedupKey != "" {
+		return [16]byte{}, fmt.Errorf("%w: a referenced record is never deduplicated", errInvalidEvent)
+	}
+	p, err := eventParams(ctx, ev)
+	if err != nil {
+		return [16]byte{}, err
+	}
+	id, err := sqlcgen.New(db).InsertPlatformAdminAuditEventReturningID(ctx, sqlcgen.InsertPlatformAdminAuditEventReturningIDParams{
+		ActorType: p.ActorType, ActorAdminID: p.ActorAdminID, ActorRole: p.ActorRole, ActorSessionID: p.ActorSessionID,
+		Action: p.Action, Outcome: p.Outcome, TargetType: p.TargetType, TargetID: p.TargetID, TargetTenantID: p.TargetTenantID,
+		FreshMfa: p.FreshMfa, Reason: p.Reason, RequestID: p.RequestID, SourceIp: p.SourceIp, UserAgent: p.UserAgent,
+		Details: p.Details})
+	if err != nil {
+		return [16]byte{}, fmt.Errorf("record platform audit event %s: %w", ev.Action, err)
+	}
+	return id.Bytes, nil
+}
+
+func eventParams(ctx context.Context, ev Event) (sqlcgen.InsertPlatformAdminAuditEventParams, error) {
+	if err := ev.validate(); err != nil {
+		return sqlcgen.InsertPlatformAdminAuditEventParams{}, err
 	}
 	details, err := json.Marshal(ev.Details)
 	if err != nil {
-		return fmt.Errorf("%w: details: %w", errInvalidEvent, err)
+		return sqlcgen.InsertPlatformAdminAuditEventParams{}, fmt.Errorf("%w: details: %w", errInvalidEvent, err)
 	}
 	if len(details) > MaxDetailsBytes {
-		return fmt.Errorf("%w: details exceed %d bytes", errInvalidEvent, MaxDetailsBytes)
+		return sqlcgen.InsertPlatformAdminAuditEventParams{}, fmt.Errorf("%w: details exceed %d bytes", errInvalidEvent, MaxDetailsBytes)
 	}
 	src := audit.SourceFrom(ctx)
 	p := sqlcgen.InsertPlatformAdminAuditEventParams{
@@ -284,10 +352,7 @@ func insertEvent(ctx context.Context, db sqlcgen.DBTX, ev Event) error {
 	if ev.TargetTenantID != nil {
 		p.TargetTenantID = uuid(*ev.TargetTenantID)
 	}
-	if _, err := sqlcgen.New(db).InsertPlatformAdminAuditEvent(ctx, p); err != nil {
-		return fmt.Errorf("record platform audit event %s: %w", ev.Action, err)
-	}
-	return nil
+	return p, nil
 }
 
 // refusalKey is the deduplication key of a refusal: one record per administrator, action and
