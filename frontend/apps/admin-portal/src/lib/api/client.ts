@@ -474,13 +474,13 @@ export function createAdminApiClient({
     },
     async listSenderIdSharing() {
       return (
-        (await request('GET', '/sender-id-sharing')).data as {
+        (await request('GET', '/sender-id-sharing-authorizations')).data as {
           data: SenderIdSharingAuthorization[];
         }
       ).data;
     },
     async recordSenderIdSharing(input, reason) {
-      const { data } = await request('POST', '/sender-id-sharing', {
+      const { data } = await request('POST', '/sender-id-sharing-authorizations', {
         body: {
           sender_id: input.senderId,
           organization_ids: input.organizationIds,
@@ -526,7 +526,7 @@ export function createAdminApiClient({
 }
 
 function sharing(authorizationId: string): string {
-  return `/sender-id-sharing/${encodeURIComponent(authorizationId)}`;
+  return `/sender-id-sharing-authorizations/${encodeURIComponent(authorizationId)}`;
 }
 
 /** The address an administrator opens to accept a setup link; the token stays in the fragment. */

@@ -331,9 +331,14 @@ test('sender ID requests (Phase 4 Group 8, pull request 8.5a, G8-65)', () => {
   // The audit log shows every sender ID action, the request target and the customer-facing reason only.
   const actions = spec.components.schemas.AuditAction.enum;
   for (const a of ['sender_id.request', 'sender_id.request_withdraw', 'sender_id.approve', 'sender_id.reject',
-    'sender_id.suspend', 'sender_id.reinstate', 'sender_id.revoke', 'sender_id.finalize']) {
+    'sender_id.suspend', 'sender_id.reinstate', 'sender_id.revoke', 'sender_id.finalize', 'sender_id.share',
+    'sender_id.unshare']) {
     assert.ok(actions.includes(a), a);
   }
+  // A shared sender ID says so, never which other organizations share it (TD-17, pull request 8.5b).
+  const status = spec.components.schemas.SenderIdStatus;
+  assert.ok(status.required.includes('shared'));
+  assert.deepEqual(Object.keys(status.properties).filter((k) => /organi[sz]ation|tenant|member/.test(k)), []);
   assert.ok(spec.components.schemas.AuditParty.properties.type.enum.includes('sender_id_request'));
   const details = spec.components.schemas.AuditDetails.properties;
   assert.ok(details.customer_reason && details.finalized_messages);

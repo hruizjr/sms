@@ -75,7 +75,7 @@ test('every state-changing operation of a session requires the CSRF token', () =
 
 test('every step-up operation needs a reason of 10 to 500 characters and documents step-up-required', () => {
   const stepUp = operations.filter(({ op }) => op['x-step-up-required'] === true);
-  assert.equal(stepUp.length, 25);
+  assert.equal(stepUp.length, 29); // 8.5b added record, renew, end and abandon (sender ID sharing)
   for (const { path, method, op } of stepUp) {
     const schema = resolve(op.requestBody.content['application/json'].schema);
     // A source-address reveal's reason is its investigation justification (G8-76, DG-5.2).
@@ -144,13 +144,39 @@ test('source-address reveals: their own permission, fresh MFA, and one record at
   }
 });
 
+test('sender ID sharing: Super Admin changes with fresh MFA, documented terms, no other organization exposed (TD-3, TD-17)', () => {
+  const base = '/admin/v1/sender-id-sharing-authorizations';
+  assert.equal(spec.paths[base].get['x-required-permission'], 'sender_ids:read');
+  const changes = operations.filter(({ path, method }) => method === 'post' && path.startsWith(base));
+  assert.deepEqual(changes.map(({ path }) => path.split('/').pop()).sort(),
+    ['abandon', 'end', 'renew', 'sender-id-sharing-authorizations']);
+  for (const { path, op } of changes) {
+    assert.equal(op['x-required-permission'], 'sender_ids:authorize_sharing', path);
+    assert.equal(op['x-step-up-required'], true, path);
+    for (const status of ['400', '409']) assert.ok(op.responses[status], `${path}: ${status} documented`);
+  }
+  const terms = spec.components.schemas.SenderIdSharingTerms;
+  for (const field of ['document_reference', 'approval_party', 'approval_reference', 'customer_note']) {
+    assert.ok(terms.required.includes(field), field);
+  }
+  assert.ok(!terms.required.includes('expires_at'), 'the expiry is optional (TD-3)');
+  const members = spec.components.schemas.SharingOrganizationIds;
+  assert.equal(members.minItems, 2);
+  assert.equal(members.maxItems, 50);
+  assert.ok(spec.components.schemas.SenderIdSharingEndRequest.properties.customer_reason);
+  for (const action of ['sender_id_sharing.record', 'sender_id_sharing.renew', 'sender_id_sharing.end',
+    'sender_id_sharing.abandon', 'sender_id_sharing.expire']) {
+    assert.ok(spec.components.schemas.AuditAction.enum.includes(action), action);
+  }
+});
+
 test('sender IDs: the queue reads pending requests, decisions need approve and fresh MFA (G8-25, G8-62, DG-10)', () => {
   const queue = spec.paths['/admin/v1/sender-id-requests'].get;
   assert.equal(queue['x-required-permission'], 'sender_ids:read');
   assert.match(queue.description, /sms_admin_review/);
   const view = spec.paths['/admin/v1/organizations/{organization_id}/sender-ids'].get;
   assert.equal(view['x-required-permission'], 'sender_ids:read');
-  const decisions = operations.filter(({ path, method }) => method === 'post' && /sender-id/.test(path));
+  const decisions = operations.filter(({ path, method }) => method === 'post' && /sender-id(?!-sharing)/.test(path));
   assert.deepEqual(decisions.map(({ path }) => path.split('/').pop()).sort(),
     ['approve', 'reinstate', 'reject', 'revoke', 'suspend']);
   for (const { path, op } of decisions) {

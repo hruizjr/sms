@@ -16,7 +16,7 @@ import (
 // audit event in the transaction that opens the registry operation. The operation's steps run within the
 // request as far as they can; cmd/admin continues the rest in the background.
 
-// ListSenderIdSharing implements GET /admin/v1/sender-id-sharing.
+// ListSenderIdSharing implements GET /admin/v1/sender-id-sharing-authorizations.
 func (a *adminAPI) ListSenderIdSharing(w http.ResponseWriter, r *http.Request, _ adminapi.ListSenderIdSharingParams) {
 	const op = "listSenderIdSharing"
 	p, ok := a.begin(w, r, op)
@@ -60,7 +60,7 @@ func (a *adminAPI) ListSenderIdSharing(w http.ResponseWriter, r *http.Request, _
 	writeJSON(w, http.StatusOK, out)
 }
 
-// RecordSenderIdSharing implements POST /admin/v1/sender-id-sharing.
+// RecordSenderIdSharing implements POST /admin/v1/sender-id-sharing-authorizations.
 func (a *adminAPI) RecordSenderIdSharing(w http.ResponseWriter, r *http.Request, _ adminapi.RecordSenderIdSharingParams) {
 	const op = "recordSenderIdSharing"
 	p, ok := a.begin(w, r, op)
@@ -78,7 +78,7 @@ func (a *adminAPI) RecordSenderIdSharing(w http.ResponseWriter, r *http.Request,
 	a.writeSharingResult(w, r, op, http.StatusCreated, res, err)
 }
 
-// RenewSenderIdSharing implements POST /admin/v1/sender-id-sharing/{authorization_id}/renew.
+// RenewSenderIdSharing implements POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/renew.
 func (a *adminAPI) RenewSenderIdSharing(w http.ResponseWriter, r *http.Request, id adminapi.SharingAuthorizationIdPath,
 	_ adminapi.RenewSenderIdSharingParams) {
 	const op = "renewSenderIdSharing"
@@ -95,7 +95,7 @@ func (a *adminAPI) RenewSenderIdSharing(w http.ResponseWriter, r *http.Request, 
 	a.writeSharingResult(w, r, op, http.StatusOK, res, err)
 }
 
-// EndSenderIdSharing implements POST /admin/v1/sender-id-sharing/{authorization_id}/end.
+// EndSenderIdSharing implements POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/end.
 func (a *adminAPI) EndSenderIdSharing(w http.ResponseWriter, r *http.Request, id adminapi.SharingAuthorizationIdPath,
 	_ adminapi.EndSenderIdSharingParams) {
 	const op = "endSenderIdSharing"
@@ -116,7 +116,7 @@ func (a *adminAPI) EndSenderIdSharing(w http.ResponseWriter, r *http.Request, id
 	a.writeSharingResult(w, r, op, http.StatusOK, res, err)
 }
 
-// AbandonSenderIdSharing implements POST /admin/v1/sender-id-sharing/{authorization_id}/abandon.
+// AbandonSenderIdSharing implements POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/abandon.
 func (a *adminAPI) AbandonSenderIdSharing(w http.ResponseWriter, r *http.Request, id adminapi.SharingAuthorizationIdPath,
 	_ adminapi.AbandonSenderIdSharingParams) {
 	const op = "abandonSenderIdSharing"

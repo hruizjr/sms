@@ -1954,7 +1954,7 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceBusy'
-  /admin/v1/sender-id-sharing:
+  /admin/v1/sender-id-sharing-authorizations:
     get:
       tags: [Sender IDs]
       operationId: listSenderIdSharing
@@ -2031,7 +2031,7 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceBusy'
-  /admin/v1/sender-id-sharing/{authorization_id}/renew:
+  /admin/v1/sender-id-sharing-authorizations/{authorization_id}/renew:
     post:
       tags: [Sender IDs]
       operationId: renewSenderIdSharing
@@ -2077,7 +2077,7 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceBusy'
-  /admin/v1/sender-id-sharing/{authorization_id}/end:
+  /admin/v1/sender-id-sharing-authorizations/{authorization_id}/end:
     post:
       tags: [Sender IDs]
       operationId: endSenderIdSharing
@@ -2122,7 +2122,7 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceBusy'
-  /admin/v1/sender-id-sharing/{authorization_id}/abandon:
+  /admin/v1/sender-id-sharing-authorizations/{authorization_id}/abandon:
     post:
       tags: [Sender IDs]
       operationId: abandonSenderIdSharing

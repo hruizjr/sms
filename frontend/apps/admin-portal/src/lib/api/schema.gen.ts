@@ -756,7 +756,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/sender-id-sharing": {
+    "/admin/v1/sender-id-sharing-authorizations": {
         parameters: {
             query?: never;
             header?: never;
@@ -790,7 +790,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/sender-id-sharing/{authorization_id}/abandon": {
+    "/admin/v1/sender-id-sharing-authorizations/{authorization_id}/abandon": {
         parameters: {
             query?: never;
             header?: never;
@@ -812,7 +812,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/sender-id-sharing/{authorization_id}/end": {
+    "/admin/v1/sender-id-sharing-authorizations/{authorization_id}/end": {
         parameters: {
             query?: never;
             header?: never;
@@ -834,7 +834,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/sender-id-sharing/{authorization_id}/renew": {
+    "/admin/v1/sender-id-sharing-authorizations/{authorization_id}/renew": {
         parameters: {
             query?: never;
             header?: never;

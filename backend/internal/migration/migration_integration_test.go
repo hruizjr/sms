@@ -47,7 +47,8 @@ const (
 	senderIDVersion  = 20261214090000 // migrations/20261214090000_sender_id_lifecycle.sql
 	backfillVersion  = 20261214090100 // migrations/20261214090100_sender_id_backfill.sql
 	indexesVersion   = 20261214090200 // migrations/20261214090200_sender_id_indexes.sql
-	latestVersion    = 20261214090300 // migrations/20261214090300_sender_id_validate.sql
+	validateVersion  = 20261214090300 // migrations/20261214090300_sender_id_validate.sql
+	latestVersion    = 20261215090000 // migrations/20261215090000_sender_id_sharing.sql
 )
 
 func testContext(t *testing.T) context.Context {
@@ -187,7 +188,8 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 		t.Errorf("second Up() = %d results, %v; want 0, nil", len(again), err)
 	}
 
-	// Down rolls back one migration at a time (local development and tests only): first the four sender ID
+	// Down rolls back one migration at a time (local development and tests only): first the sender ID sharing
+	// migration of pull request 8.5b (columns and audit lists only, no table), then the four sender ID
 	// lifecycle migrations of pull request 8.5a (the validation's foreign keys, the indexes, the back-fill's
 	// comparison function, then the expand step's tables, columns, grants and audit lists), then the security events
 	// grant and audit constraints of pull request 8.4 (no table; sms_admin can no longer read security
@@ -197,6 +199,18 @@ func TestIntegrationEmbeddedMigrations(t *testing.T) {
 	// then the API limits and usage tables, then the security audit and sign-in limit tables, then the portal
 	// tables, then the messaging tables, then the tenants table, then the baseline. Rolling back past
 	// zero is reported.
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("Down() error: %v", err)
+	}
+	assertVersion(t, ctx, runner, validateVersion)
+	if got := tablesAndOwners(t, ctx, db); !slices.Equal(got, want) {
+		t.Errorf("tables after rolling back the sender ID sharing migration = %v, want %v", got, want)
+	}
+	var hasShared bool
+	if err := db.Pool().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'sender_ids' AND column_name = 'is_shared')`).Scan(&hasShared); err != nil || hasShared {
+		t.Errorf("sender_ids.is_shared still exists after rolling back the sharing migration (%v)", err)
+	}
 	for _, v := range []int64{indexesVersion, backfillVersion, senderIDVersion} {
 		if _, err := runner.Down(ctx); err != nil {
 			t.Fatalf("Down() error: %v", err)

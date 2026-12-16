@@ -2299,19 +2299,19 @@ type ServerInterface interface {
 	// (GET /admin/v1/sender-id-requests)
 	ListSenderIdQueue(w http.ResponseWriter, r *http.Request, params ListSenderIdQueueParams)
 	// ListSenderIdSharing List sender ID sharing authorizations
-	// (GET /admin/v1/sender-id-sharing)
+	// (GET /admin/v1/sender-id-sharing-authorizations)
 	ListSenderIdSharing(w http.ResponseWriter, r *http.Request, params ListSenderIdSharingParams)
 	// RecordSenderIdSharing Record a sender ID sharing authorization
-	// (POST /admin/v1/sender-id-sharing)
+	// (POST /admin/v1/sender-id-sharing-authorizations)
 	RecordSenderIdSharing(w http.ResponseWriter, r *http.Request, params RecordSenderIdSharingParams)
 	// AbandonSenderIdSharing Abandon a sharing operation
-	// (POST /admin/v1/sender-id-sharing/{authorization_id}/abandon)
+	// (POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/abandon)
 	AbandonSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params AbandonSenderIdSharingParams)
 	// EndSenderIdSharing End a sharing authorization
-	// (POST /admin/v1/sender-id-sharing/{authorization_id}/end)
+	// (POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/end)
 	EndSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params EndSenderIdSharingParams)
 	// RenewSenderIdSharing Renew the terms of a sharing authorization
-	// (POST /admin/v1/sender-id-sharing/{authorization_id}/renew)
+	// (POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/renew)
 	RenewSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params RenewSenderIdSharingParams)
 	// SignOut Sign out
 	// (DELETE /admin/v1/session)
@@ -2575,31 +2575,31 @@ func (_ Unimplemented) ListSenderIdQueue(w http.ResponseWriter, r *http.Request,
 }
 
 // ListSenderIdSharing List sender ID sharing authorizations
-// (GET /admin/v1/sender-id-sharing)
+// (GET /admin/v1/sender-id-sharing-authorizations)
 func (_ Unimplemented) ListSenderIdSharing(w http.ResponseWriter, r *http.Request, params ListSenderIdSharingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // RecordSenderIdSharing Record a sender ID sharing authorization
-// (POST /admin/v1/sender-id-sharing)
+// (POST /admin/v1/sender-id-sharing-authorizations)
 func (_ Unimplemented) RecordSenderIdSharing(w http.ResponseWriter, r *http.Request, params RecordSenderIdSharingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // AbandonSenderIdSharing Abandon a sharing operation
-// (POST /admin/v1/sender-id-sharing/{authorization_id}/abandon)
+// (POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/abandon)
 func (_ Unimplemented) AbandonSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params AbandonSenderIdSharingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // EndSenderIdSharing End a sharing authorization
-// (POST /admin/v1/sender-id-sharing/{authorization_id}/end)
+// (POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/end)
 func (_ Unimplemented) EndSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params EndSenderIdSharingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // RenewSenderIdSharing Renew the terms of a sharing authorization
-// (POST /admin/v1/sender-id-sharing/{authorization_id}/renew)
+// (POST /admin/v1/sender-id-sharing-authorizations/{authorization_id}/renew)
 func (_ Unimplemented) RenewSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params RenewSenderIdSharingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
@@ -6497,19 +6497,19 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/sender-ids/revoke", wrapper.RevokeSenderId)
 	})
 	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/admin/v1/sender-id-sharing", wrapper.ListSenderIdSharing)
+		r.Get(options.BaseURL+"/admin/v1/sender-id-sharing-authorizations", wrapper.ListSenderIdSharing)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing", wrapper.RecordSenderIdSharing)
+		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing-authorizations", wrapper.RecordSenderIdSharing)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing/{authorization_id}/renew", wrapper.RenewSenderIdSharing)
+		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing-authorizations/{authorization_id}/renew", wrapper.RenewSenderIdSharing)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing/{authorization_id}/end", wrapper.EndSenderIdSharing)
+		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing-authorizations/{authorization_id}/end", wrapper.EndSenderIdSharing)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing/{authorization_id}/abandon", wrapper.AbandonSenderIdSharing)
+		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing-authorizations/{authorization_id}/abandon", wrapper.AbandonSenderIdSharing)
 	})
 
 	return r

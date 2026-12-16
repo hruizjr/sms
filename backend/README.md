@@ -810,7 +810,7 @@ migration `20261215090000_sender_id_sharing.sql`.
 - **Operations.** Recording, renewing and ending run as a durable **registry operation** of ordered steps, each in one
   organization's transaction, so every commit keeps one exclusive holder or every holder under the same active
   authorization. The request runs the steps as far as it can; `cmd/admin` resumes the rest every 30 seconds.
-  - **Record** (`POST /admin/v1/sender-id-sharing`): the current holder is linked to the authorization, then each
+  - **Record** (`POST /admin/v1/sender-id-sharing-authorizations`): the current holder is linked to the authorization, then each
     other member's pending request of the sender ID is approved under it. A member without a pending request can be
     approved later from the review queue.
   - **Renew** (`…/{id}/renew`): new terms that never end earlier, with every current holder among the members; holders

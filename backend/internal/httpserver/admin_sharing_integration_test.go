@@ -72,48 +72,48 @@ func TestIntegrationAdminSenderIDSharingHTTP(t *testing.T) {
 		Terms: terms, ProvisioningReference: "PROV-SHARE", Reason: reason}
 
 	// Operations cannot record a sharing authorization (Super Admin only, G8-69, TD-3), but can read the list.
-	if code, body := ops.do(http.MethodPost, "/admin/v1/sender-id-sharing", share); code != http.StatusForbidden {
+	if code, body := ops.do(http.MethodPost, "/admin/v1/sender-id-sharing-authorizations", share); code != http.StatusForbidden {
 		t.Fatalf("record(operations) = %d %s", code, body)
 	}
-	ops.mustDo(http.StatusOK, http.MethodGet, "/admin/v1/sender-id-sharing", nil)
+	ops.mustDo(http.StatusOK, http.MethodGet, "/admin/v1/sender-id-sharing-authorizations", nil)
 
 	// Validation: one member, an empty note, a past expiry.
 	bad := share
 	bad.OrganizationIds = adminapi.SharingOrganizationIds{a.Id}
-	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing", bad); code != http.StatusBadRequest {
+	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing-authorizations", bad); code != http.StatusBadRequest {
 		t.Fatalf("record(one member) = %d %s", code, body)
 	}
 	bad = share
 	bad.Terms.CustomerNote = "short"
-	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing", bad); code != http.StatusBadRequest {
+	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing-authorizations", bad); code != http.StatusBadRequest {
 		t.Fatalf("record(short note) = %d %s", code, body)
 	}
 	// A member that does not hold it is fine; a holder that is not a member is refused.
 	bad = share
 	bad.OrganizationIds = adminapi.SharingOrganizationIds{b.Id, c.Id}
-	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing", bad); code != http.StatusConflict || problemType(t, body) != "sharing-conflict" {
+	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing-authorizations", bad); code != http.StatusConflict || problemType(t, body) != "sharing-conflict" {
 		t.Fatalf("record(holder not a member) = %d %s", code, body)
 	}
 
 	// Fresh MFA once the window has passed, then the share runs within the request.
 	f.clock.Advance(6 * time.Minute)
-	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing", share); code != http.StatusForbidden || problemType(t, body) != "step-up-required" {
+	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing-authorizations", share); code != http.StatusForbidden || problemType(t, body) != "step-up-required" {
 		t.Fatalf("record(stale MFA) = %d %s", code, body)
 	}
 	sa.mustDo(http.StatusOK, http.MethodPost, "/admin/v1/session/step-up", adminapi.TotpCodeRequest{TotpCode: sa.code()})
 	var result adminapi.SenderIdSharingOperationResult
-	if err := json.Unmarshal(sa.mustDo(http.StatusCreated, http.MethodPost, "/admin/v1/sender-id-sharing", share), &result); err != nil {
+	if err := json.Unmarshal(sa.mustDo(http.StatusCreated, http.MethodPost, "/admin/v1/sender-id-sharing-authorizations", share), &result); err != nil {
 		t.Fatal(err)
 	}
 	if !result.Completed || result.Steps != 2 || result.StepsCompleted != 2 || result.OperationId == nil {
 		t.Fatalf("record = %+v", result)
 	}
-	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing", share); code != http.StatusConflict || problemType(t, body) != "sharing-conflict" {
+	if code, body := sa.do(http.MethodPost, "/admin/v1/sender-id-sharing-authorizations", share); code != http.StatusConflict || problemType(t, body) != "sharing-conflict" {
 		t.Fatalf("record(again) = %d %s", code, body)
 	}
 
 	var list adminapi.SenderIdSharingList
-	if err := json.Unmarshal(ops.mustDo(http.StatusOK, http.MethodGet, "/admin/v1/sender-id-sharing", nil), &list); err != nil {
+	if err := json.Unmarshal(ops.mustDo(http.StatusOK, http.MethodGet, "/admin/v1/sender-id-sharing-authorizations", nil), &list); err != nil {
 		t.Fatal(err)
 	}
 	if len(list.Data) != 1 || list.Data[0].State != adminapi.SenderIdSharingAuthorizationStateActive || len(list.Data[0].Members) != 2 ||
@@ -126,7 +126,7 @@ func TestIntegrationAdminSenderIDSharingHTTP(t *testing.T) {
 			t.Fatalf("holder = %+v", h)
 		}
 	}
-	authPath := "/admin/v1/sender-id-sharing/" + list.Data[0].Id.String()
+	authPath := "/admin/v1/sender-id-sharing-authorizations/" + list.Data[0].Id.String()
 
 	// Both organizations see it shared, without the other's name; the admin organization view shows it too.
 	for _, org := range []adminapi.Organization{a, b} {
@@ -192,7 +192,7 @@ func TestIntegrationAdminSenderIDSharingHTTP(t *testing.T) {
 		t.Fatalf("after end: alpha %+v, beta %+v", idsA, idsB)
 	}
 	list = adminapi.SenderIdSharingList{}
-	if err := json.Unmarshal(sa.mustDo(http.StatusOK, http.MethodGet, "/admin/v1/sender-id-sharing", nil), &list); err != nil {
+	if err := json.Unmarshal(sa.mustDo(http.StatusOK, http.MethodGet, "/admin/v1/sender-id-sharing-authorizations", nil), &list); err != nil {
 		t.Fatal(err)
 	}
 	if list.Data[0].State != adminapi.SenderIdSharingAuthorizationStateEnded || len(list.Data[0].Holders) != 0 || len(list.Data[0].Operations) != 3 {

@@ -16,7 +16,7 @@ import { termsValid, validateMembers, validateTerms, EMPTY_TERMS } from './shari
 
 // Synthetic organizations, sender IDs and references only (AGENTS.md rule 20).
 
-const LIST = '/admin/v1/sender-id-sharing';
+const LIST = '/admin/v1/sender-id-sharing-authorizations';
 const AUTH_ID = '01930000-0000-7000-8000-0000000000s1';
 const OTHER_ORG = '01930000-0000-7000-8000-0000000000b2';
 const REASON = 'Ticket OPS-120: partner approval on file';
