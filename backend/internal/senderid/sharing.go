@@ -113,8 +113,21 @@ type Terms struct {
 	ExpiresAt *time.Time
 }
 
+// SharingFieldError is an invalid field of a sharing authorization; it matches ErrInvalidSharing.
+type SharingFieldError struct {
+	Field string // the request field, in snake_case
+	Why   string
+}
+
+func (e *SharingFieldError) Error() string {
+	return ErrInvalidSharing.Error() + ": " + e.Field + " " + e.Why
+}
+
+// Is makes errors.Is(err, ErrInvalidSharing) true.
+func (e *SharingFieldError) Is(target error) bool { return target == ErrInvalidSharing }
+
 func invalidSharing(field, why string) error {
-	return fmt.Errorf("%w: %s %s", ErrInvalidSharing, field, why)
+	return &SharingFieldError{Field: field, Why: why}
 }
 
 // Validate checks the terms' fields; now is the current time (an expiry must be later).
@@ -1031,4 +1044,13 @@ func isUniqueViolation(err error, constraint string) bool {
 func isForeignKeyViolation(err error) bool {
 	e := pgError(err)
 	return e != nil && e.Code == "23503"
+}
+
+// finiteTime returns a finite timestamp in UTC, or nil for infinity or NULL.
+func finiteTime(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid || t.InfinityModifier != pgtype.Finite {
+		return nil
+	}
+	u := t.Time.UTC()
+	return &u
 }

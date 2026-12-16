@@ -1576,6 +1576,9 @@ type SenderIdRequestList struct {
 
 // SenderIdStatus defines model for SenderIdStatus.
 type SenderIdStatus struct {
+	// AuthorizedUntil When a shared sender ID's authorization ends, if it has an end. New messages are refused after it.
+	AuthorizedUntil *time.Time `json:"authorized_until,omitempty"`
+
 	// CustomerReason The platform operator's reason for the latest status change, when one was given. Render as text.
 	CustomerReason *string `json:"customer_reason,omitempty"`
 
@@ -1584,6 +1587,10 @@ type SenderIdStatus struct {
 
 	// SenderId The sender ID exactly as approved (sender IDs approved before the 11-character rule may be longer).
 	SenderId string `json:"sender_id"`
+
+	// Shared Shared under a sharing authorization (TD-17): another organization may also use this sender ID under a
+	// documented authorization. The other organizations are never named.
+	Shared bool `json:"shared"`
 
 	// Status `approved`: new messages can use it while it is within its authorization. `suspended`: messages already
 	// accepted wait until it is reinstated (or expire); new messages are refused. `revoked`: final; messages not

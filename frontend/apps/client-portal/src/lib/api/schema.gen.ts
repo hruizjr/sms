@@ -1255,12 +1255,22 @@ export interface components {
             next_cursor?: string;
         };
         SenderIdStatus: {
+            /**
+             * Format: date-time
+             * @description When a shared sender ID's authorization ends, if it has an end. New messages are refused after it.
+             */
+            authorized_until?: string;
             /** @description The platform operator's reason for the latest status change, when one was given. Render as text. */
             customer_reason?: string;
             /** @description Whether new messages can use it now. */
             dispatchable: boolean;
             /** @description The sender ID exactly as approved (sender IDs approved before the 11-character rule may be longer). */
             sender_id: string;
+            /**
+             * @description Shared under a sharing authorization (TD-17): another organization may also use this sender ID under a
+             *     documented authorization. The other organizations are never named.
+             */
+            shared: boolean;
             status: components["schemas"]["SenderIdStatusValue"];
             /** Format: date-time */
             status_changed_at: string;

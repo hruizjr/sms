@@ -91,7 +91,7 @@ tags:
     description: |
       The sender ID review queue and decisions (G8-25, G8-62 to G8-71): approve or reject customers' requests,
       suspend, reinstate or revoke sender IDs, each with fresh MFA, an internal reason and, where required, a
-      reason for the customer.
+      reason for the customer; record, renew and end sharing authorizations (Super Admin, G8-69, TD-3).
   - name: Security events
     description: |
       Platform security events (G8-9, G8-57): events that identify no authenticated identity. Source addresses
@@ -1954,6 +1954,219 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/sender-id-sharing:
+    get:
+      tags: [Sender IDs]
+      operationId: listSenderIdSharing
+      summary: List sender ID sharing authorizations
+      description: |
+        The 200 latest sharing authorizations, newest first (G8-69, G8-79, TD-3), each with its latest terms, its
+        member organizations, the sender ID's current holders (while the authorization is preparing or active)
+        and its registry operations with their progress. These are platform registry records, not tenant data.
+      x-required-permission: sender_ids:read
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: The authorizations.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdSharingList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Sender IDs]
+      operationId: recordSenderIdSharing
+      summary: Record a sender ID sharing authorization
+      description: |
+        Records a documented sharing authorization of a sender ID held exclusively by one organization (G8-69, TD-3;
+        Super Admin only, fresh MFA and a reason). The organizations named must include the current holder and have 2 to
+        50 members. The document reference and the carrier or partner approval reference are both required; no file is
+        uploaded. The authorization starts `preparing`; the `share` operation then runs one organization per step: the
+        holder is linked to the authorization (which becomes `active`), then each other member's pending request for the
+        sender ID is approved with the provisioning reference. A member without a pending request is skipped; it can be
+        approved later while the authorization is active. The steps the request does not finish are run in the
+        background by `cmd/admin`. `409 sharing-conflict` when the sender ID is not held exclusively, has an operation in
+        progress or the holder is not a member.
+      x-required-permission: sender_ids:authorize_sharing
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdSharingRecordRequest'
+      responses:
+        '201':
+          description: The recorded change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdSharingOperationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/sender-id-sharing/{authorization_id}/renew:
+    post:
+      tags: [Sender IDs]
+      operationId: renewSenderIdSharing
+      summary: Renew the terms of a sharing authorization
+      description: |
+        Records new terms of an active authorization: never ending earlier than its current terms, with every current
+        holder among the members. The `renew_terms` operation re-links each holder to the new terms, reinstates the
+        holders the expiry sweep suspended and approves new members' pending requests (the provisioning reference is
+        then required).
+      x-required-permission: sender_ids:authorize_sharing
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/SharingAuthorizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdSharingRenewRequest'
+      responses:
+        '200':
+          description: The recorded change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdSharingOperationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/sender-id-sharing/{authorization_id}/end:
+    post:
+      tags: [Sender IDs]
+      operationId: endSenderIdSharing
+      summary: End a sharing authorization
+      description: |
+        Ends an active authorization. Every holder except the organization kept (optional) has its sender ID revoked, one
+        organization per step, with the reason for the customer (required when a holder is revoked); the kept holder then
+        becomes the exclusive holder and the authorization ends. With no holder left, the authorization ends at once.
+      x-required-permission: sender_ids:authorize_sharing
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/SharingAuthorizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SenderIdSharingEndRequest'
+      responses:
+        '200':
+          description: The recorded change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdSharingOperationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
+  /admin/v1/sender-id-sharing/{authorization_id}/abandon:
+    post:
+      tags: [Sender IDs]
+      operationId: abandonSenderIdSharing
+      summary: Abandon a sharing operation
+      description: |
+        Abandons the operation in progress of the authorization. Before the authorization is activated it is abandoned
+        too; after that nothing is undone, and recovery is a new operation (renew or end). `409 sharing-conflict` when no
+        operation is in progress.
+      x-required-permission: sender_ids:authorize_sharing
+      x-step-up-required: true
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/SharingAuthorizationIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: The recorded change.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SenderIdSharingAbandonResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceBusy'
 components:
   securitySchemes:
     admin_session:
@@ -1965,6 +2178,12 @@ components:
         only the hash of its secret is stored. State-changing requests also need `X-CSRF-Token` and the admin
         `Origin`.
   parameters:
+    SharingAuthorizationIdPath:
+      name: authorization_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
     RequestId:
       name: X-Request-ID
       in: header
@@ -2094,7 +2313,10 @@ components:
       description: |
         Not allowed in the current state: `email-in-use`, `own-account`, `last-super-admin`, `invalid-state`
         (an administrator's, an organization's, a sender ID's or a request's status does not allow the action)
-        or `sender-id-conflict` (another organization holds the sender ID).
+        or `sender-id-conflict` (another organization holds the sender ID), or `sharing-conflict` (the sender ID's
+        sharing does not allow the change now: it is not held exclusively, already has an open authorization, has
+        an operation in progress, a holder is not a member, the terms would end earlier, or the organization kept
+        does not hold it).
       content:
         application/problem+json:
           schema:
@@ -2770,7 +2992,7 @@ components:
           description: Pass as `cursor` for the next page; absent on the last page.
     OrganizationSenderId:
       type: object
-      required: [sender_id, status, approval_generation, status_changed_at, dispatchable]
+      required: [sender_id, status, approval_generation, status_changed_at, dispatchable, shared]
       properties:
         sender_id:
           $ref: '#/components/schemas/SenderIdValue'
@@ -2785,6 +3007,13 @@ components:
         dispatchable:
           type: boolean
           description: Approved and within its authorization; new messages can use it now.
+        shared:
+          type: boolean
+          description: Held under a sharing authorization (TD-17).
+        authorized_until:
+          type: string
+          format: date-time
+          description: The end of the sharing authorization; absent when the holding has no expiry.
     OrganizationSenderIdRequest:
       type: object
       required: [id, sender_id, purpose, status, source, created_at]
@@ -2824,8 +3053,8 @@ components:
         event:
           type: string
           description: |
-            `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated` or `revoked`;
-            later pull requests add values, so clients must accept unknown ones.
+            `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated`, `revoked`,
+            `shared` or `unshared`; later pull requests add values, so clients must accept unknown ones.
         status_before:
           $ref: '#/components/schemas/SenderIdStatus'
         status_after:
@@ -2916,6 +3145,244 @@ components:
         approval_generation:
           type: integer
           minimum: 1
+    SenderIdSharingTerms:
+      type: object
+      additionalProperties: false
+      required: [document_reference, document_description, document_date, approval_party, approval_reference,
+        approval_date, customer_note]
+      description: |
+        The documented terms of an authorization (TD-3). Text fields have no control characters. No file is
+        uploaded; the document is identified by its reference and description.
+      properties:
+        document_reference:
+          type: string
+          minLength: 1
+          maxLength: 128
+        document_description:
+          type: string
+          minLength: 1
+          maxLength: 500
+        document_date:
+          type: string
+          format: date
+        approval_party:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The carrier or partner that approved the sharing.
+        approval_reference:
+          type: string
+          minLength: 1
+          maxLength: 128
+        approval_date:
+          type: string
+          format: date
+        customer_note:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Shown to the member organizations; never names the other organizations (TD-17).
+        expires_at:
+          type: string
+          format: date-time
+          description: The authorization's expiry; absent when it has none. Must be in the future.
+    SharingOrganizationIds:
+      type: array
+      minItems: 2
+      maxItems: 50
+      uniqueItems: true
+      items:
+        $ref: '#/components/schemas/Id'
+    SenderIdSharingRecordRequest:
+      type: object
+      additionalProperties: false
+      required: [sender_id, organization_ids, terms, provisioning_reference, reason]
+      properties:
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        organization_ids:
+          $ref: '#/components/schemas/SharingOrganizationIds'
+        terms:
+          $ref: '#/components/schemas/SenderIdSharingTerms'
+        provisioning_reference:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: M360's provisioning reference, recorded with each member's approval (R7).
+        reason:
+          $ref: '#/components/schemas/Reason'
+    SenderIdSharingRenewRequest:
+      type: object
+      additionalProperties: false
+      required: [organization_ids, terms, reason]
+      properties:
+        organization_ids:
+          $ref: '#/components/schemas/SharingOrganizationIds'
+        terms:
+          $ref: '#/components/schemas/SenderIdSharingTerms'
+        provisioning_reference:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Required when a new member is added.
+        reason:
+          $ref: '#/components/schemas/Reason'
+    SenderIdSharingEndRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        keep_organization_id:
+          allOf:
+            - $ref: '#/components/schemas/Id'
+          description: The holder that keeps the sender ID exclusively; absent to revoke every holder.
+        customer_reason:
+          allOf:
+            - $ref: '#/components/schemas/CustomerReason'
+          description: Required when a holder's sender ID is revoked.
+        reason:
+          $ref: '#/components/schemas/Reason'
+    SenderIdSharingOperationResult:
+      type: object
+      required: [authorization_id, steps, steps_completed, completed]
+      properties:
+        authorization_id:
+          $ref: '#/components/schemas/Id'
+        operation_id:
+          allOf:
+            - $ref: '#/components/schemas/Id'
+          description: Absent when no step was needed.
+        steps:
+          type: integer
+          minimum: 0
+        steps_completed:
+          type: integer
+          minimum: 0
+        completed:
+          type: boolean
+          description: Every step ran within the request; otherwise `cmd/admin` continues in the background.
+    SenderIdSharingAbandonResult:
+      type: object
+      required: [operation_id, kind, authorization_abandoned]
+      properties:
+        operation_id:
+          $ref: '#/components/schemas/Id'
+        kind:
+          $ref: '#/components/schemas/SenderIdSharingOperationKind'
+        authorization_abandoned:
+          type: boolean
+    SenderIdSharingOperationKind:
+      type: string
+      enum: [share, renew_terms, end_authorization, expire]
+    SenderIdSharingTermsRecord:
+      allOf:
+        - $ref: '#/components/schemas/SenderIdSharingTerms'
+        - type: object
+          required: [recorded_at]
+          properties:
+            recorded_at:
+              type: string
+              format: date-time
+    SenderIdSharingMember:
+      type: object
+      required: [organization_id, organization_name]
+      properties:
+        organization_id:
+          $ref: '#/components/schemas/Id'
+        organization_name:
+          type: string
+    SenderIdSharingHolder:
+      type: object
+      required: [organization_id, organization_name, sender_id, status, shared]
+      properties:
+        organization_id:
+          $ref: '#/components/schemas/Id'
+        organization_name:
+          type: string
+        sender_id:
+          $ref: '#/components/schemas/SenderIdValue'
+        status:
+          type: string
+          enum: [approved, suspended]
+        shared:
+          type: boolean
+          description: Held under this authorization (otherwise the exclusive holder).
+        authorized_until:
+          type: string
+          format: date-time
+          description: Absent when the holding has no expiry.
+    SenderIdSharingOperation:
+      type: object
+      required: [id, kind, state, actor_type, created_at, steps, steps_completed]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        kind:
+          $ref: '#/components/schemas/SenderIdSharingOperationKind'
+        state:
+          type: string
+          enum: [in_progress, completed, abandoned]
+        actor_type:
+          type: string
+          enum: [admin, system]
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        steps:
+          type: integer
+          minimum: 0
+        steps_completed:
+          type: integer
+          minimum: 0
+    SenderIdSharingAuthorization:
+      type: object
+      required: [id, comparison_key, state, created_at, terms, members, holders, operations]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        comparison_key:
+          type: string
+          description: The sender ID under the comparison rule (rule version 1).
+        state:
+          type: string
+          enum: [preparing, active, ended, abandoned]
+        created_at:
+          type: string
+          format: date-time
+        activated_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        abandoned_at:
+          type: string
+          format: date-time
+        terms:
+          $ref: '#/components/schemas/SenderIdSharingTermsRecord'
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/SenderIdSharingMember'
+        holders:
+          type: array
+          items:
+            $ref: '#/components/schemas/SenderIdSharingHolder'
+        operations:
+          type: array
+          items:
+            $ref: '#/components/schemas/SenderIdSharingOperation'
+    SenderIdSharingList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SenderIdSharingAuthorization'
     AuditAction:
       type: string
       enum:
@@ -2956,6 +3423,11 @@ components:
         - sender_id.suspend
         - sender_id.reinstate
         - sender_id.revoke
+        - sender_id_sharing.record
+        - sender_id_sharing.renew
+        - sender_id_sharing.end
+        - sender_id_sharing.abandon
+        - sender_id_sharing.expire
         - admin.production_enabled
     AuditOutcome:
       type: string

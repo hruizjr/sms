@@ -59,6 +59,31 @@ export type OrganizationSenderId = Schemas['OrganizationSenderId'];
 export type OrganizationSenderIdRequest = Schemas['OrganizationSenderIdRequest'];
 export type SenderIdLifecycleEvent = Schemas['SenderIdLifecycleEvent'];
 export type SenderIdChange = Schemas['SenderIdChange'];
+export type SenderIdSharingAuthorization = Schemas['SenderIdSharingAuthorization'];
+export type SenderIdSharingTerms = Schemas['SenderIdSharingTerms'];
+export type SenderIdSharingOperationResult = Schemas['SenderIdSharingOperationResult'];
+export type SenderIdSharingAbandonResult = Schemas['SenderIdSharingAbandonResult'];
+
+/** A new sharing authorization of a held sender ID (Super Admin; G8-69, TD-3). */
+export type SharingRecordInput = {
+  senderId: string;
+  organizationIds: string[];
+  terms: SenderIdSharingTerms;
+  provisioningReference: string;
+};
+
+/** New terms of an active authorization; the provisioning reference is needed for new members. */
+export type SharingRenewInput = {
+  organizationIds: string[];
+  terms: SenderIdSharingTerms;
+  provisioningReference: string | undefined;
+};
+
+/** Ends an authorization; keepOrganizationId keeps that holder exclusively. */
+export type SharingEndInput = {
+  keepOrganizationId: string | undefined;
+  customerReason: string | undefined;
+};
 
 /** A decision on a pending request (sender_ids:approve; fresh MFA and a reason). */
 export type SenderIdRequestDecision =
@@ -191,6 +216,26 @@ export type AdminApiClient = {
     reason: string,
     customerReason: string | undefined,
   ): Promise<SenderIdChange>;
+  /** The sharing authorizations, newest first, with their terms, members, holders and operations. */
+  listSenderIdSharing(): Promise<SenderIdSharingAuthorization[]>;
+  recordSenderIdSharing(
+    input: SharingRecordInput,
+    reason: string,
+  ): Promise<SenderIdSharingOperationResult>;
+  renewSenderIdSharing(
+    authorizationId: string,
+    input: SharingRenewInput,
+    reason: string,
+  ): Promise<SenderIdSharingOperationResult>;
+  endSenderIdSharing(
+    authorizationId: string,
+    input: SharingEndInput,
+    reason: string,
+  ): Promise<SenderIdSharingOperationResult>;
+  abandonSenderIdSharing(
+    authorizationId: string,
+    reason: string,
+  ): Promise<SenderIdSharingAbandonResult>;
 };
 
 export type AdminApiClientOptions = {
@@ -427,7 +472,61 @@ export function createAdminApiClient({
       );
       return data as SenderIdChange;
     },
+    async listSenderIdSharing() {
+      return (
+        (await request('GET', '/sender-id-sharing')).data as {
+          data: SenderIdSharingAuthorization[];
+        }
+      ).data;
+    },
+    async recordSenderIdSharing(input, reason) {
+      const { data } = await request('POST', '/sender-id-sharing', {
+        body: {
+          sender_id: input.senderId,
+          organization_ids: input.organizationIds,
+          terms: input.terms,
+          provisioning_reference: input.provisioningReference,
+          reason,
+        },
+      });
+      return data as SenderIdSharingOperationResult;
+    },
+    async renewSenderIdSharing(authorizationId, input, reason) {
+      const { data } = await request('POST', `${sharing(authorizationId)}/renew`, {
+        body: {
+          organization_ids: input.organizationIds,
+          terms: input.terms,
+          ...(input.provisioningReference === undefined
+            ? {}
+            : { provisioning_reference: input.provisioningReference }),
+          reason,
+        },
+      });
+      return data as SenderIdSharingOperationResult;
+    },
+    async endSenderIdSharing(authorizationId, input, reason) {
+      const { data } = await request('POST', `${sharing(authorizationId)}/end`, {
+        body: {
+          ...(input.keepOrganizationId === undefined
+            ? {}
+            : { keep_organization_id: input.keepOrganizationId }),
+          ...(input.customerReason === undefined ? {} : { customer_reason: input.customerReason }),
+          reason,
+        },
+      });
+      return data as SenderIdSharingOperationResult;
+    },
+    async abandonSenderIdSharing(authorizationId, reason) {
+      const { data } = await request('POST', `${sharing(authorizationId)}/abandon`, {
+        body: { reason },
+      });
+      return data as SenderIdSharingAbandonResult;
+    },
   };
+}
+
+function sharing(authorizationId: string): string {
+  return `/sender-id-sharing/${encodeURIComponent(authorizationId)}`;
 }
 
 /** The address an administrator opens to accept a setup link; the token stays in the fragment. */

@@ -74,7 +74,8 @@ func (a *adminAPI) GetOrganizationSenderIds(w http.ResponseWriter, r *http.Reque
 		Requests: make([]adminapi.OrganizationSenderIdRequest, 0, len(v.Requests)), History: make([]adminapi.SenderIdLifecycleEvent, 0, len(v.History))}
 	for _, s := range v.SenderIDs {
 		out.SenderIds = append(out.SenderIds, adminapi.OrganizationSenderId{SenderId: s.SenderID, Status: adminapi.SenderIdStatus(s.Status),
-			ApprovalGeneration: s.ApprovalGeneration, StatusChangedAt: s.StatusChangedAt, Dispatchable: s.Dispatchable})
+			ApprovalGeneration: s.ApprovalGeneration, StatusChangedAt: s.StatusChangedAt, Dispatchable: s.Dispatchable,
+			Shared: s.Shared, AuthorizedUntil: s.AuthorizedUntil})
 	}
 	for _, q := range v.Requests {
 		out.Requests = append(out.Requests, adminapi.OrganizationSenderIdRequest{Id: openapi_types.UUID(q.ID), SenderId: q.SenderID,

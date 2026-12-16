@@ -13,6 +13,7 @@ import { SessionProvider, useSession } from '../features/auth/session';
 import { OrganizationPage } from '../features/organizations/OrganizationPage';
 import { OrganizationsPage } from '../features/organizations/OrganizationsPage';
 import { SenderIdQueuePage } from '../features/sender-ids/SenderIdQueuePage';
+import { SenderIdSharingPage } from '../features/sender-ids/SenderIdSharingPage';
 import { SetupPage } from '../features/setup/SetupPage';
 import { FreshMfaProvider } from '../features/step-up/FreshMfa';
 import { browserTransport, type Session, type Transport } from '../lib/api/client';
@@ -25,13 +26,14 @@ export type AppProps = {
 };
 
 /**
- * The admin portal (Phase 4 Group 8, pull requests 8.2 to 8.5a; DG-9): internal administrators sign in
+ * The admin portal (Phase 4 Group 8, pull requests 8.2 to 8.5b; DG-9): internal administrators sign in
  * with a password and an authenticator against cmd/admin's /admin/v1. Routes:
  *
  *   /setup            account setup through a setup link (no session; the token is in the fragment)
  *   /organizations    the organization registry (tenants:read; created with tenants:create)
  *   /organizations/ID one organization: status changes, rate limits, quotas and sender IDs
  *   /sender-id-requests the sender ID review queue (sender_ids:read; decided with sender_ids:approve)
+ *   /sender-id-sharing  sharing authorizations (sender_ids:read; changed with sender_ids:authorize_sharing)
  *   /security-events  platform security events (security_events:read), masked addresses and reveals
  *   /platform-audit   the platform administration audit (platform_audit:read), masked addresses and reveals
  *   /administrators   internal administrators (admin_users:read; managed with admin_users:manage)
@@ -134,6 +136,9 @@ function AdminPortal() {
   } else if (path === '/sender-id-requests') {
     page = <SenderIdQueuePage />;
     routeKey = 'sender-id-requests';
+  } else if (path === '/sender-id-sharing') {
+    page = <SenderIdSharingPage />;
+    routeKey = 'sender-id-sharing';
   } else if (path === '/security-events') {
     page = <SecurityEventsPage />;
     routeKey = 'security-events';

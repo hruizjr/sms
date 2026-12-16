@@ -2062,7 +2062,7 @@ components:
       enum: [approved, suspended, revoked]
     SenderIdStatus:
       type: object
-      required: [sender_id, status, dispatchable, status_changed_at]
+      required: [sender_id, status, dispatchable, status_changed_at, shared]
       properties:
         sender_id:
           type: string
@@ -2081,6 +2081,15 @@ components:
           type: string
           maxLength: 500
           description: The platform operator's reason for the latest status change, when one was given. Render as text.
+        shared:
+          type: boolean
+          description: |
+            Shared under a sharing authorization (TD-17): another organization may also use this sender ID under a
+            documented authorization. The other organizations are never named.
+        authorized_until:
+          type: string
+          format: date-time
+          description: When a shared sender ID's authorization ends, if it has an end. New messages are refused after it.
     SenderIdStatusList:
       type: object
       required: [data]

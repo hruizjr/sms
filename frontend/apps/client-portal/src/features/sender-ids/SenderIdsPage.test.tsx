@@ -17,6 +17,7 @@ function senderId(overrides: Partial<SenderIdStatus> = {}): SenderIdStatus {
     status: 'approved',
     dispatchable: true,
     status_changed_at: '2026-12-10T02:00:00Z',
+    shared: false,
     ...overrides,
   };
 }
@@ -84,6 +85,30 @@ describe('sender IDs', () => {
     expect(
       screen.getByText('Only owners of your organization can request sender IDs.'),
     ).toBeInTheDocument();
+  });
+
+  it('marks a sender ID shared under an authorization without naming anyone else', async () => {
+    renderApp(
+      '/sender-ids',
+      signedIn(
+        'viewer',
+        routes(
+          [
+            senderId({
+              sender_id: 'SHAREDCO',
+              shared: true,
+              authorized_until: '2027-06-30T16:00:00Z',
+            }),
+            senderId({ sender_id: 'OPENENDED', shared: true }),
+          ],
+          [],
+        ),
+      ),
+    );
+    const ids = await screen.findByRole('table', { name: 'Your organization’s sender IDs' });
+    expect(within(ids).getAllByText('Shared (authorized)')).toHaveLength(2);
+    expect(within(ids).getByText(/Used under a sharing authorization until/)).toBeInTheDocument();
+    expect(within(ids).getByText('Used under a sharing authorization.')).toBeInTheDocument();
   });
 
   it('shows empty states', async () => {

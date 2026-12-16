@@ -150,6 +150,11 @@ const (
 	AuditActionSenderIdReject               AuditAction = "sender_id.reject"
 	AuditActionSenderIdRequestsList         AuditAction = "sender_id_requests.list"
 	AuditActionSenderIdRevoke               AuditAction = "sender_id.revoke"
+	AuditActionSenderIdSharingAbandon       AuditAction = "sender_id_sharing.abandon"
+	AuditActionSenderIdSharingEnd           AuditAction = "sender_id_sharing.end"
+	AuditActionSenderIdSharingExpire        AuditAction = "sender_id_sharing.expire"
+	AuditActionSenderIdSharingRecord        AuditAction = "sender_id_sharing.record"
+	AuditActionSenderIdSharingRenew         AuditAction = "sender_id_sharing.renew"
 	AuditActionSenderIdSuspend              AuditAction = "sender_id.suspend"
 	AuditActionTenantActivate               AuditAction = "tenant.activate"
 	AuditActionTenantCreate                 AuditAction = "tenant.create"
@@ -224,6 +229,16 @@ func (e AuditAction) Valid() bool {
 	case AuditActionSenderIdRequestsList:
 		return true
 	case AuditActionSenderIdRevoke:
+		return true
+	case AuditActionSenderIdSharingAbandon:
+		return true
+	case AuditActionSenderIdSharingEnd:
+		return true
+	case AuditActionSenderIdSharingExpire:
+		return true
+	case AuditActionSenderIdSharingRecord:
+		return true
+	case AuditActionSenderIdSharingRenew:
 		return true
 	case AuditActionSenderIdSuspend:
 		return true
@@ -479,6 +494,111 @@ func (e SenderIdRequestStatus) Valid() bool {
 	case SenderIdRequestStatusRejected:
 		return true
 	case SenderIdRequestStatusWithdrawn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdSharingAuthorizationState.
+const (
+	SenderIdSharingAuthorizationStateAbandoned SenderIdSharingAuthorizationState = "abandoned"
+	SenderIdSharingAuthorizationStateActive    SenderIdSharingAuthorizationState = "active"
+	SenderIdSharingAuthorizationStateEnded     SenderIdSharingAuthorizationState = "ended"
+	SenderIdSharingAuthorizationStatePreparing SenderIdSharingAuthorizationState = "preparing"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdSharingAuthorizationState enum.
+func (e SenderIdSharingAuthorizationState) Valid() bool {
+	switch e {
+	case SenderIdSharingAuthorizationStateAbandoned:
+		return true
+	case SenderIdSharingAuthorizationStateActive:
+		return true
+	case SenderIdSharingAuthorizationStateEnded:
+		return true
+	case SenderIdSharingAuthorizationStatePreparing:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdSharingHolderStatus.
+const (
+	SenderIdSharingHolderStatusApproved  SenderIdSharingHolderStatus = "approved"
+	SenderIdSharingHolderStatusSuspended SenderIdSharingHolderStatus = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdSharingHolderStatus enum.
+func (e SenderIdSharingHolderStatus) Valid() bool {
+	switch e {
+	case SenderIdSharingHolderStatusApproved:
+		return true
+	case SenderIdSharingHolderStatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdSharingOperationActorType.
+const (
+	SenderIdSharingOperationActorTypeAdmin  SenderIdSharingOperationActorType = "admin"
+	SenderIdSharingOperationActorTypeSystem SenderIdSharingOperationActorType = "system"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdSharingOperationActorType enum.
+func (e SenderIdSharingOperationActorType) Valid() bool {
+	switch e {
+	case SenderIdSharingOperationActorTypeAdmin:
+		return true
+	case SenderIdSharingOperationActorTypeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdSharingOperationState.
+const (
+	SenderIdSharingOperationStateAbandoned  SenderIdSharingOperationState = "abandoned"
+	SenderIdSharingOperationStateCompleted  SenderIdSharingOperationState = "completed"
+	SenderIdSharingOperationStateInProgress SenderIdSharingOperationState = "in_progress"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdSharingOperationState enum.
+func (e SenderIdSharingOperationState) Valid() bool {
+	switch e {
+	case SenderIdSharingOperationStateAbandoned:
+		return true
+	case SenderIdSharingOperationStateCompleted:
+		return true
+	case SenderIdSharingOperationStateInProgress:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SenderIdSharingOperationKind.
+const (
+	EndAuthorization SenderIdSharingOperationKind = "end_authorization"
+	Expire           SenderIdSharingOperationKind = "expire"
+	RenewTerms       SenderIdSharingOperationKind = "renew_terms"
+	Share            SenderIdSharingOperationKind = "share"
+)
+
+// Valid indicates whether the value is a known member of the SenderIdSharingOperationKind enum.
+func (e SenderIdSharingOperationKind) Valid() bool {
+	switch e {
+	case EndAuthorization:
+		return true
+	case Expire:
+		return true
+	case RenewTerms:
+		return true
+	case Share:
 		return true
 	default:
 		return false
@@ -761,12 +881,18 @@ type OrganizationRateLimits struct {
 type OrganizationSenderId struct {
 	ApprovalGeneration int `json:"approval_generation"`
 
+	// AuthorizedUntil The end of the sharing authorization; absent when the holding has no expiry.
+	AuthorizedUntil *time.Time `json:"authorized_until,omitempty"`
+
 	// Dispatchable Approved and within its authorization; new messages can use it now.
 	Dispatchable bool `json:"dispatchable"`
 
 	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
 	// documented limit, R7); sender IDs created before that rule may have up to 32.
-	SenderId        SenderIdValue  `json:"sender_id"`
+	SenderId SenderIdValue `json:"sender_id"`
+
+	// Shared Held under a sharing authorization (TD-17).
+	Shared          bool           `json:"shared"`
 	Status          SenderIdStatus `json:"status"`
 	StatusChangedAt time.Time      `json:"status_changed_at"`
 }
@@ -1033,8 +1159,8 @@ type SenderIdLifecycleEvent struct {
 	ApprovalGeneration *int                            `json:"approval_generation,omitempty"`
 	CustomerReason     *string                         `json:"customer_reason,omitempty"`
 
-	// Event `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated` or `revoked`;
-	// later pull requests add values, so clients must accept unknown ones.
+	// Event `requested`, `request_withdrawn`, `approved`, `rejected`, `suspended`, `reinstated`, `revoked`,
+	// `shared` or `unshared`; later pull requests add values, so clients must accept unknown ones.
 	Event string `json:"event"`
 
 	// Id Opaque identifier.
@@ -1106,6 +1232,191 @@ type SenderIdRejectionRequest struct {
 
 // SenderIdRequestStatus defines model for SenderIdRequestStatus.
 type SenderIdRequestStatus string
+
+// SenderIdSharingAbandonResult defines model for SenderIdSharingAbandonResult.
+type SenderIdSharingAbandonResult struct {
+	AuthorizationAbandoned bool                         `json:"authorization_abandoned"`
+	Kind                   SenderIdSharingOperationKind `json:"kind"`
+
+	// OperationId Opaque identifier.
+	OperationId Id `json:"operation_id"`
+}
+
+// SenderIdSharingAuthorization defines model for SenderIdSharingAuthorization.
+type SenderIdSharingAuthorization struct {
+	AbandonedAt *time.Time `json:"abandoned_at,omitempty"`
+	ActivatedAt *time.Time `json:"activated_at,omitempty"`
+
+	// ComparisonKey The sender ID under the comparison rule (rule version 1).
+	ComparisonKey string                  `json:"comparison_key"`
+	CreatedAt     time.Time               `json:"created_at"`
+	EndedAt       *time.Time              `json:"ended_at,omitempty"`
+	Holders       []SenderIdSharingHolder `json:"holders"`
+
+	// Id Opaque identifier.
+	Id         Id                                `json:"id"`
+	Members    []SenderIdSharingMember           `json:"members"`
+	Operations []SenderIdSharingOperation        `json:"operations"`
+	State      SenderIdSharingAuthorizationState `json:"state"`
+	Terms      SenderIdSharingTermsRecord        `json:"terms"`
+}
+
+// SenderIdSharingAuthorizationState defines model for SenderIdSharingAuthorization.State.
+type SenderIdSharingAuthorizationState string
+
+// SenderIdSharingEndRequest defines model for SenderIdSharingEndRequest.
+type SenderIdSharingEndRequest struct {
+	// CustomerReason Required when a holder's sender ID is revoked.
+	CustomerReason *CustomerReason `json:"customer_reason,omitempty"`
+
+	// KeepOrganizationId The holder that keeps the sender ID exclusively; absent to revoke every holder.
+	KeepOrganizationId *Id `json:"keep_organization_id,omitempty"`
+
+	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
+	Reason Reason `json:"reason"`
+}
+
+// SenderIdSharingHolder defines model for SenderIdSharingHolder.
+type SenderIdSharingHolder struct {
+	// AuthorizedUntil Absent when the holding has no expiry.
+	AuthorizedUntil *time.Time `json:"authorized_until,omitempty"`
+
+	// OrganizationId Opaque identifier.
+	OrganizationId   Id     `json:"organization_id"`
+	OrganizationName string `json:"organization_name"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId SenderIdValue `json:"sender_id"`
+
+	// Shared Held under this authorization (otherwise the exclusive holder).
+	Shared bool                        `json:"shared"`
+	Status SenderIdSharingHolderStatus `json:"status"`
+}
+
+// SenderIdSharingHolderStatus defines model for SenderIdSharingHolder.Status.
+type SenderIdSharingHolderStatus string
+
+// SenderIdSharingList defines model for SenderIdSharingList.
+type SenderIdSharingList struct {
+	Data []SenderIdSharingAuthorization `json:"data"`
+}
+
+// SenderIdSharingMember defines model for SenderIdSharingMember.
+type SenderIdSharingMember struct {
+	// OrganizationId Opaque identifier.
+	OrganizationId   Id     `json:"organization_id"`
+	OrganizationName string `json:"organization_name"`
+}
+
+// SenderIdSharingOperation defines model for SenderIdSharingOperation.
+type SenderIdSharingOperation struct {
+	ActorType   SenderIdSharingOperationActorType `json:"actor_type"`
+	CompletedAt *time.Time                        `json:"completed_at,omitempty"`
+	CreatedAt   time.Time                         `json:"created_at"`
+
+	// Id Opaque identifier.
+	Id             Id                            `json:"id"`
+	Kind           SenderIdSharingOperationKind  `json:"kind"`
+	State          SenderIdSharingOperationState `json:"state"`
+	Steps          int                           `json:"steps"`
+	StepsCompleted int                           `json:"steps_completed"`
+}
+
+// SenderIdSharingOperationActorType defines model for SenderIdSharingOperation.ActorType.
+type SenderIdSharingOperationActorType string
+
+// SenderIdSharingOperationState defines model for SenderIdSharingOperation.State.
+type SenderIdSharingOperationState string
+
+// SenderIdSharingOperationKind defines model for SenderIdSharingOperationKind.
+type SenderIdSharingOperationKind string
+
+// SenderIdSharingOperationResult defines model for SenderIdSharingOperationResult.
+type SenderIdSharingOperationResult struct {
+	// AuthorizationId Opaque identifier.
+	AuthorizationId Id `json:"authorization_id"`
+
+	// Completed Every step ran within the request; otherwise `cmd/admin` continues in the background.
+	Completed bool `json:"completed"`
+
+	// OperationId Absent when no step was needed.
+	OperationId    *Id `json:"operation_id,omitempty"`
+	Steps          int `json:"steps"`
+	StepsCompleted int `json:"steps_completed"`
+}
+
+// SenderIdSharingRecordRequest defines model for SenderIdSharingRecordRequest.
+type SenderIdSharingRecordRequest struct {
+	OrganizationIds SharingOrganizationIds `json:"organization_ids"`
+
+	// ProvisioningReference M360's provisioning reference, recorded with each member's approval (R7).
+	ProvisioningReference string `json:"provisioning_reference"`
+
+	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
+	Reason Reason `json:"reason"`
+
+	// SenderId A sender ID exactly as submitted (its original value). New requests are 1 to 11 characters (M360's
+	// documented limit, R7); sender IDs created before that rule may have up to 32.
+	SenderId SenderIdValue `json:"sender_id"`
+
+	// Terms The documented terms of an authorization (TD-3). Text fields have no control characters. No file is
+	// uploaded; the document is identified by its reference and description.
+	Terms SenderIdSharingTerms `json:"terms"`
+}
+
+// SenderIdSharingRenewRequest defines model for SenderIdSharingRenewRequest.
+type SenderIdSharingRenewRequest struct {
+	OrganizationIds SharingOrganizationIds `json:"organization_ids"`
+
+	// ProvisioningReference Required when a new member is added.
+	ProvisioningReference *string `json:"provisioning_reference,omitempty"`
+
+	// Reason The internal reason, 10–500 characters, no control characters (G8-15).
+	Reason Reason `json:"reason"`
+
+	// Terms The documented terms of an authorization (TD-3). Text fields have no control characters. No file is
+	// uploaded; the document is identified by its reference and description.
+	Terms SenderIdSharingTerms `json:"terms"`
+}
+
+// SenderIdSharingTerms The documented terms of an authorization (TD-3). Text fields have no control characters. No file is
+// uploaded; the document is identified by its reference and description.
+type SenderIdSharingTerms struct {
+	ApprovalDate openapi_types.Date `json:"approval_date"`
+
+	// ApprovalParty The carrier or partner that approved the sharing.
+	ApprovalParty     string `json:"approval_party"`
+	ApprovalReference string `json:"approval_reference"`
+
+	// CustomerNote Shown to the member organizations; never names the other organizations (TD-17).
+	CustomerNote        string             `json:"customer_note"`
+	DocumentDate        openapi_types.Date `json:"document_date"`
+	DocumentDescription string             `json:"document_description"`
+	DocumentReference   string             `json:"document_reference"`
+
+	// ExpiresAt The authorization's expiry; absent when it has none. Must be in the future.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+// SenderIdSharingTermsRecord defines model for SenderIdSharingTermsRecord.
+type SenderIdSharingTermsRecord struct {
+	ApprovalDate openapi_types.Date `json:"approval_date"`
+
+	// ApprovalParty The carrier or partner that approved the sharing.
+	ApprovalParty     string `json:"approval_party"`
+	ApprovalReference string `json:"approval_reference"`
+
+	// CustomerNote Shown to the member organizations; never names the other organizations (TD-17).
+	CustomerNote        string             `json:"customer_note"`
+	DocumentDate        openapi_types.Date `json:"document_date"`
+	DocumentDescription string             `json:"document_description"`
+	DocumentReference   string             `json:"document_reference"`
+
+	// ExpiresAt The authorization's expiry; absent when it has none. Must be in the future.
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	RecordedAt time.Time  `json:"recorded_at"`
+}
 
 // SenderIdStatus defines model for SenderIdStatus.
 type SenderIdStatus string
@@ -1192,6 +1503,9 @@ type SetupTokenRequest struct {
 	Token string `json:"token"`
 }
 
+// SharingOrganizationIds defines model for SharingOrganizationIds.
+type SharingOrganizationIds = []Id
+
 // SignInRequest defines model for SignInRequest.
 type SignInRequest struct {
 	Email    string `json:"email"`
@@ -1257,6 +1571,9 @@ type SecurityEventIdPath = Id
 
 // SenderIdRequestIdPath Opaque identifier.
 type SenderIdRequestIdPath = Id
+
+// SharingAuthorizationIdPath Opaque identifier.
+type SharingAuthorizationIdPath = Id
 
 // BadRequest RFC 9457 problem details; `detail` never contains internal error text.
 type BadRequest = Problem
@@ -1642,6 +1959,48 @@ type ListSenderIdQueueParams struct {
 	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
 }
 
+// ListSenderIdSharingParams defines parameters for ListSenderIdSharing.
+type ListSenderIdSharingParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+}
+
+// RecordSenderIdSharingParams defines parameters for RecordSenderIdSharing.
+type RecordSenderIdSharingParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// AbandonSenderIdSharingParams defines parameters for AbandonSenderIdSharing.
+type AbandonSenderIdSharingParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// EndSenderIdSharingParams defines parameters for EndSenderIdSharing.
+type EndSenderIdSharingParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// RenewSenderIdSharingParams defines parameters for RenewSenderIdSharing.
+type RenewSenderIdSharingParams struct {
+	// XRequestID Optional correlation identifier, handled as in the public API.
+	XRequestID *RequestId `json:"X-Request-ID,omitempty"`
+
+	// XCSRFToken The `csrf_token` of the current session. A missing or wrong token receives `403 csrf-token-invalid`.
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // SignOutParams defines parameters for SignOut.
 type SignOutParams struct {
 	// XRequestID Optional correlation identifier, handled as in the public API.
@@ -1789,6 +2148,18 @@ type RevealPlatformAuditSourceIpJSONRequestBody = RevealRequest
 // RevealSecurityEventSourceIpJSONRequestBody defines body for RevealSecurityEventSourceIp for application/json ContentType.
 type RevealSecurityEventSourceIpJSONRequestBody = RevealRequest
 
+// RecordSenderIdSharingJSONRequestBody defines body for RecordSenderIdSharing for application/json ContentType.
+type RecordSenderIdSharingJSONRequestBody = SenderIdSharingRecordRequest
+
+// AbandonSenderIdSharingJSONRequestBody defines body for AbandonSenderIdSharing for application/json ContentType.
+type AbandonSenderIdSharingJSONRequestBody = ReasonRequest
+
+// EndSenderIdSharingJSONRequestBody defines body for EndSenderIdSharing for application/json ContentType.
+type EndSenderIdSharingJSONRequestBody = SenderIdSharingEndRequest
+
+// RenewSenderIdSharingJSONRequestBody defines body for RenewSenderIdSharing for application/json ContentType.
+type RenewSenderIdSharingJSONRequestBody = SenderIdSharingRenewRequest
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
 
@@ -1923,6 +2294,21 @@ type ServerInterface interface {
 	// ListSenderIdQueue List the sender ID review queue
 	// (GET /admin/v1/sender-id-requests)
 	ListSenderIdQueue(w http.ResponseWriter, r *http.Request, params ListSenderIdQueueParams)
+	// ListSenderIdSharing List sender ID sharing authorizations
+	// (GET /admin/v1/sender-id-sharing)
+	ListSenderIdSharing(w http.ResponseWriter, r *http.Request, params ListSenderIdSharingParams)
+	// RecordSenderIdSharing Record a sender ID sharing authorization
+	// (POST /admin/v1/sender-id-sharing)
+	RecordSenderIdSharing(w http.ResponseWriter, r *http.Request, params RecordSenderIdSharingParams)
+	// AbandonSenderIdSharing Abandon a sharing operation
+	// (POST /admin/v1/sender-id-sharing/{authorization_id}/abandon)
+	AbandonSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params AbandonSenderIdSharingParams)
+	// EndSenderIdSharing End a sharing authorization
+	// (POST /admin/v1/sender-id-sharing/{authorization_id}/end)
+	EndSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params EndSenderIdSharingParams)
+	// RenewSenderIdSharing Renew the terms of a sharing authorization
+	// (POST /admin/v1/sender-id-sharing/{authorization_id}/renew)
+	RenewSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params RenewSenderIdSharingParams)
 	// SignOut Sign out
 	// (DELETE /admin/v1/session)
 	SignOut(w http.ResponseWriter, r *http.Request, params SignOutParams)
@@ -2181,6 +2567,36 @@ func (_ Unimplemented) RevealSecurityEventSourceIp(w http.ResponseWriter, r *htt
 // ListSenderIdQueue List the sender ID review queue
 // (GET /admin/v1/sender-id-requests)
 func (_ Unimplemented) ListSenderIdQueue(w http.ResponseWriter, r *http.Request, params ListSenderIdQueueParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSenderIdSharing List sender ID sharing authorizations
+// (GET /admin/v1/sender-id-sharing)
+func (_ Unimplemented) ListSenderIdSharing(w http.ResponseWriter, r *http.Request, params ListSenderIdSharingParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RecordSenderIdSharing Record a sender ID sharing authorization
+// (POST /admin/v1/sender-id-sharing)
+func (_ Unimplemented) RecordSenderIdSharing(w http.ResponseWriter, r *http.Request, params RecordSenderIdSharingParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AbandonSenderIdSharing Abandon a sharing operation
+// (POST /admin/v1/sender-id-sharing/{authorization_id}/abandon)
+func (_ Unimplemented) AbandonSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params AbandonSenderIdSharingParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// EndSenderIdSharing End a sharing authorization
+// (POST /admin/v1/sender-id-sharing/{authorization_id}/end)
+func (_ Unimplemented) EndSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params EndSenderIdSharingParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RenewSenderIdSharing Renew the terms of a sharing authorization
+// (POST /admin/v1/sender-id-sharing/{authorization_id}/renew)
+func (_ Unimplemented) RenewSenderIdSharing(w http.ResponseWriter, r *http.Request, authorizationId SharingAuthorizationIdPath, params RenewSenderIdSharingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5014,6 +5430,330 @@ func (siw *ServerInterfaceWrapper) ListSenderIdQueue(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListSenderIdSharing operation middleware
+func (siw *ServerInterfaceWrapper) ListSenderIdSharing(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSenderIdSharingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSenderIdSharing(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordSenderIdSharing operation middleware
+func (siw *ServerInterfaceWrapper) RecordSenderIdSharing(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RecordSenderIdSharingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordSenderIdSharing(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AbandonSenderIdSharing operation middleware
+func (siw *ServerInterfaceWrapper) AbandonSenderIdSharing(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "authorization_id" -------------
+	var authorizationId SharingAuthorizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "authorization_id", chi.URLParam(r, "authorization_id"), &authorizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "authorization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AbandonSenderIdSharingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AbandonSenderIdSharing(w, r, authorizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EndSenderIdSharing operation middleware
+func (siw *ServerInterfaceWrapper) EndSenderIdSharing(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "authorization_id" -------------
+	var authorizationId SharingAuthorizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "authorization_id", chi.URLParam(r, "authorization_id"), &authorizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "authorization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EndSenderIdSharingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EndSenderIdSharing(w, r, authorizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenewSenderIdSharing operation middleware
+func (siw *ServerInterfaceWrapper) RenewSenderIdSharing(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "authorization_id" -------------
+	var authorizationId SharingAuthorizationIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "authorization_id", chi.URLParam(r, "authorization_id"), &authorizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "authorization_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RenewSenderIdSharingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Request-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Request-ID")]; found {
+		var XRequestID RequestId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Request-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", valueList[0], &XRequestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Request-ID", Err: err})
+			return
+		}
+
+		params.XRequestID = &XRequestID
+
+	}
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenewSenderIdSharing(w, r, authorizationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SignOut operation middleware
 func (siw *ServerInterfaceWrapper) SignOut(w http.ResponseWriter, r *http.Request) {
 
@@ -5751,6 +6491,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/v1/organizations/{organization_id}/sender-ids/revoke", wrapper.RevokeSenderId)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/v1/sender-id-sharing", wrapper.ListSenderIdSharing)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing", wrapper.RecordSenderIdSharing)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing/{authorization_id}/renew", wrapper.RenewSenderIdSharing)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing/{authorization_id}/end", wrapper.EndSenderIdSharing)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/v1/sender-id-sharing/{authorization_id}/abandon", wrapper.AbandonSenderIdSharing)
 	})
 
 	return r
