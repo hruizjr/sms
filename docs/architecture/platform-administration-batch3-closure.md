@@ -526,5 +526,6 @@ They are listed for the owner's review in the pull request.
    authorizations ending within 14 days.
 6. **Expiry is judged by the database clock** (`clock_timestamp()`), as at the dispatcher boundary, never by the
    application's clock.
-7. **G8-H1 run.** The gate of §6 was run against the simulator; the procedure, the harness's readings of §6 and the
+7. **G8-H1 run.** The gate of §6 was run against the simulator on 2026-12-16 and **passed** (every run valid, every
+   criterion met for every held backlog and repetition); the procedure, the harness's readings of §6 and the
    results are in [`tests/load/README.md`](../../tests/load/README.md#g8-h1-held-backlog-fairness-gate-phase-4-group-8-pull-request-85b).
