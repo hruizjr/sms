@@ -770,8 +770,8 @@ specification: [closure specification](../docs/architecture/platform-administrat
 - **One organization per sender ID** (G8-69). Two sender IDs are the same when their comparison keys are equal:
   **rule v1** trims spaces (U+0020) and folds A to Z to lower case. It is provisional until the carrier rules are
   confirmed (G8-78, `TODO(telco-confirm)` in the [telco checklist §9](../docs/integrations/telco-discovery-checklist.md#9-sender-id-registration)).
-  An approval while another organization holds the same key is refused (`409 sender-id-conflict`). Sharing
-  authorizations are pull request 8.5b (G8-88).
+  An approval while another organization holds the same key is refused (`409 sender-id-conflict`), unless both are
+  members of an active sharing authorization (below).
 - **Approval generations.** Each approval starts a new generation. A message records the generation it was accepted
   under; a revocation ends the generation, so its queued messages are rejected even if the sender ID is approved
   again later.
@@ -794,8 +794,49 @@ specification: [closure specification](../docs/architecture/platform-administrat
   `sms-local` volume lacks `sms_admin_review`; create it as described in
   [`infra/local/README.md`](../infra/local/README.md), or recreate the volume.
 
-**Not in pull requests 8.1 to 8.5a:** sender ID sharing authorizations, their expiry and the G8-H1 gate run (8.5b,
-G8-88); the audit
+### Sender ID sharing (Phase 4 Group 8, pull request 8.5b)
+
+Decisions G8-69, G8-79, G8-88 and TD-3, TD-17 of the [closure specification](../docs/architecture/platform-administration-batch3-closure.md)
+(§1.1; implementation notes in §11). Code: `internal/senderid/sharing.go` (the registry operations and their steps),
+`internal/admin/sharing.go` (the service, the runner and the expiry sweep), `internal/httpserver/admin_sharing.go`;
+migration `20261215090000_sender_id_sharing.sql`.
+
+- **What it is.** One organization holds a sender ID unless a Super Admin records a **sharing authorization**
+  (`sender_ids:authorize_sharing`, fresh MFA, an internal reason): the authorization document and the carrier or
+  partner approval references (M360's included), 2 to 50 member organizations, a note shown to the customers, M360's
+  provisioning reference and an optional expiry taken from the external authorization only. The admin portal's
+  **Sender ID sharing** page lists authorizations (`sender_ids:read`, Super Admins and Operations) with their terms,
+  members, holders and operations.
+- **Operations.** Recording, renewing and ending run as a durable **registry operation** of ordered steps, each in one
+  organization's transaction, so every commit keeps one exclusive holder or every holder under the same active
+  authorization. The request runs the steps as far as it can; `cmd/admin` resumes the rest every 30 seconds.
+  - **Record** (`POST /admin/v1/sender-id-sharing`): the current holder is linked to the authorization, then each
+    other member's pending request of the sender ID is approved under it. A member without a pending request can be
+    approved later from the review queue.
+  - **Renew** (`…/{id}/renew`): new terms that never end earlier, with every current holder among the members; holders
+    the expiry sweep suspended are reinstated and new members' pending requests approved.
+  - **End** (`…/{id}/end`): every holder but the one the administrator keeps (if any) is **revoked** (a reason for the
+    customer is required; their queued messages are rejected as `policy_violation`); the kept holder becomes the
+    exclusive holder. Revoking the last holder also ends the authorization.
+  - **Abandon** (`…/{id}/abandon`): an operation in progress is abandoned; before the authorization is activated it is
+    abandoned with it, afterwards nothing is undone. The system abandons an operation whose step can no longer succeed
+    before activation (`abandoned: true` in the result).
+- **Expiry.** At the expiry nothing is written: acceptance refuses the sender ID and the dispatcher holds its messages
+  (the boundary of 8.5a, judged by the database clock). The sweep (actor `system`) then suspends each expired holder;
+  a renewal reinstates them.
+- **What customers see.** The client portal shows "Shared (authorized)" and the end date (`shared`,
+  `authorized_until` in `GET /portal/v1/sender-id-statuses`), never the other organizations.
+- **Audit.** The platform audit records `sender_id_sharing.record`, `.renew`, `.end`, `.abandon` (administrator, or
+  actor `system`) and `.expire` (actor `system`), in the same transaction as the registry change. Each organization's
+  log records `sender_id.share` and `sender_id.unshare`, and the approvals, revocations, suspensions and
+  reinstatements of the steps.
+- **Metrics** (`cmd/admin`): `sms_sender_id_sharing_steps_total{result}`, `sms_sender_id_sharing_operations_stalled`
+  (in progress without progress for an hour), `sms_sender_id_sharing_authorizations_expiring_soon` (ending within 14
+  days) and `sms_sender_id_sharing_system_abandoned_total`.
+- **G8-H1 gate.** The held-backlog fairness gate was run against the simulator; see
+  [`tests/load/README.md`](../tests/load/README.md#g8-h1-held-backlog-fairness-gate-phase-4-group-8-pull-request-85b).
+
+**Not in pull requests 8.1 to 8.5b:** the audit
 exporter, its store and the continuous head check (S-8, outside Group 8); the production warning while `sms_admin_bootstrap` can still log in (recommended in
 DG-8.3; production cannot start yet).
 
@@ -846,6 +887,7 @@ logs remain operational logging only.
 | `sender_id.request`, `sender_id.request_withdraw` | success (actor the owner; target the request; details `sender_id`), denied (role; no sender ID) | `senderid.Service`, the portal handler (Phase 4 Group 8, 8.5a) |
 | `sender_id.approve`, `sender_id.reject`, `sender_id.suspend`, `sender_id.reinstate`, `sender_id.revoke` | success (actor `platform_operator`, never named; details `sender_id` and, where given, `customer_reason`) | the admin application's decisions, in the same transaction (8.5a) |
 | `sender_id.finalize` | success (actor `system`; details `sender_id` and `finalized_messages`) | the dispatcher's revocation batches (8.5a) |
+| `sender_id.share`, `sender_id.unshare` | success (actor `platform_operator`, never named; details `sender_id` and, for sharing, the authorization's note for the customers as `customer_reason`) | the sharing operations' steps (8.5b); the sweep's suspension at expiry and reinstatement after a renewal are `sender_id.suspend` and `sender_id.reinstate` with actor `system` |
 | `opt_out.add`, `opt_out.remove` | success (actor the portal user or the API key (`api_key`); details `opt_out_count` and, for one number, `phone_number_masked`); removal also denied (role) | `optout.Service.Add`, `Remove`, the portal handler (Phase 4 Group 11) |
 
 **System actor.** Administration through `smsctl` is recorded with the actor `system` and `via: smsctl`: the tool

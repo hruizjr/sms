@@ -124,6 +124,19 @@ their status and the platform's reason, and its requests, newest first; owners r
 characters, a purpose, an optional reference) and withdraw pending requests. Only approved sender IDs are offered when
 sending; the audit log shows requests, withdrawals and the platform's decisions.
 
+Pull request 8.5b (G8-88) adds sender ID sharing:
+
+- **Sender ID sharing** (under "Customers", `sender_ids:read`): the sharing authorizations, newest first, with their
+  terms (document and carrier or partner references, the note for customers, the expiry), members, current holders and
+  operations. Super Admins (`sender_ids:authorize_sharing`) **record** an authorization (2 to 50 member organizations
+  found by name, M360's provisioning reference), **renew** its terms (never ending earlier), **end** it (choosing the
+  organization that keeps the sender ID; the others are revoked with a reason for the customer) and **abandon** an
+  operation in progress; each needs a reason and fresh MFA. An organization's **Sender IDs** section shows "Shared
+  until …" for a shared sender ID.
+
+The client portal's **Sender IDs** page shows a shared sender ID as "Shared (authorized)", with the end of the
+authorization when there is one; it never names the other organizations.
+
 Not here yet, each needing separate owner approval: billing administration; router, data-fetching, form or
 headless UI libraries.
 

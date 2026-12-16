@@ -94,3 +94,28 @@ describe('organization lifecycle audit events', () => {
     expect(eventSummary(event)).toBe('');
   });
 });
+
+describe('sender ID sharing audit events', () => {
+  it('shows a sharing with the note for customers, never other organizations', () => {
+    const event = auditEventFixture({
+      action: 'sender_id.share',
+      actor: { type: 'platform_operator', id: null, email: null },
+      target: null,
+      details: { sender_id: 'BRAND', customer_reason: 'Shared under the group authorization.' },
+    });
+    expect(eventTitle(event)).toBe('Sender ID shared under an authorization');
+    expect(actorText(event)).toBe('Platform administrator');
+    expect(eventSummary(event)).toBe('BRAND · Shared under the group authorization.');
+  });
+
+  it('shows the end of a sharing', () => {
+    const event = auditEventFixture({
+      action: 'sender_id.unshare',
+      actor: { type: 'platform_operator', id: null, email: null },
+      target: null,
+      details: { sender_id: 'BRAND' },
+    });
+    expect(eventTitle(event)).toBe('Sender ID sharing ended');
+    expect(eventSummary(event)).toBe('BRAND');
+  });
+});

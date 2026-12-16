@@ -767,9 +767,15 @@ export interface components {
          *     rejection, a suspension and a revocation); and `sender_id.finalize` (actor `system`: messages of a
          *     revoked sender ID that were not yet sent were rejected; `details.finalized_messages` says how many). The
          *     `smsctl` development tool's approvals are `sender_id.approve` with actor `system` and `details.via`.
+         *     Sender ID sharing (pull request 8.5b): `sender_id.share` (actor `platform_operator`: the organization's
+         *     sender ID is now used under a documented sharing authorization; `details.customer_reason` is the
+         *     authorization's note for customers) and `sender_id.unshare` (the sharing ended and the organization
+         *     keeps the sender ID alone). Other organizations are never named. When a sharing authorization expires,
+         *     the sender ID is suspended (`sender_id.suspend`, actor `system`) and reinstated after a renewal
+         *     (`sender_id.reinstate`, actor `system`).
          * @enum {string}
          */
-        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove" | "webhook_endpoint.create" | "webhook_endpoint.update" | "webhook_endpoint.delete" | "webhook_endpoint.rotate_secret" | "billing.rate_set" | "billing.top_up" | "billing.adjust" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "sender_id.request" | "sender_id.request_withdraw" | "sender_id.reject" | "sender_id.suspend" | "sender_id.reinstate" | "sender_id.revoke" | "sender_id.finalize";
+        AuditAction: "portal.sign_in" | "portal.sign_out" | "portal.account_locked" | "api_key.create" | "api_key.revoke" | "api_key.list" | "audit_log.list" | "portal_user.create" | "portal_user.unlock" | "portal_user.sessions_revoke" | "sender_id.approve" | "rate_limit.update" | "rate_limit.reset" | "quota.update" | "opt_out.add" | "opt_out.remove" | "webhook_endpoint.create" | "webhook_endpoint.update" | "webhook_endpoint.delete" | "webhook_endpoint.rotate_secret" | "billing.rate_set" | "billing.top_up" | "billing.adjust" | "tenant.create" | "tenant.activate" | "tenant.suspend" | "tenant.reactivate" | "sender_id.request" | "sender_id.request_withdraw" | "sender_id.reject" | "sender_id.suspend" | "sender_id.reinstate" | "sender_id.revoke" | "sender_id.finalize" | "sender_id.share" | "sender_id.unshare";
         /** @description Structured, non-secret details. Only the fields that apply are present. */
         AuditDetails: {
             /** @description The name of the API key that was created or revoked. */
