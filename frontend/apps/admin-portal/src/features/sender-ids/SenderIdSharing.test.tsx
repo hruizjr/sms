@@ -149,6 +149,7 @@ describe('sender ID sharing', () => {
             steps: 2,
             steps_completed: 2,
             completed: true,
+            abandoned: false,
           });
         }
         return undefined;
@@ -217,6 +218,7 @@ describe('sender ID sharing', () => {
             steps: 2,
             steps_completed: 1,
             completed: false,
+            abandoned: false,
           });
         }
         return undefined;

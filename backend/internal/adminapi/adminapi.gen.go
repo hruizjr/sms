@@ -1334,6 +1334,10 @@ type SenderIdSharingOperationKind string
 
 // SenderIdSharingOperationResult defines model for SenderIdSharingOperationResult.
 type SenderIdSharingOperationResult struct {
+	// Abandoned A step could no longer succeed before the authorization was activated (for example, its terms expired),
+	// and the system abandoned the operation and the authorization. Nothing continues in the background.
+	Abandoned bool `json:"abandoned"`
+
 	// AuthorizationId Opaque identifier.
 	AuthorizationId Id `json:"authorization_id"`
 

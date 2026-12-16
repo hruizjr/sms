@@ -275,6 +275,9 @@ function serverTermsErrors(error: unknown): TermsErrors {
 
 /** Done: what the administrator is told after an operation was recorded. */
 export function operationDone(what: string, result: SenderIdSharingOperationResult): string {
+  if (result.abandoned) {
+    return 'A step could no longer succeed, so the system abandoned the operation and its authorization. Nothing was shared; check the terms and record it again.';
+  }
   if (result.completed) return `${what} Every step is done.`;
   return `${what} ${String(result.steps_completed)} of ${String(result.steps)} steps are done; the rest continue in the background.`;
 }

@@ -3244,7 +3244,7 @@ components:
           $ref: '#/components/schemas/Reason'
     SenderIdSharingOperationResult:
       type: object
-      required: [authorization_id, steps, steps_completed, completed]
+      required: [authorization_id, steps, steps_completed, completed, abandoned]
       properties:
         authorization_id:
           $ref: '#/components/schemas/Id'
@@ -3261,6 +3261,11 @@ components:
         completed:
           type: boolean
           description: Every step ran within the request; otherwise `cmd/admin` continues in the background.
+        abandoned:
+          type: boolean
+          description: |
+            A step could no longer succeed before the authorization was activated (for example, its terms expired),
+            and the system abandoned the operation and the authorization. Nothing continues in the background.
     SenderIdSharingAbandonResult:
       type: object
       required: [operation_id, kind, authorization_abandoned]

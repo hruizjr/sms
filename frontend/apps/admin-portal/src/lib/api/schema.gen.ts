@@ -1491,6 +1491,11 @@ export interface components {
         /** @enum {string} */
         SenderIdSharingOperationKind: "share" | "renew_terms" | "end_authorization" | "expire";
         SenderIdSharingOperationResult: {
+            /**
+             * @description A step could no longer succeed before the authorization was activated (for example, its terms expired),
+             *     and the system abandoned the operation and the authorization. Nothing continues in the background.
+             */
+            abandoned: boolean;
             authorization_id: components["schemas"]["Id"];
             /** @description Every step ran within the request; otherwise `cmd/admin` continues in the background. */
             completed: boolean;

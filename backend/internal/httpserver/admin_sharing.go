@@ -143,7 +143,7 @@ func (a *adminAPI) writeSharingResult(w http.ResponseWriter, r *http.Request, op
 		return
 	}
 	out := adminapi.SenderIdSharingOperationResult{AuthorizationId: openapi_types.UUID(res.AuthorizationID), Steps: res.Steps,
-		StepsCompleted: res.StepsCompleted, Completed: res.Completed}
+		StepsCompleted: res.StepsCompleted, Completed: res.Completed, Abandoned: res.Abandoned}
 	if res.OperationID != nil {
 		id := openapi_types.UUID(*res.OperationID)
 		out.OperationId = &id

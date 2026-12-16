@@ -57,6 +57,9 @@ type SharingOperationResult struct {
 	Steps           int
 	StepsCompleted  int
 	Completed       bool
+	// Abandoned: a step could no longer succeed before activation, and the system abandoned the operation and
+	// its authorization.
+	Abandoned bool
 }
 
 // RecordSenderIDSharing records a sharing authorization of a held sender ID (Super Admin only).
@@ -209,7 +212,7 @@ func (s *Service) recordSharing(ctx context.Context, p Principal, action Action,
 	opID := rec.OperationID
 	out.OperationID = &opID
 	progress, err := s.AdvanceSenderIDOperation(ctx, opID)
-	out.StepsCompleted, out.Completed = progress.StepsRun, progress.Completed
+	out.StepsCompleted, out.Completed, out.Abandoned = progress.StepsRun, progress.Completed, progress.Abandoned
 	if err != nil {
 		// The operation is recorded and resumes in the background; the request reports its progress.
 		s.logger.WarnContext(ctx, "sender ID sharing step did not complete in the request", "operation_id", idString(opID),
@@ -264,8 +267,9 @@ const MaxStepsPerAdvance = 3*senderid.MaxSharingMembers + 2
 
 // AdvanceSenderIDOperation runs an operation's steps, one organization's transaction each, until it completes,
 // another runner holds it or a step fails. A step that can no longer succeed abandons the operation (actor
-// system) if its authorization was not yet activated; otherwise the operation stays in progress, the failure is
-// logged and the stalled-operation alert fires after an hour.
+// system) if its authorization was not yet activated, and returns no error (progress.Abandoned); otherwise the
+// operation stays in progress, the failure is returned and logged, and the stalled-operation alert fires after an
+// hour.
 func (s *Service) AdvanceSenderIDOperation(ctx context.Context, operationID [16]byte) (OperationProgress, error) {
 	var progress OperationProgress
 	for range MaxStepsPerAdvance {
@@ -307,13 +311,20 @@ func (s *Service) AdvanceSenderIDOperation(ctx context.Context, operationID [16]
 			return progress, err
 		}
 		s.stepMetric(stepFailed)
-		s.logger.ErrorContext(ctx, "sender ID sharing step failed", "operation_id", idString(operationID),
-			"organization_id", idString(tenant), "error", err.Error())
 		abandoned, abandonErr := s.abandonBySystem(ctx, operationID)
 		if abandonErr != nil {
 			return progress, errors.Join(err, abandonErr)
 		}
-		progress.Abandoned = abandoned
+		if abandoned {
+			// Resolved: the operation and its preparing authorization were abandoned (actor system, audited).
+			s.logger.WarnContext(ctx, "sender ID sharing operation abandoned by the system", "operation_id", idString(operationID),
+				"organization_id", idString(tenant), "error", err.Error())
+			progress.Abandoned = true
+			return progress, nil
+		}
+		// After activation nothing is undone: the operation stays in progress and the stall alert fires.
+		s.logger.ErrorContext(ctx, "sender ID sharing step failed", "operation_id", idString(operationID),
+			"organization_id", idString(tenant), "error", err.Error())
 		return progress, err
 	}
 	progress.Retry = true
